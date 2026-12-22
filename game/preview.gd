@@ -1,0 +1,1790 @@
+extends Node3D
+const LightRig = preload("res://hd2d_light.gd")
+const HERO_SHEET := "res://assets/hero_sheet.png"
+const Life = preload("res://life.gd")
+const Town = preload("res://town.gd")
+const Combat = preload("res://combat.gd")
+const Hud = preload("res://hud.gd")
+const CharWindow = preload("res://char_window.gd")
+const LootWindow = preload("res://loot_window.gd")
+const GameData = preload("res://game_data.gd")
+const HERO_CELL := 32
+const HERO_PIXEL_SIZE := 0.062
+const HERO_ROWS := ["S", "SE", "E", "NE", "N", "NW", "W", "SW"]
+const HERO_ANIMS := {"idle": [0, 2, 3.0], "walk": [2, 4, 10.0], "run": [6, 4, 14.0]}
+const NET_PORT := 7777
+const NET_TICK := 0.1
+const LOOK_OUTFITS := ["aventurero", "guerrero", "orco", "mago"]
+const LOOK_OUTFIT_NAMES := {"aventurero": "Aventurero", "guerrero": "Guerrero", "orco": "Orco", "mago": "Mago"}
+const LOOK_CLOTHES := ["verde", "azul", "rojo", "cuero", "paladin", "negro"]
+const LOOK_CLOTHES_NAMES := {"verde": "Verde", "azul": "Azul", "rojo": "Rojo", "cuero": "Cuero", "paladin": "Paladín", "negro": "Negro"}
+const LOOK_HAIRS := ["corto", "largo", "mono", "cresta", "calvo"]
+const LOOK_HAIR_NAMES := {"corto": "Corto", "largo": "Largo", "mono": "Mono", "cresta": "Cresta", "calvo": "Calvo"}
+const LOOK_HAIR_COLORS := ["castano", "negro", "rubio", "blanco"]
+const LOOK_HAIR_COLOR_NAMES := {"castano": "Castaño", "negro": "Negro", "rubio": "Rubio", "blanco": "Blanco"}
+const LOOK_MASKS := ["ninguna", "antifaz", "calavera", "gato", "banda"]
+const LOOK_MASK_NAMES := {"ninguna": "Ninguna", "antifaz": "Antifaz", "calavera": "Calavera", "gato": "Gato", "banda": "Banda"}
+const LOOK_MOUNTS := ["ninguna", "caballo", "caballo_blanco", "caballo_negro", "lobo", "jabali", "vaca"]
+const LOOK_MOUNT_NAMES := {"ninguna": "Ninguna", "caballo": "Caballo", "caballo_blanco": "Caballo blanco", "caballo_negro": "Caballo negro", "lobo": "Lobo", "jabali": "Jabalí", "vaca": "Vaca"}
+const MOUNT_SPEEDS := {"caballo": [6.4, 10.0], "caballo_blanco": [6.4, 10.0], "caballo_negro": [6.6, 10.2], "lobo": [7.2, 11.0], "jabali": [5.8, 9.0], "vaca": [5.2, 8.2]}
+const ATK_ANIM_TIME := 0.32
+
+var rig = LightRig.new()
+var world: Dictionary
+var actor: Node3D
+var look_root: Node3D
+var shadow: MeshInstance3D
+var sheet_frames := {}
+var look := {"outfit": "aventurero", "clothes": "verde", "hair": "corto", "hair_color": "castano", "mask": "ninguna", "mount": "ninguna"}
+var cam: Camera3D
+var sun: DirectionalLight3D
+var point: Vector3
+var center: Vector3
+var extent := 12.
+var overview := false
+var yaw := 0.
+var orbiting := false
+var location := 0
+var body_height := 1.8
+var radius := .32
+var max_step := .35
+var preset := "neutral"
+var rim: Array[Vector2] = []
+var geometry: Node3D
+var hidden_parts: Array[MeshInstance3D] = []
+var facing := 0
+var motion := "idle"
+var net_mode := ""
+var net_peer: ENetMultiplayerPeer
+var net_status := "un jugador"
+var net_send := 0.
+var net_world_tick := 0
+var net_host := "127.0.0.1"
+var net_name := ""
+var net_states := {}
+var remote_actors := {}
+var remotes_root: Node3D
+var life
+var town
+var combat
+var equip_open := false
+var hud
+var win
+var loot_win
+var attack_t := 0.0
+var attack_dir := 0
+var swing_on := false
+var swing := 0.0
+var fx_list: Array = []
+var cam_shake := 0.0
+var hit_frames: SpriteFrames
+
+# configuración, muerte y reaparición
+var timings: Dictionary = {}
+var respawn_spot := 0
+var respawn_transition := 0.7
+var loot_reach := 3.2
+var respawn_pos := Vector3.ZERO
+var respawn_protect := 6.0
+var respawn_mid_done := false
+var fade_rect: ColorRect
+var loot_open_id := ""
+var notice_queue: Array = []
+
+# multijugador: estado validado por el anfitrión
+var peer_vitals := {}
+var pending_pickups := {}
+var pickup_seq := 0
+var loot_batch := {"active": false, "total": 0, "got": 0, "aureus": 0, "left": 0, "pending": 0, "t": 0.0}
+
+func _ready():
+    parse_args()
+    timings = GameData.timings()
+    respawn_spot = int(timings.get("player_respawn_spot", 0))
+    respawn_transition = maxf(0.05, float(timings.get("player_respawn_transition", 0.7)))
+    loot_reach = float(timings.get("loot_reach", 3.2))
+    world = JSON.parse_string(FileAccess.get_file_as_string("res://walk-data.json"))
+    body_height = world.player.height
+    radius = world.player.radius
+    max_step = world.player.step
+    for i in 8: rim.append(Vector2.RIGHT.rotated(i*PI/4.) * radius)
+    geometry = load("res://blockout.glb").instantiate()
+    add_child(geometry)
+    var low := Vector3(INF,INF,INF)
+    var high := -low
+    for f in world.floors:
+        low = low.min(Vector3(f.x,minf(f.y,f.end),f.z))
+        high = high.max(Vector3(f.X,maxf(f.y,f.end),f.Z))
+    for b in world.solids: high.y = maxf(high.y,b.top)
+    center = (low+high)*.5
+    var size := high-low
+    extent = maxf(maxf(size.x,size.z),maxf(size.y,8.))
+    cam = Camera3D.new()
+    add_child(cam)
+    cam.current = true
+    cam.fov = 24.5
+    cam.far = maxf(465.,extent*24.)
+    sun = DirectionalLight3D.new()
+    add_child(sun)
+    sun.rotation_degrees = Vector3(-43.,-38.,0.)
+    var lamps := []
+    for item in world.lights:
+        var light := OmniLight3D.new()
+        light.position = Vector3(item.x,item.y,item.z)
+        light.light_energy = .95
+        light.omni_range = 5.3
+        light.omni_attenuation = 1.15
+        lamps.append(light)
+        add_child(light)
+    rig.attach(cam,sun,lamps)
+    rig.blur = .06
+    remotes_root = Node3D.new()
+    add_child(remotes_root)
+    actor = Node3D.new()
+    add_child(actor)
+    shadow = make_shadow()
+    actor.add_child(shadow)
+    combat = Combat.new()
+    combat.recalc()
+    apply_shoot_look()
+    rebuild_look()
+    life = Life.new()
+    life.name = "Vida"
+    add_child(life)
+    life.setup(world, rig)
+    life.player_names = {1: net_name}
+    life.local_pid = 1
+    life.loot_created.connect(_on_loot_created)
+    life.loot_removed.connect(_on_loot_removed)
+    life.loot_expired.connect(_on_loot_expired)
+    life.loot_changed.connect(_on_loot_changed)
+    life.creature_attacked_peer.connect(_on_creature_attacked_peer)
+    town = Town.new()
+    town.name = "Pueblo"
+    add_child(town)
+    town.setup(world, geometry, life)
+    var layer := CanvasLayer.new()
+    add_child(layer)
+    hud = Hud.new()
+    hud.size = Vector2(1280, 720)
+    layer.add_child(hud)
+    win = CharWindow.new()
+    win.game = self
+    win.size = Vector2(1280, 720)
+    layer.add_child(win)
+    loot_win = LootWindow.new()
+    loot_win.game = self
+    layer.add_child(loot_win)
+    fade_rect = ColorRect.new()
+    fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    fade_rect.size = Vector2(1280, 720)
+    fade_rect.color = Color(0.02, 0.03, 0.05, 0.0)
+    layer.add_child(fade_rect)
+    warp(0)
+    start_network()
+    life.player_active = true
+    if net_mode == "join":
+        life.remote = true
+        life.server_driven = true
+        life.local_pid = local_actor_id()
+
+# ---------- héroe pixel-art ----------
+
+func frames_for(sheet_name: String, cell: int) -> SpriteFrames:
+    var key := "%s|%d" % [sheet_name, cell]
+    if sheet_frames.has(key):
+        return sheet_frames[key]
+    var tex: Texture2D = load("res://assets/wardrobe/%s.png" % sheet_name)
+    var frames := SpriteFrames.new()
+    frames.remove_animation("default")
+    for anim_name in HERO_ANIMS:
+        var start: int = HERO_ANIMS[anim_name][0]
+        var count: int = HERO_ANIMS[anim_name][1]
+        var speed: float = HERO_ANIMS[anim_name][2]
+        for row in HERO_ROWS.size():
+            var anim := "%s_%d" % [anim_name, row]
+            frames.add_animation(anim)
+            frames.set_animation_speed(anim, speed)
+            frames.set_animation_loop(anim, true)
+            for i in count:
+                var atlas := AtlasTexture.new()
+                atlas.atlas = tex
+                atlas.region = Rect2((start + i) * cell, row * cell, cell, cell)
+                frames.add_frame(anim, atlas)
+    # animación de muerte: columnas 10-13 de cada hoja (8 direcciones)
+    var cols := int(round(float(tex.get_width()) / float(cell)))
+    if cols >= 14:
+        for row in HERO_ROWS.size():
+            var danim := "death_%d" % row
+            frames.add_animation(danim)
+            frames.set_animation_speed(danim, 9.0)
+            frames.set_animation_loop(danim, false)
+            for i in 4:
+                var datlas := AtlasTexture.new()
+                datlas.atlas = tex
+                datlas.region = Rect2((10 + i) * cell, row * cell, cell, cell)
+                frames.add_frame(danim, datlas)
+    sheet_frames[key] = frames
+    return frames
+
+func attack_frames_for(sheet_name: String, cell: int) -> SpriteFrames:
+    var key := "%s|atk|%d" % [sheet_name, cell]
+    if sheet_frames.has(key):
+        return sheet_frames[key]
+    var tex: Texture2D = load("res://assets/wardrobe/%s.png" % sheet_name)
+    var frames := SpriteFrames.new()
+    frames.remove_animation("default")
+    for row in HERO_ROWS.size():
+        var anim := "attack_%d" % row
+        frames.add_animation(anim)
+        frames.set_animation_speed(anim, 20.0)
+        frames.set_animation_loop(anim, false)
+        for i in 4:
+            var atlas := AtlasTexture.new()
+            atlas.atlas = tex
+            atlas.region = Rect2(i * cell, row * cell, cell, cell)
+            frames.add_frame(anim, atlas)
+    sheet_frames[key] = frames
+    return frames
+
+func make_sprite(sprite_frames: SpriteFrames, cell: int, priority: int) -> AnimatedSprite3D:
+    var s := AnimatedSprite3D.new()
+    s.sprite_frames = sprite_frames
+    s.pixel_size = HERO_PIXEL_SIZE
+    s.offset = Vector2(0, 15) if cell == 32 else Vector2(0, 23)
+    s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+    s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+    s.shaded = true
+    s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    s.render_priority = priority
+    return s
+
+func layer_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprite3D:
+    return make_sprite(frames_for(sheet_name, cell), cell, priority)
+
+func weapon_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprite3D:
+    var s := layer_sprite(sheet_name, cell, priority)
+    s.set_meta("weapon", true)
+    return s
+
+func swing_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprite3D:
+    var s := make_sprite(attack_frames_for(sheet_name, cell), cell, priority)
+    s.set_meta("swing", true)
+    s.visible = false
+    return s
+
+func mount_key(lk: Dictionary) -> String:
+    if lk["outfit"] != "aventurero":
+        return lk["outfit"]
+    return lk["clothes"]
+
+func empty_gear() -> Dictionary:
+    return {"cabeza": "", "amuleto": "", "armadura": "", "mano_derecha": "", "mano_izquierda": "", "botas": ""}
+
+func equip_ids() -> Dictionary:
+    # Objetos con gráfico sobre el personaje (ropa_viaje, botas_viaje y "Ninguno" no dibujan capa).
+    var out := empty_gear()
+    if combat == null:
+        return out
+    var head: String = combat.equipped.get("cabeza", "")
+    if head in ["casco_cuero", "yelmo_hierro", "yelmo_alba"]:
+        out["cabeza"] = head
+    var amulet: String = combat.equipped.get("amuleto", "")
+    if amulet in ["amuleto_fuerza", "amuleto_bosque", "talisman_hierro"]:
+        out["amuleto"] = amulet
+    var armor: String = combat.equipped.get("armadura", "")
+    if armor in ["armadura_cuero", "coraza_placas"]:
+        out["armadura"] = armor
+    var shield: String = combat.equipped.get("mano_izquierda", "")
+    if shield in ["escudo_madera", "escudo_acero", "escudo_torre"]:
+        out["mano_izquierda"] = shield
+    var boots: String = combat.equipped.get("botas", "")
+    if boots in ["botas_cuero", "grebas_placas"]:
+        out["botas"] = boots
+    var weapon: String = combat.equipped.get("mano_derecha", "")
+    if weapon in ["espada_hierro", "espada_acero", "hacha_guerra", "daga", "lanza", "mazo", "baston_arcano"]:
+        out["mano_derecha"] = weapon
+    return out
+
+func build_visual(lk: Dictionary, with_gear: bool = true) -> Node3D:
+    var root := Node3D.new()
+    var gear := equip_ids() if with_gear else empty_gear()
+    if lk["mount"] != "ninguna":
+        var mk := mount_key(lk)
+        root.add_child(layer_sprite("mount_%s_%s" % [lk["mount"], mk], 48, 0))
+        root.add_child(layer_sprite("ride_%s" % mk, 48, 1))
+        if gear["armadura"] != "":
+            root.add_child(layer_sprite("ride%s" % gear["armadura"], 48, 2))
+        if gear["botas"] != "":
+            root.add_child(layer_sprite("ride%s" % gear["botas"], 48, 3))
+        root.add_child(layer_sprite("mounthead_%s" % lk["mount"], 48, 4))
+        if lk["outfit"] == "aventurero" and lk["hair"] != "calvo":
+            root.add_child(layer_sprite("ridehair_%s_%s" % [lk["hair"], lk["hair_color"]], 48, 5))
+        if lk["mask"] != "ninguna":
+            root.add_child(layer_sprite("ridemask_%s" % lk["mask"], 48, 6))
+        if gear["mano_izquierda"] != "":
+            root.add_child(layer_sprite("ride%s" % gear["mano_izquierda"], 48, 7))
+        if gear["cabeza"] != "":
+            root.add_child(layer_sprite("ride%s" % gear["cabeza"], 48, 8))
+        if gear["amuleto"] != "":
+            root.add_child(layer_sprite("ride%s" % gear["amuleto"], 48, 9))
+        if gear["mano_derecha"] != "":
+            root.add_child(weapon_sprite("ride%s" % gear["mano_derecha"], 48, 10))
+            root.add_child(swing_sprite("rideswing_%s" % gear["mano_derecha"], 48, 10))
+    elif lk["outfit"] == "aventurero":
+        root.add_child(layer_sprite("body", 32, 0))
+        root.add_child(layer_sprite("clothes_%s" % lk["clothes"], 32, 1))
+        if gear["armadura"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["armadura"], 32, 2))
+        if gear["botas"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["botas"], 32, 3))
+        root.add_child(layer_sprite("hair_%s_%s" % [lk["hair"], lk["hair_color"]], 32, 4))
+        if lk["mask"] != "ninguna":
+            root.add_child(layer_sprite("mask_%s" % lk["mask"], 32, 5))
+        if gear["mano_izquierda"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["mano_izquierda"], 32, 6))
+        if gear["cabeza"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["cabeza"], 32, 7))
+        if gear["amuleto"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["amuleto"], 32, 8))
+        if gear["mano_derecha"] != "":
+            root.add_child(weapon_sprite("equip_%s" % gear["mano_derecha"], 32, 9))
+            root.add_child(swing_sprite("swing_%s" % gear["mano_derecha"], 32, 9))
+    else:
+        root.add_child(layer_sprite("outfit_%s" % lk["outfit"], 32, 0))
+        if gear["armadura"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["armadura"], 32, 2))
+        if gear["botas"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["botas"], 32, 3))
+        if gear["mano_izquierda"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["mano_izquierda"], 32, 6))
+        if gear["cabeza"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["cabeza"], 32, 7))
+        if gear["amuleto"] != "":
+            root.add_child(layer_sprite("equip_%s" % gear["amuleto"], 32, 8))
+        if gear["mano_derecha"] != "":
+            root.add_child(weapon_sprite("equip_%s" % gear["mano_derecha"], 32, 9))
+            root.add_child(swing_sprite("swing_%s" % gear["mano_derecha"], 32, 9))
+    return root
+
+func apply_look_anim(root: Node3D, anim_name: String, dir: int) -> void:
+    if root == null:
+        return
+    for ch in root.get_children():
+        if ch is AnimatedSprite3D and not ch.has_meta("swing"):
+            apply_hero_anim(ch, anim_name, dir)
+
+func look_code() -> String:
+    return "%s|%s|%s|%s|%s|%s" % [look["outfit"], look["clothes"], look["hair"], look["hair_color"], look["mask"], look["mount"]]
+
+func look_from_code(code: String) -> Dictionary:
+    var p := code.split("|")
+    if p.size() != 6:
+        return {"outfit": "aventurero", "clothes": "verde", "hair": "corto", "hair_color": "castano", "mask": "ninguna", "mount": "ninguna"}
+    var mount_code: String = p[5] if LOOK_MOUNTS.has(p[5]) else "ninguna"
+    if p[0] == "vaca" and mount_code == "ninguna":
+        mount_code = "vaca"
+    return {
+        "outfit": p[0] if LOOK_OUTFITS.has(p[0]) else "aventurero",
+        "clothes": p[1] if LOOK_CLOTHES.has(p[1]) else "verde",
+        "hair": p[2] if LOOK_HAIRS.has(p[2]) else "corto",
+        "hair_color": p[3] if LOOK_HAIR_COLORS.has(p[3]) else "castano",
+        "mask": p[4] if LOOK_MASKS.has(p[4]) else "ninguna",
+        "mount": mount_code,
+    }
+
+func rebuild_look() -> void:
+    if look_root != null:
+        actor.remove_child(look_root)
+        look_root.queue_free()
+    swing_on = false
+    attack_t = 0.0
+    look_root = build_visual(look)
+    actor.add_child(look_root)
+    if shadow != null:
+        var big: bool = look["mount"] != "ninguna"
+        shadow.scale = Vector3(1.5, 1.5, 1.0) if big else Vector3.ONE
+    if combat != null and combat.state != Combat.State.ALIVE:
+        apply_look_anim(look_root, "death", facing)
+    else:
+        apply_look_anim(look_root, motion, facing)
+    if net_mode != "":
+        net_send = NET_TICK
+
+func cycle_look(field: String, keys: Array) -> void:
+    if not player_can_act():
+        return
+    look[field] = keys[(keys.find(look[field]) + 1) % keys.size()]
+    rebuild_look()
+
+func cycle_look_dir(field: String, keys: Array, step: int) -> void:
+    if not player_can_act():
+        return
+    var i: int = keys.find(look[field])
+    look[field] = keys[posmod(i + step, keys.size())]
+    rebuild_look()
+    if net_mode != "":
+        net_send = NET_TICK
+
+func apply_shoot_look() -> void:
+    var env := OS.get_environment("SHOT_LOOKS")
+    if env == "":
+        return
+    for pair in env.split(","):
+        var kv := pair.split("=")
+        if kv.size() == 2 and look.has(kv[0]):
+            look[kv[0]] = kv[1]
+
+func make_shadow() -> MeshInstance3D:
+    var quad := QuadMesh.new()
+    quad.size = Vector2(0.95, 0.95)
+    var m := MeshInstance3D.new()
+    m.mesh = quad
+    m.rotation_degrees.x = -90.0
+    m.position.y = 0.03
+    var grad := Gradient.new()
+    grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+    grad.colors = PackedColorArray([Color(0.05, 0.06, 0.1, 0.5), Color(0.05, 0.06, 0.1, 0.26), Color(0.05, 0.06, 0.1, 0.0)])
+    var tex := GradientTexture2D.new()
+    tex.gradient = grad
+    tex.fill = GradientTexture2D.FILL_RADIAL
+    tex.fill_from = Vector2(0.5, 0.5)
+    tex.fill_to = Vector2(1.0, 0.5)
+    tex.width = 64
+    tex.height = 64
+    var mat := StandardMaterial3D.new()
+    mat.albedo_texture = tex
+    mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.disable_receive_shadows = true
+    m.material_override = mat
+    m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    return m
+
+func apply_hero_anim(sprite: AnimatedSprite3D, anim_name: String, dir: int) -> void:
+    var want := "%s_%d" % [anim_name, dir]
+    if sprite.sprite_frames == null or not sprite.sprite_frames.has_animation(want):
+        return
+    # La animación de muerte no se repite al terminar: se queda en el último fotograma.
+    if sprite.animation != want or (not sprite.is_playing() and not anim_name.begins_with("death")):
+        sprite.play(want)
+
+# Índice de fila: 0=S, 1=SE, 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW (d es el vector de entrada en pantalla: x derecha, y hacia abajo).
+func facing_from(d: Vector2) -> int:
+    var bearing := atan2(d.x, d.y)
+    return posmod(int(round(bearing / (PI / 4.0))), 8)
+
+# ---------- terreno y movimiento ----------
+
+func inside(f: Dictionary,x: float,z: float) -> bool:
+    return x>=f.x-.00001 and x<=f.X+.00001 and z>=f.z-.00001 and z<=f.Z+.00001
+
+func level(f: Dictionary,x: float,z: float) -> float:
+    if f.axis=="x": return lerpf(f.y,f.end,(x-f.x)/(f.X-f.x))
+    if f.axis=="z": return lerpf(f.y,f.end,(z-f.z)/(f.Z-f.z))
+    return f.y
+
+func ground(x: float,z: float,h: float) -> float:
+    var best := max_step+.00001
+    var y := INF
+    for f in world.floors:
+        if not inside(f,x,z): continue
+        var value := level(f,x,z)
+        var diff := absf(value-h)
+        if diff<best or (f.axis!="" and diff<=max_step):
+            best = diff
+            y = value
+    if is_inf(y): return INF
+    for b in world.solids:
+        if not inside(b,x,z): continue
+        var top: float = level(b.slope,x,z)-.29 if b.get("slope") else b.top
+        if y<top-.00001 and y+body_height>b.y+.00001: return INF
+    for f in world.floors:
+        if inside(f,x,z):
+            var cap := level(f,x,z)
+            if cap>y+max_step and cap-f.thickness<y+body_height-.00001: return INF
+    return y
+
+func walk(d: Vector2):
+    for v in [Vector2(d.x,0),Vector2(0,d.y)]:
+        if v==Vector2.ZERO: continue
+        var q: Vector2 = Vector2(point.x,point.z)+v
+        var y := ground(q.x,q.y,point.y)
+        if is_inf(y): continue
+        if town and town.blocked(q.x,q.y): continue
+        var valid := true
+        for r in rim:
+            if is_inf(ground(q.x+r.x,q.y+r.y,y)) or (town and town.blocked(q.x+r.x,q.y+r.y)):
+                valid = false
+                break
+        if valid: point = Vector3(q.x,y,q.y)
+
+func warp(i: int):
+    location = i%world.spots.size()
+    var s: Array = world.spots[location]
+    point = Vector3(s[1],s[3],s[2])
+    overview = false
+    refresh(0.)
+
+func warp_point(pos: Vector3) -> void:
+    point = pos
+    overview = false
+    refresh(0.)
+
+func respawn_spot_pos() -> Vector3:
+    var s: Array = world.spots[clampi(respawn_spot, 0, world.spots.size() - 1)]
+    return Vector3(float(s[1]), float(s[3]), float(s[2]))
+
+func safe_spot_name() -> String:
+    var s: Array = world.spots[clampi(respawn_spot, 0, world.spots.size() - 1)]
+    return str(s[0])
+
+func _unhandled_input(event):
+    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+        if not equip_open and (win == null or not win.visible) and (loot_win == null or not loot_win.visible):
+            try_click_loot(event.position)
+        return
+    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+        orbiting = event.pressed
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if orbiting else Input.MOUSE_MODE_VISIBLE
+    elif event is InputEventMouseMotion and orbiting:
+        yaw -= event.relative.x*0.006
+        refresh(0.)
+
+func show_swing(active: bool) -> void:
+    swing_on = active
+    if look_root == null:
+        return
+    for ch in look_root.get_children():
+        if not (ch is AnimatedSprite3D):
+            continue
+        if ch.has_meta("weapon"):
+            ch.visible = not active
+        elif ch.has_meta("swing"):
+            ch.visible = active
+            if active:
+                ch.play("attack_%d" % attack_dir)
+                ch.frame = 0
+
+# ---------- notificaciones ----------
+
+func notify(text: String, color: Color = Color("f2e6c8"), seconds: float = 2.8) -> void:
+    if combat == null or text == "":
+        return
+    if combat.message_time <= 0.15 or combat.message == "":
+        combat.message = text
+        combat.message_color = color
+        combat.message_time = seconds
+    else:
+        if notice_queue.size() >= 8:
+            notice_queue.pop_front()
+        notice_queue.append([text, color, seconds])
+
+func _flush_notices() -> void:
+    if combat == null or notice_queue.is_empty():
+        return
+    if combat.message_time <= 0.15:
+        var n: Array = notice_queue.pop_front()
+        combat.message = str(n[0])
+        combat.message_color = n[1]
+        combat.message_time = float(n[2])
+
+# ---------- combate ----------
+
+func do_attack() -> void:
+    if combat == null or combat.atk_cd > 0.0 or combat.state != Combat.State.ALIVE:
+        return
+    combat.atk_cd = combat.atk_cd_max
+    swing = 0.18
+    attack_t = ATK_ANIM_TIME
+    attack_dir = facing
+    show_swing(true)
+    if net_mode == "join":
+        # El anfitrión valida alcance, daño y enfriamiento.
+        rpc_id(1, "c2s_attack", facing)
+        return
+    var res: Dictionary = life.hit_creature(point, combat.reach, combat.atk, 1)
+    _after_hit(1, res)
+
+func _after_hit(attacker_pid: int, res: Dictionary) -> void:
+    if not bool(res.get("hit", false)):
+        return
+    spawn_hit_fx(res["pos"], float(res.get("sprite_h", 1.6)), bool(res.get("killed", false)))
+    var nm: String = str(res["name"])
+    var dmg: int = int(round(float(res["damage"])))
+    if net_mode == "host":
+        rpc("s2c_hit", attacker_pid, res)
+    var mine: bool = attacker_pid == local_actor_id()
+    if bool(res.get("killed", false)):
+        if mine:
+            combat.kills += 1
+            notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
+        else:
+            notify("%s ha sido derrotado" % nm, Color("ffd27a"), 3.0)
+    elif mine:
+        notify("Golpeas a %s (-%d)" % [nm, dmg], Color("f2e6c8"), 2.2)
+
+func hit_fx_frames() -> SpriteFrames:
+    if hit_frames != null:
+        return hit_frames
+    hit_frames = SpriteFrames.new()
+    hit_frames.remove_animation("default")
+    hit_frames.add_animation("fx")
+    hit_frames.set_animation_speed("fx", 24.0)
+    hit_frames.set_animation_loop("fx", false)
+    var tex: Texture2D = load("res://assets/fx/hit.png")
+    for i in 4:
+        var at := AtlasTexture.new()
+        at.atlas = tex
+        at.region = Rect2(i * 32, 0, 32, 32)
+        hit_frames.add_frame("fx", at)
+    return hit_frames
+
+func spawn_hit_fx(pos: Vector3, target_h: float, killed: bool) -> void:
+    # destello de impacto sobre la criatura golpeada
+    var fx := AnimatedSprite3D.new()
+    fx.sprite_frames = hit_fx_frames()
+    fx.animation = "fx"
+    fx.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    fx.pixel_size = 0.052 * (1.35 if killed else 1.0)
+    fx.shaded = false
+    fx.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+    fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    fx.render_priority = 12
+    fx.position = pos + Vector3(0, target_h * 0.62, 0)
+    add_child(fx)
+    fx.play("fx")
+    fx_list.append({"node": fx, "t": 0.2})
+    cam_shake = maxf(cam_shake, 0.34 if killed else 0.18)
+
+# ---------- muerte y reaparición del jugador ----------
+
+func player_can_act() -> bool:
+    return combat != null and combat.state == Combat.State.ALIVE
+
+func start_player_death() -> void:
+    if combat == null:
+        return
+    # Evita ejecutar más de una secuencia de muerte a la vez.
+    if not combat.begin_death(float(timings.get("player_dying_time", 0.75))):
+        return
+    attack_t = 0.0
+    swing = 0.0
+    show_swing(false)
+    close_loot()
+    if win != null and win.visible:
+        win.close()
+        equip_open = false
+    if life != null:
+        life.reset_aggro()
+    var wait_s := float(timings.get("player_dead_time", 2.5))
+    combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(wait_s))
+    combat.message_color = Color("ff8a72")
+    combat.message_time = 3.4
+    if net_mode == "host":
+        broadcast_own_state("DYING")
+    refresh(0.0)
+
+func _begin_respawn(pos: Vector3, protection: float) -> void:
+    respawn_pos = pos
+    respawn_protect = protection
+    respawn_mid_done = false
+    combat.set_state(Combat.State.RESPAWNING, respawn_transition)
+
+func _update_player_death(delta: float) -> void:
+    if combat == null:
+        return
+    var dead_t := float(timings.get("player_dead_time", 2.5))
+    var trans_t := maxf(respawn_transition, 0.01)
+    match combat.state:
+        Combat.State.DYING:
+            if net_mode == "join":
+                combat.state_t = maxf(0.0, combat.state_t - delta)
+                return
+            combat.state_t -= delta
+            if combat.state_t <= 0.0:
+                combat.set_state(Combat.State.DEAD, dead_t)
+                if net_mode == "host":
+                    broadcast_own_state("DEAD")
+        Combat.State.DEAD:
+            if net_mode == "join":
+                combat.state_t = maxf(0.0, combat.state_t - delta)
+                return
+            combat.state_t -= delta
+            if combat.state_t <= 0.0:
+                _begin_respawn(respawn_spot_pos(), float(timings.get("player_spawn_protection", 6.0)))
+                if net_mode == "host":
+                    broadcast_own_state("RESPAWNING")
+        Combat.State.RESPAWNING:
+            combat.state_t -= delta
+            var p := 1.0 - clampf(combat.state_t / trans_t, 0.0, 1.0)
+            if p >= 0.5 and not respawn_mid_done:
+                respawn_mid_done = true
+                warp_point(respawn_pos)
+                combat.hp = combat.hp_max
+                combat.hurt_cd = 0.0
+                if life != null:
+                    life.reset_aggro()
+            if combat.state_t <= 0.0:
+                respawn_mid_done = false
+                combat.set_state(Combat.State.ALIVE, 0.0)
+                combat.hp = combat.hp_max
+                combat.hurt_cd = 0.0
+                combat.start_protection(respawn_protect)
+                combat.message = "Has reaparecido en %s. Protección: %d s" % [safe_spot_name(), int(round(respawn_protect))]
+                combat.message_color = Color("9ce8ec")
+                combat.message_time = 3.4
+                if net_mode == "host":
+                    broadcast_own_state("ALIVE")
+
+func broadcast_own_state(state_code: String) -> void:
+    if net_mode != "host":
+        return
+    var pos := point if state_code == "ALIVE" else Vector3.ZERO
+    rpc("s2c_player_state", 1, state_code, net_name, pos, combat.hp, combat.hp_max, combat.protect_t, combat.state_t)
+
+# ---------- botín temporal y economía ----------
+
+func local_actor_id() -> int:
+    if net_mode == "join" and multiplayer.multiplayer_peer != null:
+        return multiplayer.get_unique_id()
+    return 1
+
+func _on_loot_created(bag: Dictionary) -> void:
+    if net_mode == "host" and life != null:
+        rpc("s2c_loot_sync", life.loot_snapshot())
+        rpc("s2c_notify", "%s ha soltado botín" % str(bag.get("name", "")), Color("ffd27a"), 2.6)
+
+func _on_loot_changed() -> void:
+    if net_mode == "host" and life != null:
+        rpc("s2c_loot_sync", life.loot_snapshot())
+
+func _on_loot_removed(bag_id: String, reason: String) -> void:
+    if loot_open_id == bag_id:
+        loot_open_id = ""
+        if loot_win != null and loot_win.visible:
+            loot_win.close()
+    if net_mode == "host":
+        rpc("s2c_loot_removed", bag_id, reason)
+    if reason == "empty":
+        notify("Botín recogido", Color("ffd27a"), 1.8)
+
+func _on_loot_expired(bag: Dictionary) -> void:
+    if net_mode == "join":
+        return
+    var msg := "El botín de %s ha caducado" % str(bag.get("name", ""))
+    notify(msg, Color("ffb35c"), 3.0)
+    if net_mode == "host":
+        rpc("s2c_notify", msg, Color("ffb35c"), 3.0)
+
+func _on_creature_attacked_peer(pid: int, raw_atk: float, _creature_name: String) -> void:
+    if net_mode != "host" or life == null:
+        return
+    if int(pid) == 1:
+        life.attacks.append(raw_atk)
+        return
+    _host_damage_peer(int(pid), raw_atk)
+
+func interact_loot() -> void:
+    if not player_can_act() or life == null:
+        return
+    var bag: Dictionary = life.nearest_bag(point, loot_reach)
+    if bag.is_empty():
+        notify("No hay botín cerca", Color("b8ae94"), 1.8)
+        return
+    open_loot(str(bag["id"]))
+
+func try_click_loot(screen_pos: Vector2) -> void:
+    if not player_can_act() or life == null or cam == null:
+        return
+    var best_id := ""
+    var best_px := 54.0
+    for bag_id in life.loot_order:
+        var bag: Dictionary = life.loot_bags.get(bag_id, {})
+        if not life.bag_has_items(bag):
+            continue
+        var bp: Vector3 = bag["pos"]
+        var sp := cam.unproject_position(bp + Vector3(0, 0.75, 0))
+        var d := sp.distance_to(screen_pos)
+        if d < best_px:
+            best_px = d
+            best_id = str(bag_id)
+    if best_id != "":
+        open_loot(best_id)
+
+func open_loot(bag_id: String) -> void:
+    if not player_can_act() or life == null or loot_win == null:
+        return
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    if bag.is_empty():
+        return
+    var bp: Vector3 = bag["pos"]
+    if Vector2(bp.x - point.x, bp.z - point.z).length() > loot_reach + 0.75:
+        notify("Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
+        return
+    if win != null and win.visible:
+        win.close()
+        equip_open = false
+    loot_open_id = bag_id
+    loot_win.open(bag_id)
+    refresh(0.0)
+
+func close_loot() -> void:
+    loot_open_id = ""
+    if loot_win != null and loot_win.visible:
+        loot_win.close()
+
+func request_loot_take(bag_id: String, index: int) -> void:
+    if life == null or combat == null or not player_can_act():
+        return
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    if bag.is_empty():
+        return
+    var items: Array = bag["items"]
+    if index < 0 or index >= items.size():
+        return
+    var access: String = life.can_take(bag_id, local_actor_id())
+    if access == "protected":
+        notify("Botín protegido para %s (%d s)" % [str(bag["owner_name"]), int(ceil(float(bag["ownership_left"])))], Color("ffb35c"), 2.6)
+        return
+    var bp: Vector3 = bag["pos"]
+    if Vector2(bp.x - point.x, bp.z - point.z).length() > loot_reach + 0.75:
+        notify("Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
+        return
+    var item_id: String = str(items[index]["id"])
+    if net_mode == "join":
+        rpc_id(1, "c2s_loot_take", bag_id, item_id)
+    else:
+        _local_take(bag_id, index)
+
+func _bag_index(bag_id: String, item_id: String) -> int:
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    if bag.is_empty():
+        return -1
+    var items: Array = bag["items"]
+    for i in items.size():
+        if str(items[i]["id"]) == item_id:
+            return i
+    return -1
+
+func _local_take(bag_id: String, index: int) -> bool:
+    if life == null or combat == null:
+        return false
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    if bag.is_empty():
+        return false
+    var items: Array = bag["items"]
+    if index < 0 or index >= items.size():
+        return false
+    var id: String = str(items[index]["id"])
+    var qty: int = int(items[index]["qty"])
+    var moved := 0
+    if id == "aureus":
+        moved = qty
+        life.bag_take(bag_id, index, qty)
+        combat.add_aureus(qty, "botin")
+        notify("Obtienes %d Aureus (Total: %d)" % [qty, combat.aureus], Color("ffd27a"), 2.8)
+    else:
+        moved = combat.receive_item(id, qty)
+        if moved > 0:
+            life.bag_take(bag_id, index, moved)
+            if moved >= qty:
+                notify("Obtienes %s%s" % [combat.item_name(id), (" x%d" % qty) if qty > 1 else ""], Color("ffd27a"), 2.6)
+            else:
+                notify("Inventario lleno: recoges %d de %d" % [moved, qty], Color("ffb35c"), 3.0)
+        else:
+            notify("Inventario lleno: el objeto sigue en el botín", Color("ff8a72"), 3.0)
+    if moved > 0:
+        life.remove_bag_if_empty(bag_id, "empty")
+    return moved > 0
+
+func _notify_take_all_result(got: int, aureus_got: int, left: int) -> void:
+    if got == 0 and left == 0:
+        return
+    if got == 0:
+        notify("Inventario lleno: no cabe nada más en la mochila", Color("ff8a72"), 3.2)
+        return
+    var msg := "Recoges %d objeto%s" % [got, "" if got == 1 else "s"]
+    if aureus_got > 0:
+        msg += " y %d Aureus" % aureus_got
+    if left > 0:
+        msg += ". Inventario lleno: %d quedan en el botín" % left
+    else:
+        msg += "."
+    notify(msg, Color("ffd27a") if left == 0 else Color("ffb35c"), 3.4)
+
+func _notify_take_all_client_result() -> void:
+    var got: int = int(loot_batch["got"])
+    var aureus_got: int = int(loot_batch["aureus"])
+    var left: int = int(loot_batch["left"])
+    loot_batch["active"] = false
+    loot_batch["t"] = 0.0
+    _notify_take_all_result(got, aureus_got, left)
+
+func _finish_batch_if_done() -> void:
+    if not bool(loot_batch["active"]):
+        return
+    if int(loot_batch["pending"]) > 0:
+        return
+    _notify_take_all_client_result()
+
+func request_loot_take_all(bag_id: String) -> void:
+    if life == null or combat == null or not player_can_act():
+        return
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    if bag.is_empty():
+        return
+    var items: Array = bag["items"]
+    if items.is_empty():
+        return
+    var access: String = life.can_take(bag_id, local_actor_id())
+    if access == "protected":
+        notify("Botín protegido para %s (%d s)" % [str(bag["owner_name"]), int(ceil(float(bag["ownership_left"])))], Color("ffb35c"), 2.6)
+        return
+    var bp: Vector3 = bag["pos"]
+    if Vector2(bp.x - point.x, bp.z - point.z).length() > loot_reach + 0.75:
+        notify("Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
+        return
+    if net_mode == "join":
+        # Una petición por objeto; el anfitrión valida y concede (o devuelve) cada uno.
+        loot_batch = {"active": true, "total": items.size(), "got": 0, "aureus": 0, "left": 0, "pending": items.size(), "t": 4.0}
+        for e in items:
+            rpc_id(1, "c2s_loot_take", bag_id, str(e["id"]))
+        return
+    var snapshot: Array = items.duplicate(true)
+    var got := 0
+    var aureus_got := 0
+    var left := 0
+    for it in snapshot:
+        var id0: String = str(it["id"])
+        var qty0: int = int(it["qty"])
+        if id0 == "aureus":
+            var idx_a := _bag_index(bag_id, id0)
+            if idx_a >= 0:
+                life.bag_take(bag_id, idx_a, qty0)
+                combat.add_aureus(qty0, "botin")
+                aureus_got += qty0
+                got += 1
+            continue
+        var moved: int = combat.receive_item(id0, qty0)
+        if moved > 0:
+            var idx_i := _bag_index(bag_id, id0)
+            if idx_i >= 0:
+                life.bag_take(bag_id, idx_i, moved)
+            got += 1
+        if moved < qty0:
+            left += 1
+    _notify_take_all_result(got, aureus_got, left)
+    life.remove_bag_if_empty(bag_id, "empty")
+
+# ---------- ventanas e input ----------
+
+func toggle_window(tab_name: String) -> void:
+    if win == null or not player_can_act():
+        return
+    close_loot()
+    if win.visible and win.tab == tab_name:
+        win.close()
+    else:
+        win.open(tab_name)
+    equip_open = win.visible
+    refresh(0.)
+
+func _unhandled_key_input(event):
+    if not event.pressed or event.echo: return
+    if event.keycode == KEY_ESCAPE:
+        if loot_win != null and loot_win.visible:
+            close_loot()
+            refresh(0.)
+            return
+        if equip_open and win != null:
+            win.close()
+            equip_open = false
+            refresh(0.)
+            return
+    if event.keycode == KEY_X:
+        if loot_win != null and loot_win.visible:
+            close_loot()
+        else:
+            interact_loot()
+        refresh(0.)
+        return
+    if event.keycode == KEY_E:
+        toggle_window("equipo")
+        return
+    if event.keycode == KEY_O and (win == null or not win.visible):
+        toggle_window("aspecto")
+        return
+    if event.keycode == KEY_H:
+        hud.visible = not hud.visible
+        refresh(0.)
+        return
+    if not player_can_act():
+        refresh(0.)
+        return
+    if equip_open and event.keycode >= KEY_1 and event.keycode <= KEY_8:
+        var si: int = event.keycode - KEY_1
+        if si < Combat.SLOTS.size():
+            combat.cycle_slot(Combat.SLOTS[si])
+            rebuild_look()
+            refresh(0.)
+        return
+    if event.keycode == KEY_J or event.keycode == KEY_SPACE:
+        do_attack()
+        refresh(0.)
+        return
+    if not equip_open and event.keycode>=KEY_1 and event.keycode<=KEY_7:
+        preset = ["neutral","snow","forest","coast","overcast","lantern","cavern"][event.keycode-KEY_1]
+        rig.set_look(preset)
+    match event.keycode:
+        KEY_F: rig.depth_enabled = not rig.depth_enabled
+        KEY_B: overview = not overview
+        KEY_R: warp(0)
+        KEY_N: warp(location+1)
+        KEY_C: cycle_look("clothes", LOOK_CLOTHES)
+        KEY_V: cycle_look("hair", LOOK_HAIRS)
+        KEY_Q: cycle_look("hair_color", LOOK_HAIR_COLORS)
+        KEY_M: cycle_look("mask", LOOK_MASKS)
+        KEY_O: cycle_look("outfit", LOOK_OUTFITS)
+        KEY_G: cycle_look("mount", LOOK_MOUNTS)
+        KEY_T:
+            if net_mode == "join":
+                rpc_id(1, "c2s_world_ctl", "time")
+            else:
+                life.cycle_time_speed()
+                if net_mode == "host": rpc("s2c_world", life.server_state())
+        KEY_L:
+            if net_mode == "join":
+                rpc_id(1, "c2s_world_ctl", "weather")
+            else:
+                life.cycle_weather()
+                if net_mode == "host": rpc("s2c_world", life.server_state())
+    refresh(0.)
+
+func _physics_process(delta):
+    var d := Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+    d += Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
+    if not player_can_act():
+        d = Vector2.ZERO
+    motion = "idle"
+    if d.length_squared()>.001:
+        overview = false
+        facing = facing_from(d.normalized())
+        # El movimiento sigue a la cámara: "arriba" aleja de la cámara y "derecha" es la derecha en pantalla.
+        var cam_right := Vector2(cos(yaw),-sin(yaw))
+        var cam_back := Vector2(sin(yaw),cos(yaw))
+        var world_dir := (cam_right*d.x+cam_back*d.y).normalized()
+        var running := Input.is_key_pressed(KEY_SHIFT)
+        motion = "run" if running else "walk"
+        var walk_speed := 4.5
+        var run_speed := 7.4
+        if look["mount"] != "ninguna":
+            var sp: Array = MOUNT_SPEEDS.get(look["mount"], [6.4, 10.0])
+            walk_speed = sp[0]
+            run_speed = sp[1]
+        var distance: float = delta*(run_speed if running else walk_speed)
+        var n := ceili(distance/minf(.055,radius*.5))
+        for i in n: walk(world_dir*distance/n)
+    swing = maxf(0.0, swing - delta)
+    if cam_shake > 0.0:
+        cam_shake = maxf(0.0, cam_shake - delta * 0.9)
+    if not fx_list.is_empty():
+        for fxi in fx_list:
+            fxi["t"] = float(fxi["t"]) - delta
+        while not fx_list.is_empty() and float(fx_list[0]["t"]) <= 0.0:
+            var fx_node: Node = fx_list[0]["node"]
+            if is_instance_valid(fx_node):
+                fx_node.queue_free()
+            fx_list.remove_at(0)
+    if attack_t > 0.0:
+        attack_t = maxf(0.0, attack_t - delta)
+        if attack_t <= 0.0 and swing_on:
+            show_swing(false)
+    if combat != null:
+        combat.tick(delta)
+        if life != null and not life.attacks.is_empty():
+            if player_can_act() and not combat.is_protected():
+                for amount in life.attacks:
+                    if combat.take_damage(float(amount)):
+                        start_player_death()
+                        break
+            life.attacks.clear()
+        _update_player_death(delta)
+        _flush_notices()
+        if bool(loot_batch["active"]):
+            loot_batch["t"] = float(loot_batch["t"]) - delta
+            if float(loot_batch["t"]) <= 0.0:
+                _notify_take_all_client_result()
+    if life != null:
+        # objetivos de las criaturas (solo anfitrión / un jugador): jugadores vivos y sin protección
+        var targets: Array = []
+        if net_mode != "join" and combat != null:
+            targets.append({"pid": 1, "pos": point, "alive": combat.state == Combat.State.ALIVE, "protected": combat.is_protected()})
+            if net_mode == "host":
+                for pid in peer_vitals:
+                    var v: Dictionary = peer_vitals[pid]
+                    var st_dict: Dictionary = net_states.get(pid, {})
+                    var ppos: Vector3 = st_dict.get("pos", point)
+                    targets.append({"pid": int(pid), "pos": ppos, "alive": str(v["state"]) == "ALIVE", "protected": float(v["protect_t"]) > 0.0})
+        life.player_targets = targets
+    if net_mode == "host":
+        _update_peer_vitals(delta)
+    if loot_open_id != "" and life != null:
+        if life.bag_by_id(loot_open_id).is_empty():
+            close_loot()
+    net_send += delta
+    if net_mode != "" and net_send >= NET_TICK:
+        net_send = 0.
+        net_tick()
+    refresh(delta)
+
+func refresh(delta: float):
+    actor.position = point
+    var alive_state: bool = combat == null or combat.state == Combat.State.ALIVE
+    if look_root != null:
+        var st: int = combat.state if combat != null else Combat.State.ALIVE
+        look_root.visible = st != Combat.State.RESPAWNING
+        look_root.scale = Vector3(1.08, 0.94, 1.08) if (swing > 0.0 and alive_state) else Vector3.ONE
+        var lunge := Vector3.ZERO
+        if attack_t > 0.0 and alive_state:
+            var prog := 1.0 - attack_t / ATK_ANIM_TIME
+            var fd := Vector2(sin(attack_dir * PI / 4.0), cos(attack_dir * PI / 4.0))
+            var cam_right2 := Vector2(cos(yaw), -sin(yaw))
+            var cam_back2 := Vector2(sin(yaw), cos(yaw))
+            var wf2 := cam_right2 * fd.x + cam_back2 * fd.y
+            lunge = Vector3(wf2.x, 0.0, wf2.y) * (0.26 * sin(prog * PI))
+        look_root.position = lunge
+        if combat != null and (st == Combat.State.DYING or st == Combat.State.DEAD):
+            apply_look_anim(look_root, "death", facing)
+        else:
+            apply_look_anim(look_root, motion, facing)
+    # fundido de reaparición
+    if fade_rect != null and combat != null:
+        var fa := 0.0
+        var trans_t := maxf(respawn_transition, 0.01)
+        match combat.state:
+            Combat.State.DEAD:
+                fa = 0.16
+            Combat.State.RESPAWNING:
+                var pr := 1.0 - clampf(combat.state_t / trans_t, 0.0, 1.0)
+                if pr < 0.5:
+                    fa = lerpf(0.16, 1.0, pr / 0.5)
+                else:
+                    fa = lerpf(1.0, 0.0, (pr - 0.5) / 0.5)
+        fade_rect.color = Color(0.02, 0.03, 0.05, clampf(fa, 0.0, 1.0))
+    for pid in remote_actors:
+        var r: Dictionary = remote_actors[pid]
+        var root: Node3D = r["sprite"]
+        var w := 1.0 - exp(-12.0*delta) if delta>0. else 1.0
+        root.position = root.position.lerp(r["pos"], w)
+        apply_look_anim(root, r["anim"], r["dir"])
+    var aspect := get_viewport().get_visible_rect().size.aspect()
+    var dist := extent*3.05/minf(aspect,1.) if overview else 26.5*body_height/1.8
+    var pitch := deg_to_rad(46. if overview else 29.)
+    var target := center if overview else point+Vector3.UP*body_height*.77
+    cam.position = target+Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))*dist
+    cam.look_at(target)
+    if cam_shake > 0.0:
+        var stt := Time.get_ticks_msec() * 0.06
+        cam.position += Vector3(sin(stt * 1.7), sin(stt * 2.3), cos(stt * 1.3)) * cam_shake * 0.09
+    if life: life.focus_point = point
+    rig.focus([point],body_height,overview,delta)
+    # Temporary occlusion treatment is confined to this whitebox.
+    for part in hidden_parts: part.transparency = 0.
+    hidden_parts.clear()
+    if not overview:
+        var ray := point+Vector3.UP*body_height*.7
+        for m in geometry.find_children("*","MeshInstance3D",true,false):
+            var bounds: AABB = m.global_transform*m.get_aabb()
+            if bounds.end.y>point.y+.1 and bounds.intersects_segment(ray,cam.position)!=null:
+                m.transparency = .86
+                hidden_parts.append(m)
+    if hud != null and combat != null:
+        hud.combat = combat
+        hud.title = LOOK_OUTFIT_NAMES[look["outfit"]]
+        hud.env_title = "%s  ·  %s" % [world.name, preset]
+        hud.env_lines = [life.status_text(), "Red: %s" % net_status]
+        hud.look_lines = [
+            "Aspecto: %s  ·  Ropa: %s" % [LOOK_OUTFIT_NAMES[look["outfit"]], LOOK_CLOTHES_NAMES[look["clothes"]]],
+            "Peinado: %s (%s)  ·  Máscara: %s" % [LOOK_HAIR_NAMES[look["hair"]], LOOK_HAIR_COLOR_NAMES[look["hair_color"]], LOOK_MASK_NAMES[look["mask"]]],
+            "Montura: %s  ·  Aureus: %d" % [LOOK_MOUNT_NAMES[look["mount"]], combat.aureus],
+        ]
+        hud.debug_line = "Altura %.1f m  ·  Enfoque %s" % [point.y, "activado" if rig.lens.dof_blur_far_enabled else "apagado"]
+        hud.controls = [
+            "WASD/flechas: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
+            "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   1-7: ambiente   ·   Esc: cerrar",
+            "C/V/Q/M/G: aspecto rápido   ·   Clic en el cadáver o en la bolsa de botín: abrir",
+        ]
+        hud.queue_redraw()
+
+# ---------- red multijugador ----------
+# El anfitrión valida muertes, reapariciones, criaturas, botín, propiedad y monedero.
+# Los clientes envían posición/estado y peticiones; el anfitrión decide y reparte.
+
+func parse_args() -> void:
+    var args := OS.get_cmdline_user_args()
+    var i := 0
+    while i < args.size():
+        if args[i] == "--host":
+            net_mode = "host"
+        elif args[i] == "--join":
+            net_mode = "join"
+            if i+1 < args.size() and not args[i+1].begins_with("--"):
+                net_host = args[i+1]
+                i += 1
+        elif args[i] == "--name" and i+1 < args.size():
+            net_name = args[i+1]
+            i += 1
+        i += 1
+    if net_name == "":
+        net_name = "Anfitrion" if net_mode == "host" else ("Invitado" if net_mode == "join" else "Viajero")
+
+func start_network() -> void:
+    if net_mode == "":
+        net_status = "un jugador"
+        return
+    net_peer = ENetMultiplayerPeer.new()
+    if net_mode == "host":
+        if net_peer.create_server(NET_PORT, 7) != OK:
+            net_mode = ""
+            net_peer = null
+            net_status = "error: no se pudo abrir el puerto %d" % NET_PORT
+            return
+        multiplayer.multiplayer_peer = net_peer
+        multiplayer.peer_connected.connect(on_peer_joined)
+        multiplayer.peer_disconnected.connect(on_peer_left)
+        net_status = "anfitrion, puerto %d" % NET_PORT
+    else:
+        if net_peer.create_client(net_host, NET_PORT) != OK:
+            net_mode = ""
+            net_peer = null
+            net_status = "error: no se pudo conectar a %s" % net_host
+            return
+        multiplayer.multiplayer_peer = net_peer
+        multiplayer.connected_to_server.connect(func(): net_status = "conectado a %s como %s" % [net_host, net_name])
+        multiplayer.connection_failed.connect(func(): net_status = "sin conexion con %s" % net_host; net_mode = "")
+        multiplayer.server_disconnected.connect(func(): net_status = "el anfitrion cerro la partida"; net_mode = ""; clear_remotes(); if life != null: life.clear_loot())
+        net_status = "conectando a %s..." % net_host
+
+func _local_stats() -> Dictionary:
+    if combat == null:
+        return {}
+    return {"hp_max": combat.hp_max, "atk": combat.atk, "def": combat.def, "reach": combat.reach, "atk_cd_max": combat.atk_cd_max}
+
+func on_peer_joined(id: int) -> void:
+    net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
+    if not peer_vitals.has(id):
+        peer_vitals[id] = {
+            "hp": Combat.BASE_HP, "hp_max": Combat.BASE_HP, "atk": Combat.BASE_ATK, "def": Combat.BASE_DEF,
+            "reach": Combat.BASE_REACH, "atk_cd_max": Combat.ATK_COOLDOWN, "attack_cd": 0.0,
+            "state": "ALIVE", "state_t": 0.0, "protect_t": 0.0, "name": "Invitado",
+            "wallet": {"balance": 0, "earned": 0, "spent": 0}, "stats_ready": false,
+        }
+    rpc_id(id, "s2c_wallet", 0, 0, 0)
+    rpc_id(id, "s2c_world", life.server_state())
+    rpc_id(id, "s2c_creatures", life.creature_snapshot())
+    rpc_id(id, "s2c_loot_sync", life.loot_snapshot())
+    rpc_id(id, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+    for pid in net_states:
+        var s: Dictionary = net_states[pid]
+        rpc_id(id, "s2c_state", pid, s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")))
+
+func on_peer_left(id: int) -> void:
+    net_states.erase(id)
+    peer_vitals.erase(id)
+    # devolver al botín lo que el cliente tenía reservado
+    var changed := false
+    for pickup_id in pending_pickups.keys():
+        var pk: Dictionary = pending_pickups[pickup_id]
+        if int(pk["pid"]) != id:
+            continue
+        var bag_id: String = str(pk["bag_id"])
+        if life.loot_bags.has(bag_id):
+            var bag: Dictionary = life.loot_bags[bag_id]
+            bag["pending"] = maxi(0, int(bag["pending"]) - 1)
+            life.bag_put(bag_id, int(pk["index"]), str(pk["item_id"]), int(pk["qty"]))
+            life.remove_bag_if_empty(bag_id, "empty")
+        pending_pickups.erase(pickup_id)
+        changed = true
+    if changed:
+        _on_loot_changed()
+    remove_remote(id)
+    rpc("s2c_gone", id)
+    net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
+
+func net_tick() -> void:
+    if net_peer == null or net_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+        return
+    if net_mode == "host":
+        rpc("s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+        rpc("s2c_creatures", life.creature_snapshot())
+        net_world_tick += 1
+        if net_world_tick >= 5:
+            net_world_tick = 0
+            rpc("s2c_world", life.server_state())
+            rpc("s2c_loot_sync", life.loot_snapshot())
+        net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
+    elif net_mode == "join":
+        rpc_id(1, "c2s_state", point, facing, motion, net_name, look_code(), _local_stats())
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", stats := {}) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0:
+        return
+    if not peer_vitals.has(sender):
+        peer_vitals[sender] = {
+            "hp": Combat.BASE_HP, "hp_max": Combat.BASE_HP, "atk": Combat.BASE_ATK, "def": Combat.BASE_DEF,
+            "reach": Combat.BASE_REACH, "atk_cd_max": Combat.ATK_COOLDOWN, "attack_cd": 0.0,
+            "state": "ALIVE", "state_t": 0.0, "protect_t": 0.0, "name": tag,
+            "wallet": {"balance": 0, "earned": 0, "spent": 0}, "stats_ready": false,
+        }
+    var v: Dictionary = peer_vitals[sender]
+    if stats is Dictionary and not stats.is_empty():
+        var new_max := clampf(float(stats.get("hp_max", v["hp_max"])), 1.0, 100000.0)
+        if not bool(v["stats_ready"]):
+            v["stats_ready"] = true
+            v["hp"] = new_max
+        elif new_max > float(v["hp_max"]):
+            v["hp"] = float(v["hp"]) + (new_max - float(v["hp_max"]))
+        v["hp"] = minf(float(v["hp"]), new_max)
+        v["hp_max"] = new_max
+        v["atk"] = clampf(float(stats.get("atk", v["atk"])), 0.0, 1000.0)
+        v["def"] = clampf(float(stats.get("def", v["def"])), 0.0, 1000.0)
+        v["reach"] = clampf(float(stats.get("reach", v["reach"])), 1.0, 3.6)
+        v["atk_cd_max"] = clampf(float(stats.get("atk_cd_max", v["atk_cd_max"])), 0.15, 3.0)
+    if tag != "":
+        v["name"] = tag
+    if life != null:
+        life.player_names[sender] = str(v["name"])
+    var state_code: String = str(v["state"])
+    net_states[sender] = {"pos": pos, "dir": dir, "anim": anim, "name": tag, "look": code, "state": state_code, "stats": stats}
+    upsert_remote(sender, pos, dir, anim, tag, code, state_code)
+    for pid in multiplayer.get_peers():
+        if pid != sender:
+            rpc_id(pid, "s2c_state", sender, pos, dir, anim, tag, code, state_code)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_state(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE") -> void:
+    if net_mode != "join" or pid == local_actor_id():
+        return
+    upsert_remote(pid, pos, dir, anim, tag, code, state_code)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_gone(pid: int) -> void:
+    remove_remote(pid)
+
+# El anfitrion manda la hora, el dia, el clima y la velocidad del tiempo.
+@rpc("authority", "call_remote", "reliable")
+func s2c_world(state: Array) -> void:
+    if net_mode == "join" and life:
+        life.apply_server_state(state)
+
+# Un cliente pide al anfitrion cambiar la velocidad del tiempo o el clima.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_world_ctl(what: String) -> void:
+    if net_mode != "host" or life == null:
+        return
+    if what == "time":
+        life.cycle_time_speed()
+    elif what == "weather":
+        life.cycle_weather()
+    rpc("s2c_world", life.server_state())
+
+# ---------- RPC de combate, criaturas, botín y economía ----------
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_creatures(list: Array) -> void:
+    if net_mode == "join" and life != null:
+        life.apply_creature_snapshot(list)
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_attack(_face: int) -> void:
+    if net_mode != "host" or life == null:
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    var v: Dictionary = peer_vitals[sender]
+    if str(v["state"]) != "ALIVE" or float(v["attack_cd"]) > 0.0:
+        return
+    var st: Dictionary = net_states.get(sender, {})
+    if st.is_empty():
+        return
+    var reach: float = clampf(float(v.get("reach", 2.2)) + 0.45, 1.0, 4.0)
+    var atk: float = clampf(float(v.get("atk", 10.0)), 1.0, 500.0)
+    v["attack_cd"] = float(v.get("atk_cd_max", 0.55))
+    var res: Dictionary = life.hit_creature(st["pos"], reach, atk, sender)
+    if bool(res.get("hit", false)):
+        _after_hit(sender, res)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_hit(attacker_pid: int, res: Dictionary) -> void:
+    if net_mode != "join" or life == null:
+        return
+    if not bool(res.get("hit", false)):
+        return
+    spawn_hit_fx(res["pos"], float(res.get("sprite_h", 1.6)), bool(res.get("killed", false)))
+    var dmg: int = int(round(float(res.get("damage", 0.0))))
+    life.spawn_floater(res["pos"] + Vector3(0, float(res.get("sprite_h", 1.6)) + 0.35, 0), "-%d" % dmg, Color("ffd27a"))
+    var nm: String = str(res.get("name", "criatura"))
+    if bool(res.get("killed", false)):
+        if attacker_pid == local_actor_id():
+            combat.kills += 1
+            notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
+        else:
+            notify("%s ha sido derrotado" % nm, Color("ffd27a"), 3.0)
+    elif attacker_pid == local_actor_id():
+        notify("Golpeas a %s (-%d)" % [nm, dmg], Color("f2e6c8"), 2.2)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_loot_sync(list: Array) -> void:
+    if net_mode == "join" and life != null:
+        life.apply_loot_snapshot(list)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_loot_removed(bag_id: String, reason: String) -> void:
+    if net_mode == "join" and life != null:
+        life.apply_bag_removed(bag_id, reason)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_notify(text: String, color: Color = Color("f2e6c8"), seconds: float = 2.8) -> void:
+    notify(text, color, seconds)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_wallet(balance: int, earned: int, spent: int) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    var prev: int = combat.aureus
+    combat.set_wallet(balance, earned, spent)
+    var diff: int = balance - prev
+    if diff > 0:
+        if bool(loot_batch["active"]):
+            loot_batch["aureus"] = int(loot_batch["aureus"]) + diff
+            loot_batch["pending"] = maxi(0, int(loot_batch["pending"]) - 1)
+            loot_batch["got"] = int(loot_batch["got"]) + 1
+            _finish_batch_if_done()
+        else:
+            notify("Obtienes %d Aureus (Total: %d)" % [diff, balance], Color("ffd27a"), 2.8)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_loot_grant(pickup_id: int, item_id: String, qty: int) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    var moved: int = combat.receive_item(item_id, qty)
+    if bool(loot_batch["active"]):
+        if moved > 0:
+            loot_batch["got"] = int(loot_batch["got"]) + 1
+        else:
+            loot_batch["left"] = int(loot_batch["left"]) + 1
+        if moved > 0 and moved < qty:
+            loot_batch["left"] = int(loot_batch["left"]) + 1
+        loot_batch["pending"] = maxi(0, int(loot_batch["pending"]) - 1)
+        _finish_batch_if_done()
+    else:
+        if moved >= qty:
+            notify("Obtienes %s%s" % [combat.item_name(item_id), (" x%d" % qty) if qty > 1 else ""], Color("ffd27a"), 2.6)
+        elif moved > 0:
+            notify("Inventario lleno: recoges %d de %d" % [moved, qty], Color("ffb35c"), 3.0)
+        else:
+            notify("Inventario lleno: el objeto sigue en el botín", Color("ff8a72"), 3.0)
+    rpc_id(1, "c2s_loot_result", pickup_id, moved)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_loot_denied() -> void:
+    if net_mode != "join" or not bool(loot_batch["active"]):
+        return
+    loot_batch["pending"] = maxi(0, int(loot_batch["pending"]) - 1)
+    loot_batch["left"] = int(loot_batch["left"]) + 1
+    _finish_batch_if_done()
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_loot_take(bag_id: String, item_id: String) -> void:
+    if net_mode != "host" or life == null:
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0:
+        return
+    _host_validate_and_take(sender, bag_id, item_id)
+
+func _host_validate_and_take(pid: int, bag_id: String, item_id: String) -> void:
+    if not peer_vitals.has(pid):
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    var v: Dictionary = peer_vitals[pid]
+    if str(v["state"]) != "ALIVE":
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    var access: String = life.can_take(bag_id, pid)
+    if access == "protected":
+        var bag0: Dictionary = life.bag_by_id(bag_id)
+        rpc_id(pid, "s2c_notify", "Botín protegido para %s (%d s)" % [str(bag0.get("owner_name", "Jugador")), int(ceil(float(bag0.get("ownership_left", 0.0))))], Color("ffb35c"), 2.6)
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    if access != "":
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    var st: Dictionary = net_states.get(pid, {})
+    if st.is_empty():
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    var bp: Vector3 = bag["pos"]
+    var ppos: Vector3 = st["pos"]
+    if Vector2(bp.x - ppos.x, bp.z - ppos.z).length() > loot_reach + 1.0:
+        rpc_id(pid, "s2c_notify", "Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    var idx: int = -1
+    var items: Array = bag["items"]
+    for i in items.size():
+        if str(items[i]["id"]) == item_id:
+            idx = i
+            break
+    if idx < 0:
+        rpc_id(pid, "s2c_loot_denied")
+        return
+    var qty: int = int(items[idx]["qty"])
+    if item_id == "aureus":
+        life.bag_take(bag_id, idx, qty)
+        var w: Dictionary = v["wallet"]
+        w["balance"] = int(w["balance"]) + qty
+        w["earned"] = int(w["earned"]) + qty
+        rpc_id(pid, "s2c_wallet", int(w["balance"]), int(w["earned"]), int(w["spent"]))
+        life.remove_bag_if_empty(bag_id, "empty")
+        return
+    # reservar el objeto: desaparece del botín hasta que el cliente confirme
+    life.bag_take(bag_id, idx, qty)
+    bag["pending"] = int(bag.get("pending", 0)) + 1
+    pickup_seq += 1
+    pending_pickups[pickup_seq] = {"pid": pid, "bag_id": bag_id, "item_id": item_id, "qty": qty, "index": idx}
+    rpc_id(pid, "s2c_loot_grant", pickup_seq, item_id, qty)
+    _on_loot_changed()
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_loot_result(pickup_id: int, moved: int) -> void:
+    if net_mode != "host" or life == null:
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not pending_pickups.has(pickup_id):
+        return
+    var pk: Dictionary = pending_pickups[pickup_id]
+    if int(pk["pid"]) != sender:
+        return
+    pending_pickups.erase(pickup_id)
+    var bag_id: String = str(pk["bag_id"])
+    var qty: int = int(pk["qty"])
+    var m: int = clampi(moved, 0, qty)
+    if life.loot_bags.has(bag_id):
+        var bag: Dictionary = life.loot_bags[bag_id]
+        bag["pending"] = maxi(0, int(bag.get("pending", 0)) - 1)
+        if m < qty:
+            life.bag_put(bag_id, int(pk["index"]), str(pk["item_id"]), qty - m)
+        life.remove_bag_if_empty(bag_id, "empty")
+    _on_loot_changed()
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_respawn(pos: Vector3, hp_restore: float, protect: float) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    respawn_pos = pos
+    respawn_protect = protect
+    respawn_mid_done = false
+    combat.hp = 0.0
+    combat.set_state(Combat.State.RESPAWNING, respawn_transition)
+    combat.state_t = respawn_transition
+    combat.hp_max = maxf(combat.hp_max, 1.0)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3, hp: float, hp_max: float, protect: float, state_t: float, dmg: int = 0) -> void:
+    if net_mode != "join":
+        return
+    if pid == local_actor_id():
+        if combat == null:
+            return
+        if state_code == "ALIVE":
+            if combat.state == Combat.State.ALIVE:
+                combat.hp = clampf(hp, 0.0, combat.hp_max)
+                combat.protect_t = protect
+                if dmg > 0:
+                    combat.hurt_cd = Combat.HURT_COOLDOWN
+                    combat.regen_wait = Combat.REGEN_DELAY
+                    combat.message = "Recibes %d de daño" % dmg
+                    combat.message_color = Color("ff9a7a")
+                    combat.message_time = 2.0
+            return
+        if state_code == "DYING":
+            if combat.begin_death(float(timings.get("player_dying_time", 0.75))):
+                attack_t = 0.0
+                swing = 0.0
+                show_swing(false)
+                close_loot()
+                if win != null and win.visible:
+                    win.close()
+                    equip_open = false
+                if life != null:
+                    life.reset_aggro()
+                combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(float(timings.get("player_dead_time", 2.5))))
+                combat.message_color = Color("ff8a72")
+                combat.message_time = 3.4
+            combat.state = Combat.State.DYING
+            combat.state_t = state_t
+        elif state_code == "DEAD":
+            combat.state = Combat.State.DEAD
+            combat.state_t = state_t
+            combat.hp = 0.0
+        return
+    apply_remote_state(pid, state_code, pname, pos)
+
+# ---------- estado autoritativo de los clientes en el anfitrión ----------
+
+func _update_peer_vitals(delta: float) -> void:
+    var dead_t := float(timings.get("player_dead_time", 2.5))
+    var protect_max := float(timings.get("player_spawn_protection", 6.0))
+    for pid in peer_vitals.keys():
+        var v: Dictionary = peer_vitals[pid]
+        v["protect_t"] = maxf(0.0, float(v["protect_t"]) - delta)
+        v["attack_cd"] = maxf(0.0, float(v["attack_cd"]) - delta)
+        var st: String = str(v["state"])
+        if st == "DYING":
+            v["state_t"] = float(v["state_t"]) - delta
+            if float(v["state_t"]) <= 0.0:
+                v["state"] = "DEAD"
+                v["state_t"] = dead_t
+                rpc("s2c_player_state", int(pid), "DEAD", str(v["name"]), Vector3.ZERO, 0.0, float(v["hp_max"]), 0.0, dead_t)
+                _sync_net_state_dead(int(pid), "DEAD")
+        elif st == "DEAD":
+            v["state_t"] = float(v["state_t"]) - delta
+            if float(v["state_t"]) <= 0.0:
+                var pos := respawn_spot_pos()
+                var hmax: float = float(v["hp_max"])
+                v["state"] = "ALIVE"
+                v["hp"] = hmax
+                v["protect_t"] = protect_max + respawn_transition
+                v["state_t"] = 0.0
+                rpc_id(int(pid), "s2c_respawn", pos, hmax, protect_max)
+                rpc("s2c_player_state", int(pid), "ALIVE", str(v["name"]), pos, hmax, hmax, protect_max, 0.0)
+                if net_states.has(pid):
+                    net_states[pid]["pos"] = pos
+                    net_states[pid]["state"] = "ALIVE"
+                if remote_actors.has(pid):
+                    var r: Dictionary = remote_actors[pid]
+                    r["dead"] = false
+                    r["pos"] = pos
+                    r["sprite"].position = pos
+                    r["anim"] = "idle"
+                    _refresh_remote_label(r)
+
+func _sync_net_state_dead(pid: int, state_code: String) -> void:
+    if net_states.has(pid):
+        net_states[pid]["state"] = state_code
+    if remote_actors.has(pid):
+        apply_remote_state(pid, state_code, "", Vector3.ZERO)
+
+func _host_damage_peer(pid: int, raw_atk: float) -> void:
+    if not peer_vitals.has(pid):
+        return
+    var v: Dictionary = peer_vitals[pid]
+    if str(v["state"]) != "ALIVE" or float(v["protect_t"]) > 0.0:
+        return
+    var dmg := maxf(1.0, raw_atk - float(v["def"]))
+    v["hp"] = maxf(0.0, float(v["hp"]) - dmg)
+    if float(v["hp"]) <= 0.0:
+        v["hp"] = 0.0
+        v["state"] = "DYING"
+        v["state_t"] = float(timings.get("player_dying_time", 0.75))
+        rpc("s2c_player_state", pid, "DYING", str(v["name"]), Vector3.ZERO, 0.0, float(v["hp_max"]), 0.0, float(v["state_t"]), 0)
+        _sync_net_state_dead(pid, "DYING")
+    else:
+        rpc("s2c_player_state", pid, "ALIVE", str(v["name"]), Vector3.ZERO, float(v["hp"]), float(v["hp_max"]), float(v["protect_t"]), 0.0, int(round(dmg)))
+
+func _refresh_remote_label(r: Dictionary) -> void:
+    var lbl: Label3D = r["label"]
+    var nm: String = str(r.get("name", ""))
+    var st: String = str(r.get("state", "ALIVE"))
+    if st == "DYING" or st == "DEAD":
+        lbl.text = "%s  (muerto)" % nm
+    elif st == "RESPAWNING":
+        lbl.text = "%s  (reapareciendo)" % nm
+    else:
+        lbl.text = nm
+
+func apply_remote_state(pid: int, state_code: String, pname: String, pos: Vector3) -> void:
+    if not remote_actors.has(pid):
+        return
+    var r: Dictionary = remote_actors[pid]
+    r["state"] = state_code
+    if pname != "":
+        r["name"] = pname
+    if state_code == "DYING" or state_code == "DEAD":
+        r["dead"] = true
+        r["anim"] = "death"
+    elif state_code == "ALIVE" or state_code == "RESPAWNING":
+        r["dead"] = false
+        if state_code == "ALIVE":
+            r["anim"] = "idle"
+        if pos != Vector3.ZERO:
+            r["pos"] = pos
+            r["sprite"].position = pos
+    _refresh_remote_label(r)
+
+func upsert_remote(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE") -> void:
+    var dead_like: bool = state_code == "DYING" or state_code == "DEAD"
+    var safe_anim: String = "death" if dead_like else (anim if HERO_ANIMS.has(anim) else "idle")
+    var safe_dir: int = posmod(dir, 8)
+    var lk := look_from_code(code)
+    var tall: bool = lk["mount"] != "ninguna"
+    if not remote_actors.has(pid):
+        var root := build_visual(lk, false)
+        remotes_root.add_child(root)
+        root.position = pos
+        var shadow_node := make_shadow()
+        if tall:
+            shadow_node.scale = Vector3(1.5, 1.5, 1.0)
+        root.add_child(shadow_node)
+        var tag_label := Label3D.new()
+        tag_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        tag_label.font_size = 30
+        tag_label.pixel_size = 0.0055
+        tag_label.outline_size = 10
+        tag_label.modulate = Color("fff1c9")
+        tag_label.outline_modulate = Color("182030")
+        tag_label.position = Vector3(0, 2.5 if tall else 1.9, 0)
+        tag_label.text = tag
+        root.add_child(tag_label)
+        remote_actors[pid] = {"sprite": root, "pos": pos, "dir": safe_dir, "anim": safe_anim, "label": tag_label, "look": code, "state": state_code, "name": tag, "dead": dead_like}
+    var r: Dictionary = remote_actors[pid]
+    r["label"].position.y = 2.5 if tall else 1.9
+    if r["look"] != code:
+        var root2: Node3D = r["sprite"]
+        for ch in root2.get_children():
+            if ch is AnimatedSprite3D:
+                root2.remove_child(ch)
+                ch.queue_free()
+        var tmp := build_visual(lk, false)
+        for ch2 in tmp.get_children():
+            tmp.remove_child(ch2)
+            root2.add_child(ch2)
+        tmp.queue_free()
+        r["look"] = code
+    r["pos"] = pos
+    r["dir"] = safe_dir
+    r["anim"] = safe_anim
+    r["state"] = state_code
+    r["name"] = tag
+    r["dead"] = dead_like
+    _refresh_remote_label(r)
+
+func remove_remote(pid: int) -> void:
+    if remote_actors.has(pid):
+        remote_actors[pid]["sprite"].queue_free()
+        remote_actors.erase(pid)
+
+func clear_remotes() -> void:
+    for pid in remote_actors:
+        remote_actors[pid]["sprite"].queue_free()
+    remote_actors.clear()

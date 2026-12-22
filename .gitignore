@@ -1,0 +1,17 @@
+# Godot (caché de importación)
+game/.godot/
+*.translation
+
+# Binarios portables de Godot (~160 MB): descargar Godot 4.8 aparte
+tools/Godot_v4.8-stable_win64.exe
+tools/Godot_v4.8-stable_win64_console.exe
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs de ejecución
+*.log
+
+# Configuración local de herramientas
+.claude/

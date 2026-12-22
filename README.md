@@ -1,0 +1,40 @@
+# AETHERION — Aldea Alba
+
+MMORPG cooperativo HD-2D en **Godot 4.8** (GDScript), con interfaz en español. Escenario 3D con luces, clima y ciclo día/noche; personajes pixel-art de 8 direcciones; combate, equipo, inventario, botín, criaturas, economía en Aureus y multijugador por ENet (puerto 7777).
+
+## Documentación
+
+- [`docs/MECANICAS.md`](docs/MECANICAS.md) — todas las mecánicas, fórmulas, datos y API interna.
+- [`HANDOFF.md`](HANDOFF.md) — estado de desarrollo y pendientes.
+- [`AGENTS.md`](AGENTS.md) — contexto rápido para agentes.
+
+## Ejecutar
+
+Requiere Godot 4.8 (Forward+/Vulkan). Los ejecutables portables no se incluyen en el repo: descarga Godot 4.8 y coloca `Godot_v4.8-stable_win64.exe` y `Godot_v4.8-stable_win64_console.exe` en `tools/`.
+
+```sh
+# Un jugador
+tools/Godot_v4.8-stable_win64_console.exe --path game
+
+# Anfitrión (abre el puerto 7777)
+tools/Godot_v4.8-stable_win64_console.exe --path game -- --host --name Ana
+
+# Cliente
+tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto
+```
+
+Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, X botín, E personaje/equipo, O aspecto, H ocultar HUD. La lista completa está en `docs/MECANICAS.md`.
+
+## Contenido
+
+- `game/` — proyecto Godot (escena principal `preview.tscn`).
+- `tools/` — pruebas (`test_systems.gd`, `test_net.gd`), capturas (`shot.gd`) y generadores de arte en Python (`make_*.py`).
+- `docs/` — documentación y capturas.
+
+## Pruebas
+
+`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
+
+## Arte
+
+Los sprites, texturas e iconos se generan con los scripts `tools/make_*.py` y se importan después con `--headless --import --path game`.

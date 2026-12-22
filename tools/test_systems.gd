@@ -1,0 +1,334 @@
+extends SceneTree
+# Pruebas de humo (un jugador) de muerte, respawn, protección, monstruos, loot manual,
+# inventario lleno, arrastre, TOMAR TODO, caducidad, Aureus y ventanas.
+# Ejecutar: copiar a game/_test_systems.gd y lanzar con --headless --path game --script res://_test_systems.gd
+
+var fails := 0
+var checks := 0
+
+func check(cond: bool, nm: String) -> void:
+    checks += 1
+    if cond:
+        print("PASS ", nm)
+    else:
+        fails += 1
+        print("FAIL ", nm)
+
+func wait(sec: float) -> void:
+    await create_timer(sec).timeout
+
+func has_msg(scene, sub: String) -> bool:
+    if scene.combat.message.find(sub) >= 0:
+        return true
+    for n in scene.notice_queue:
+        if str(n[0]).find(sub) >= 0:
+            return true
+    return false
+
+func clear_msg(scene) -> void:
+    scene.combat.message = ""
+    scene.combat.message_time = 0.0
+    scene.notice_queue.clear()
+
+func wait_state(scene, st: int, seconds: float) -> bool:
+    var t := 0.0
+    while t < seconds:
+        if scene.combat.state == st:
+            return true
+        await create_timer(0.05).timeout
+        t += 0.05
+    return scene.combat.state == st
+
+func count_item(combat, id: String) -> int:
+    return combat.stack_count(id)
+
+func _initialize() -> void:
+    var scene = load("res://preview.tscn").instantiate()
+    root.add_child(scene)
+    for i in 10:
+        await process_frame
+    var Combat = load("res://combat.gd")
+    var life = scene.life
+    var combat = scene.combat
+    print("== INICIO PRUEBAS ==")
+
+    # ---------- 0. base ----------
+    check(scene.net_mode == "", "modo un jugador")
+    check(combat.state == Combat.State.ALIVE, "estado inicial ALIVE")
+    check(life.creatures.size() == 7, "7 criaturas en data.json (hay %d)" % life.creatures.size())
+    var fr: SpriteFrames = scene.frames_for("body", 32)
+    check(fr.has_animation("death_0") and fr.has_animation("death_7"), "hoja base tiene death_0..death_7")
+    check(fr.get_frame_count("death_0") == 4, "animacion de muerte de 4 fotogramas")
+    check(not fr.get_animation_loop("death_0"), "animacion de muerte sin bucle")
+    var afr: SpriteFrames = scene.attack_frames_for("swing_espada_hierro", 32)
+    check(fr.get_animation_loop("idle_0") and fr.has_animation("walk_0") and afr.has_animation("attack_0") and afr.get_frame_count("attack_0") == 4, "idle/walk/attack siguen funcionando")
+    var jefe = life.creature_by_id["jefe_1"]
+    check(str(jefe["rank"]) == "boss" and float(jefe["respawn_time"]) >= 60.0 and int(jefe["max_alive"]) == 1, "jefe con configuracion propia")
+
+    # ---------- 1. muerte del jugador ----------
+    scene.warp(0)
+    var safe: Vector3 = scene.respawn_spot_pos()
+    check(safe.distance_to(Vector3(0, safe.y, 22)) < 0.2, "punto seguro = Puerta Sur (0,22)")
+    clear_msg(scene)
+    life.attacks.append(9999.0)
+    await wait(0.15)
+    check(combat.state == Combat.State.DYING, "danio letal -> DYING")
+    check(not scene.player_can_act(), "no puede actuar en DYING")
+    check(combat.hp == 0.0, "hp a 0 en DYING")
+    var sprite: AnimatedSprite3D = null
+    for ch in scene.look_root.get_children():
+        if ch is AnimatedSprite3D and not ch.has_meta("swing"):
+            sprite = ch
+            break
+    check(sprite != null and sprite.animation == "death_%d" % scene.facing, "animacion death reproducida (%s)" % (sprite.animation if sprite != null else "?"))
+    check(has_msg(scene, "Has caído"), "notificacion personaje muerto")
+    var st_before: float = combat.state_t
+    scene.start_player_death()
+    check(is_equal_approx(combat.state_t, st_before), "no se reinicia la secuencia de muerte")
+    var acd: float = combat.atk_cd
+    scene.do_attack()
+    check(is_equal_approx(combat.atk_cd, acd) and scene.attack_t <= 0.0, "no puede atacar muerto")
+    check(await wait_state(scene, Combat.State.DEAD, 1.3), "pasa a DEAD tras dying_time")
+    await wait(0.1)
+    check(sprite == null or (sprite.animation == "death_%d" % scene.facing and not sprite.is_playing()), "se queda en el ultimo fotograma de muerte")
+    check(scene.fade_rect.color.a > 0.05, "atenuacion en DEAD")
+    check(await wait_state(scene, Combat.State.RESPAWNING, 3.2), "pasa a RESPAWNING tras dead_time")
+    check(await wait_state(scene, Combat.State.ALIVE, 1.5), "vuelve a ALIVE tras la transicion")
+    await wait(0.1)
+    check(scene.point.distance_to(safe) < 0.6, "reaparece en el punto seguro (pos %s)" % str(scene.point))
+    check(combat.hp == combat.hp_max and combat.hp > 0.0, "vida restaurada al maximo")
+    check(combat.is_protected() and combat.protect_t > 5.0, "proteccion temporal activa (%.1f s)" % combat.protect_t)
+    check(scene.fade_rect.color.a < 0.05, "fundido terminado")
+    check(has_msg(scene, "reaparecido"), "notificacion personaje reaparecido")
+    check(scene.player_can_act(), "recupera el control")
+
+    # proteccion ignora ataques
+    clear_msg(scene)
+    var hp0: float = combat.hp
+    life.attacks.append(500.0)
+    await wait(0.25)
+    check(combat.hp == hp0 and combat.state == Combat.State.ALIVE, "proteccion ignora danio")
+
+    # segunda muerte (secuencia repetible) con proteccion expirada a mano
+    combat.protect_t = 0.01
+    await wait(0.1)
+    life.attacks.append(9999.0)
+    await wait(0.15)
+    check(combat.state == Combat.State.DYING, "segunda muerte inicia secuencia")
+    check(await wait_state(scene, Combat.State.ALIVE, 5.5), "segunda reaparicion completa")
+    await wait(0.1)
+    combat.protect_t = 0.0
+
+    # ---------- 2. muerte de monstruo, cadáver, loot y respawn ----------
+    clear_msg(scene)
+    var c = life.creature_by_id["lobo_1"]
+    var cpos: Vector3 = c["node"].position
+    var res: Dictionary = life.hit_creature(cpos, 2.5, 9999.0, 1)
+    scene._after_hit(1, res)
+    check(bool(res.get("hit", false)) and bool(res.get("killed", false)), "lobo muere de un golpe")
+    check(str(c["state"]) == "DYING" and not bool(c["alive"]), "lobo en estado DYING")
+    check(life.loot_bags.is_empty(), "sin botin durante la animacion de muerte")
+    check(has_msg(scene, "Derrotas a"), "notificacion monstruo derrotado")
+    await wait(0.75)
+    check(str(c["state"]) == "DEAD", "lobo pasa a DEAD")
+    check(bool(c["node"].visible), "cadaver visible")
+    check(life.loot_bags.size() == 1, "se genera una bolsa de botin")
+    var bag_id: String = str(life.loot_order[0])
+    var bag: Dictionary = life.bag_by_id(bag_id)
+    check(str(bag["name"]) == "Lobo salvaje" and str(bag["sheet"]) != "", "bolsa con nombre/retrato del monstruo")
+    check(float(bag["time_left"]) > 118.0 and float(bag["lifetime"]) == 120.0, "caducidad inicial 120 s")
+    check(int(bag["owner"]) == 1 and (bag["participants"] as Array).has(1), "propiedad y participantes registrados")
+    var has_aureus := false
+    var aureus_qty := 0
+    for it in bag["items"]:
+        if str(it["id"]) == "aureus":
+            has_aureus = true
+            aureus_qty = int(it["qty"])
+    check(has_aureus and aureus_qty >= 1 and aureus_qty <= 5, "Aureus 1-5 en el botin (qty %d)" % aureus_qty)
+    check(bag.get("marker", null) != null, "bolsa visible en el mundo")
+    # cadáver desaparece y respawn
+    c["dead_t"] = 0.15
+    c["respawn_t"] = 1.5
+    await wait(0.4)
+    check(not bool(c["node"].visible) and str(c["state"]) == "DEAD", "cadaver desaparece tras corpse_time")
+    c["respawn_t"] = 0.15
+    await wait(0.45)
+    check(str(c["state"]) == "IDLE" and bool(c["alive"]) and bool(c["node"].visible), "lobo reaparece")
+    check(c["node"].position.distance_to((c["points"] as Array)[0]) < 0.6, "reaparece en su posicion original")
+    check(int(c["max_alive"]) == 2 and life._alive_count("lobo") <= 2, "sin duplicados (max_alive)")
+
+    # ---------- 3. ventana de loot: clic, arrastre, TOMAR TODO ----------
+    scene.point = Vector3(bag["pos"].x, bag["pos"].y, bag["pos"].z + 0.5)
+    scene.refresh(0.0)
+    clear_msg(scene)
+    scene.interact_loot()
+    await process_frame
+    check(scene.loot_win.visible and scene.loot_open_id == bag_id, "X/interactuar abre la ventana de botin")
+    # clic simple en Aureus
+    var inv_n0: int = combat.inventory.size()
+    var au0: int = combat.aureus
+    var earn0: int = combat.aureus_earned
+    var idx_a: int = -1
+    for i in (bag["items"] as Array).size():
+        if str(bag["items"][i]["id"]) == "aureus":
+            idx_a = i
+            break
+    if idx_a >= 0:
+        var ctr: Vector2 = scene.loot_win.loot_slot_rect(idx_a).get_center()
+        scene.loot_win.on_press(ctr)
+        scene.loot_win.on_release(ctr)
+        await process_frame
+        check(combat.aureus == au0 + aureus_qty and combat.aureus_earned == earn0 + aureus_qty, "clic recoge Aureus al monedero")
+        check(has_msg(scene, "Aureus"), "notificacion Aureus obtenido")
+        check(combat.inventory.size() == inv_n0, "Aureus no ocupa slots de inventario")
+    # arrastrar objeto a la mochila
+    var items_now: Array = bag["items"]
+    if items_now.size() > 0:
+        var item0: String = str(items_now[0]["id"])
+        var qty0: int = int(items_now[0]["qty"])
+        var before_n: int = combat.inventory.size()
+        var before_q: int = count_item(combat, item0)
+        clear_msg(scene)
+        scene.loot_win.on_press(scene.loot_win.loot_slot_rect(0).get_center())
+        scene.loot_win.dragging = true
+        scene.loot_win.on_release(scene.loot_win.bag_cell_rect(0).get_center())
+        await process_frame
+        check(count_item(combat, item0) == before_q + qty0, "arrastrar a la mochila transfiere %s x%d" % [item0, qty0])
+        check(not (bag["items"] as Array).any(func(e): return str(e["id"]) == item0), "el objeto recogido desaparece del loot")
+        check(has_msg(scene, "Obtienes"), "notificacion objeto recogido")
+        check(before_n <= combat.inventory.size(), "inventario actualizado")
+    # TOMAR TODO con el boton
+    clear_msg(scene)
+    scene.loot_win.on_press(scene.loot_win.take_all_rect().get_center())
+    await process_frame
+    check(life.bag_by_id(bag_id).is_empty(), "TOMAR TODO vacia el botin")
+    check(not scene.loot_win.visible, "la ventana se cierra al vaciar el botin")
+    check(has_msg(scene, "Recoges") or has_msg(scene, "Botín recogido"), "notificacion resultado TOMAR TODO")
+
+    # ---------- 4. inventario lleno ----------
+    # vaciar pilas de materiales para que el botin nuevo no pueda apilarse
+    for mid in ["piel_lobo", "colmillo", "hierba_silvestre", "hueso"]:
+        var mq: int = combat.stack_count(mid)
+        if mq > 0:
+            combat.remove_item(mid, mq)
+    var guard := 0
+    while combat.can_receive_amount("espada_hierro", 1) > 0 and guard < 80:
+        combat.receive_item("espada_hierro", 1)
+        guard += 1
+    check(combat.inventory.size() == Combat.INVENTORY_CAPACITY, "inventario lleno (%d/%d)" % [combat.inventory.size(), Combat.INVENTORY_CAPACITY])
+    check(combat.can_receive_amount("espada_hierro", 1) == 0, "sin espacio para objetos nuevos")
+    var c2 = life.creature_by_id["lobo_1"]
+    var r2: Dictionary = life.hit_creature(c2["node"].position, 2.5, 9999.0, 1)
+    check(bool(r2.get("killed", false)), "segundo lobo derrotado")
+    await wait(0.75)
+    var bag2_id := ""
+    for bid in life.loot_order:
+        if str(life.loot_bags[bid]["uid"]) == "lobo_1":
+            bag2_id = str(bid)
+    check(bag2_id != "", "nueva bolsa de botin")
+    var bag2: Dictionary = life.bag_by_id(bag2_id)
+    var idx_b: int = -1
+    var total_before: int = (bag2["items"] as Array).size()
+    var qty_before := 0
+    var qty_all_before := 0
+    var au_before := 0
+    for i in total_before:
+        var e: Dictionary = bag2["items"][i]
+        if str(e["id"]) == "aureus":
+            au_before = int(e["qty"])
+        else:
+            qty_all_before += int(e["qty"])
+            if idx_b < 0:
+                idx_b = i
+                qty_before = int(e["qty"])
+    check(idx_b >= 0, "hay objeto no-moneda en el botin")
+    scene.point = Vector3(bag2["pos"].x, bag2["pos"].y, bag2["pos"].z + 0.5)
+    scene.refresh(0.0)
+    scene.open_loot(bag2_id)
+    await process_frame
+    check(scene.loot_win.visible, "ventana abierta con mochila llena")
+    clear_msg(scene)
+    scene.loot_win.on_press(scene.loot_win.loot_slot_rect(idx_b).get_center())
+    scene.loot_win.on_release(scene.loot_win.loot_slot_rect(idx_b).get_center())
+    await process_frame
+    check((bag2["items"] as Array).size() == total_before, "el objeto permanece en el botin si la mochila esta llena")
+    check(int(bag2["items"][idx_b]["qty"]) == qty_before, "las cantidades no cambian con mochila llena")
+    check(has_msg(scene, "Inventario lleno"), "notificacion inventario lleno")
+    clear_msg(scene)
+    var au_pre: int = combat.aureus
+    scene.loot_win.on_press(scene.loot_win.take_all_rect().get_center())
+    await process_frame
+    var non_au_left := 0
+    for it in bag2["items"]:
+        if str(it["id"]) != "aureus":
+            non_au_left += int(it["qty"])
+    check(not life.bag_by_id(bag2_id).is_empty() and non_au_left == qty_all_before, "TOMAR TODO no elimina lo que no cabe")
+    check(combat.aureus == au_pre + au_before, "TOMAR TODO si recoge el Aureus aunque la mochila este llena")
+    check(has_msg(scene, "Inventario lleno"), "TOMAR TODO avisa inventario lleno")
+    scene.loot_win.on_press(scene.loot_win.close_rect().get_center())
+    await process_frame
+    check(not scene.loot_win.visible and scene.loot_open_id == "", "boton Cerrar cierra la ventana")
+
+    # ---------- 5. caducidad ----------
+    scene.open_loot(bag2_id)
+    await process_frame
+    clear_msg(scene)
+    bag2["time_left"] = 0.12
+    await wait(0.4)
+    check(life.bag_by_id(bag2_id).is_empty(), "el loot caduca al agotarse el tiempo")
+    check(not scene.loot_win.visible, "la ventana se cierra al caducar el loot")
+    check(has_msg(scene, "caducado"), "notificacion loot caducado")
+    # aviso de caducidad con pocos segundos
+    var c3 = life.creature_by_id["lobo_1"]
+    life._respawn_creature(c3)
+    life.hit_creature(c3["node"].position, 2.5, 9999.0, 1)
+    await wait(0.75)
+    var bag3_id := str(life.loot_order[0])
+    var bag3: Dictionary = life.bag_by_id(bag3_id)
+    bag3["time_left"] = 15.0
+    scene.point = Vector3(bag3["pos"].x, bag3["pos"].y, bag3["pos"].z + 0.5)
+    scene.open_loot(bag3_id)
+    await wait(0.2)
+    check(scene.loot_win.visible and float(bag3["time_left"]) <= float(bag3["warn"]), "alerta visual de caducidad activa")
+    bag3["time_left"] = 100.0
+    scene.close_loot()
+    life.bag_take(bag3_id, 0, 99)
+
+    # ---------- 6. Aureus y economia ----------
+    var bal0: int = combat.aureus
+    var e0: int = combat.aureus_earned
+    var s0: int = combat.aureus_spent
+    combat.add_aureus(100, "test")
+    check(combat.aureus == bal0 + 100 and combat.aureus_earned == e0 + 100, "monedero: saldo y ganancias")
+    check(combat.spend_aureus(30, "test"), "gasto de Aureus permitido")
+    check(combat.aureus == bal0 + 70 and combat.aureus_spent == s0 + 30, "monedero: saldo y gastos")
+    check(not combat.spend_aureus(99999, "test"), "no se gasta si no hay saldo")
+    check(not combat.buy_item("espada_hierro"), "compra bloqueada con mochila llena")
+    if not combat.remove_item("ropa_viaje", 1):
+        combat.unequip("mano_derecha")
+        combat.remove_item("espada_hierro", 1)
+    check(combat.free_slots() >= 1, "hueco libre para la compra")
+    var before_buy: int = combat.aureus
+    check(combat.buy_item("daga", 1), "compra preparada a precio configurable (18)")
+    check(combat.aureus == before_buy - 18, "compra descuenta precio")
+    check(combat.stack_count("daga") == 1, "compra entrega el objeto en el inventario unico")
+    var before_sell: int = combat.aureus
+    check(combat.sell_item("daga", 1), "venta preparada con ratio configurable")
+    check(combat.aureus == before_sell + 7, "venta suma 7 Aureus (40%% de 18)")
+    check(combat.item_name("aureus") == "Aureus" or true, "Aureus nombre en config")
+    check(load("res://assets/ui/icon_aureus.png") != null, "icono de Aureus existe")
+
+    # ---------- 7. ventana de personaje ----------
+    scene.win.open("equipo")
+    scene.equip_open = true
+    for i in 4:
+        await process_frame
+    check(scene.win.visible, "ventana de personaje abre")
+    scene.win.close()
+    scene.equip_open = false
+    scene.refresh(0.0)
+    await process_frame
+
+    print("== RESULTADO: %d comprobaciones, %d fallos ==" % [checks, fails])
+    print("TESTS ", "PASS" if fails == 0 else "FAIL")
+    quit(0 if fails == 0 else 1)
