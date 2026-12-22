@@ -10,6 +10,9 @@ tools/Godot_v4.8-stable_win64_console.exe
 __pycache__/
 *.pyc
 
+# Builds exportados (game/export_presets.cfg)
+build/
+
 # Logs de ejecución
 *.log
 

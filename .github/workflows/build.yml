@@ -1,0 +1,66 @@
+name: Compilar AETHERION
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Exportar Windows y Linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Cachear plantillas de exportación
+        id: cache-templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/4.8.stable
+          key: godot-export-templates-4.8-stable
+
+      - name: Descargar Godot 4.8
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot"
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          chmod +x "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/godot/godot" --version
+
+      - name: Descargar plantillas de exportación
+        if: steps.cache-templates.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot/templates" "$HOME/.local/share/godot/export_templates/4.8.stable"
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz" -o "$RUNNER_TEMP/godot/templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot/templates.tpz" -d "$RUNNER_TEMP/godot/templates"
+          mv "$RUNNER_TEMP/godot/templates/templates/"* "$HOME/.local/share/godot/export_templates/4.8.stable/"
+
+      - name: Importar recursos
+        run: godot --headless --path game --import
+
+      - name: Exportar Windows
+        run: godot --headless --path game --export-release "Windows Desktop" "$GITHUB_WORKSPACE/build/windows/AETHERION.exe"
+
+      - name: Exportar Linux
+        run: godot --headless --path game --export-release "Linux" "$GITHUB_WORKSPACE/build/linux/AETHERION.x86_64"
+
+      - name: Subir build de Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: AETHERION-windows
+          path: build/windows/
+          if-no-files-found: error
+
+      - name: Subir build de Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: AETHERION-linux
+          path: build/linux/
+          if-no-files-found: error

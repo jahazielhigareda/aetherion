@@ -32,6 +32,10 @@ Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, X botín, E person
 - `tools/` — pruebas (`test_systems.gd`, `test_net.gd`), capturas (`shot.gd`) y generadores de arte en Python (`make_*.py`).
 - `docs/` — documentación y capturas.
 
+## Build automático
+
+`.github/workflows/build.yml` compila el juego en GitHub Actions al hacer push a `main`, en cada pull request o a mano desde la pestaña Actions. Descarga Godot 4.8 y sus plantillas, importa `game/` y exporta con los presets de `game/export_presets.cfg`. Los artefactos `AETHERION-windows` y `AETHERION-linux` quedan en la ejecución del workflow.
+
 ## Pruebas
 
 `tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
