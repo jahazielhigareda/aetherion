@@ -5,6 +5,7 @@ extends SceneTree
 
 var fails := 0
 var checks := 0
+var save_test_dir := ""
 
 func check(cond: bool, nm: String) -> void:
     checks += 1
@@ -43,6 +44,10 @@ func count_item(combat, id: String) -> int:
     return combat.stack_count(id)
 
 func _initialize() -> void:
+    # Guardado persistente (Fase 5): carpeta temporal aislada por ejecución.
+    save_test_dir = "user://_test_saves/sys_%d" % Time.get_ticks_msec()
+    preload("res://save_game.gd").override_dir = save_test_dir
+    preload("res://save_game.gd").disabled = false
     var scene = load("res://preview.tscn").instantiate()
     root.add_child(scene)
     for i in 10:
@@ -571,6 +576,97 @@ func _initialize() -> void:
     combat.recalc()
     check(is_equal_approx(combat.atk, atk_base + 9.0) and is_equal_approx(combat.hp_max, hp_max_base + 90.0), "recalc conserva la bonificación de nivel")
     check(combat.progress_text().find("máximo") >= 0, "texto de progreso con nivel máximo (%s)" % combat.progress_text())
+
+    # ---------- 10. Fase 5: guardado persistente ----------
+    var SaveGame = load("res://save_game.gd")
+    var QSave = load("res://quests.gd")
+    check(scene.saves_enabled() and scene.save_profile_name == "viajero", "perfil de guardado por defecto (%s, activo %s)" % [scene.save_profile_name, str(scene.saves_enabled())])
+    check(SaveGame.profile_slug("Ana María!") == "anamara" and SaveGame.profile_slug("  ") == "viajero" and SaveGame.profile_slug("Beto_7") == "beto_7", "nombre de perfil seguro (%s)" % SaveGame.profile_slug("Ana María!"))
+    check(SaveGame.read("no_existe_xyz").is_empty(), "perfil inexistente se lee como vacío")
+    # estado conocido para probar el viaje de ida y vuelta
+    combat.set_progress(4, 37)
+    combat.add_aureus(123, "test")
+    scene.quests.apply_state({"caza_grendar": {"status": "active", "kills": 1}})
+    scene.look["outfit"] = "mago"
+    scene.look["clothes"] = "azul"
+    scene.look["hair"] = "largo"
+    scene.look["hair_color"] = "rubio"
+    scene.look["mask"] = "gato"
+    scene.look["mount"] = "caballo"
+    scene.rebuild_look()
+    combat.kills = 3
+    var inv_snap: Array = combat.inventory.duplicate(true)
+    var eq_snap: Dictionary = combat.equipped.duplicate(true)
+    var au_snap: Dictionary = {"aureus": combat.aureus, "earned": combat.aureus_earned, "spent": combat.aureus_spent}
+    var stats_snap: Dictionary = {"level": combat.level, "xp": combat.xp, "hp_max": combat.hp_max, "atk": combat.atk, "def": combat.def, "kills": combat.kills}
+    check(scene.save_now(), "save_now guarda el perfil")
+    check(SaveGame.exists(scene.save_profile_name), "archivo de guardado creado (%s)" % SaveGame.path_for(scene.save_profile_name))
+    var parsed = JSON.parse_string(FileAccess.get_file_as_string(SaveGame.path_for(scene.save_profile_name)))
+    check(parsed is Dictionary and int(parsed.get("version", 0)) == SaveGame.VERSION and parsed.has("inventory") and parsed.has("quests") and parsed.has("look") and int(parsed.get("level", 0)) == 4 and int(parsed.get("xp", 0)) == 37, "JSON válido con personaje, inventario, misiones, nivel y XP")
+    # estropear el estado en memoria y recargar desde disco
+    combat.set_progress(1, 0)
+    combat.spend_aureus(50, "test")
+    var first_bag: String = str(combat.bag_entries()[0]["id"]) if not combat.bag_entries().is_empty() else ""
+    if first_bag != "":
+        combat.remove_item(first_bag, 1)
+    combat.unequip("armadura")
+    scene.quests.apply_state({})
+    scene.look["outfit"] = "guerrero"
+    scene.look["clothes"] = "rojo"
+    scene.look["mount"] = "ninguna"
+    scene.rebuild_look()
+    clear_msg(scene)
+    var loaded: bool = scene.load_profile()
+    check(loaded and has_msg(scene, "Partida cargada"), "load_profile carga y avisa")
+    check(combat.level == 4 and combat.xp == 37 and combat.kills == int(stats_snap["kills"]), "nivel y XP restaurados (nivel %d, %d XP)" % [combat.level, combat.xp])
+    check(is_equal_approx(combat.hp_max, float(stats_snap["hp_max"])) and is_equal_approx(combat.atk, float(stats_snap["atk"])) and is_equal_approx(combat.def, float(stats_snap["def"])) and combat.hp == combat.hp_max, "estadísticas y vida restauradas al máximo")
+    check(str(combat.inventory) == str(inv_snap) and str(combat.equipped) == str(eq_snap), "inventario y equipo restaurados")
+    check(combat.aureus == int(au_snap["aureus"]) and combat.aureus_earned == int(au_snap["earned"]) and combat.aureus_spent == int(au_snap["spent"]), "monedero restaurado (%d Aureus)" % combat.aureus)
+    check(scene.quests.status("caza_grendar") == "active" and scene.quests.kills("caza_grendar") == 1 and scene.quests.is_ready("caza_grendar"), "misiones restauradas (activa, 1/1)")
+    check(scene.look["outfit"] == "mago" and scene.look["clothes"] == "azul" and scene.look["hair"] == "largo" and scene.look["hair_color"] == "rubio" and scene.look["mask"] == "gato" and scene.look["mount"] == "caballo", "aspecto restaurado (%s)" % str(scene.look))
+    # archivo corrupto o de otra versión: se ignora
+    var cf := FileAccess.open(SaveGame.path_for("corrupto"), FileAccess.WRITE)
+    cf.store_string("{esto no es json")
+    cf.close()
+    SaveGame.write("version_vieja", {"version": 99, "level": 5})
+    check(SaveGame.read("corrupto").is_empty() and SaveGame.read("version_vieja").is_empty(), "archivo corrupto o de otra versión se ignora")
+    check(SaveGame.delete("corrupto") and SaveGame.delete("version_vieja") and not SaveGame.exists("corrupto"), "delete borra el perfil")
+    # saneado de datos manipulados
+    var c_bad = Combat.new()
+    var q_bad = QSave.new()
+    var bad := {
+        "version": SaveGame.VERSION, "name": "malo", "level": 999, "xp": 99999, "kills": -5,
+        "aureus": -50, "aureus_earned": -3, "aureus_spent": -9,
+        "inventory": [
+            {"id": "objeto_falso", "qty": 3}, {"id": "hierba_silvestre", "qty": 500},
+            {"id": "espada_hierro", "qty": -2}, {"id": "daga", "qty": 3},
+        ],
+        "equipped": {"mano_derecha": "espada_hierro", "cabeza": "daga", "armadura": "no_existe", "anillo_1": "daga"},
+        "quests": {"caza_grendar": {"status": "active", "kills": 9}, "mision_falsa": {"status": "done"}, "caza_grendar2": {"status": "raro", "kills": 1}},
+    }
+    var ok_bad: bool = SaveGame.apply(bad, c_bad, q_bad)
+    check(ok_bad and c_bad.level == c_bad.max_level() and c_bad.xp == 0 and c_bad.kills == 0 and c_bad.aureus == 0, "datos manipulados: nivel, XP y monedero saneados")
+    check(c_bad.inventory.size() == 2 and c_bad.stack_count("hierba_silvestre") == 99 and c_bad.stack_count("daga") == 1 and not c_bad.has_item("objeto_falso"), "inventario saneado (solo objetos válidos, pilas con tope)")
+    var eq_empty := true
+    for s in Combat.SLOTS:
+        if str(c_bad.equipped[s]) != "":
+            eq_empty = false
+    check(eq_empty, "equipo inválido descartado")
+    check(q_bad.status("caza_grendar") == "active" and q_bad.kills("caza_grendar") == 1 and not q_bad.states.has("mision_falsa"), "misiones: solo ids válidos y progreso limitado")
+    var many := []
+    for i in 60:
+        many.append({"id": "hierba_silvestre", "qty": 99})
+    SaveGame.apply({"version": SaveGame.VERSION, "inventory": many}, c_bad, q_bad)
+    check(c_bad.inventory.size() == Combat.INVENTORY_CAPACITY, "inventario limitado a 35 espacios (%d)" % c_bad.inventory.size())
+    scene._apply_save_look({"outfit": "invalido", "clothes": "azul", "mount": "naves"})
+    check(scene.look["clothes"] == "azul" and scene.look["outfit"] == "mago" and scene.look["mount"] == "caballo", "aspecto inválido se ignora y el válido se aplica")
+    SaveGame.disabled = true
+    check(not scene.saves_enabled() and not scene.save_now(), "SaveGame.disabled desactiva el guardado")
+    var da := DirAccess.open(save_test_dir)
+    if da != null:
+        for fn in da.get_files():
+            da.remove(fn)
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(save_test_dir))
 
     print("== RESULTADO: %d comprobaciones, %d fallos == " % [checks, fails])
     print("TESTS ", "PASS" if fails == 0 else "FAIL")

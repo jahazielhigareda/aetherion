@@ -70,14 +70,14 @@ El proyecto ya dispone de:
 - Sistema meteorológico.
 - Siete configuraciones de iluminación.
 
-La documentación técnica existente registra pruebas de 158/158 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos (anfitrión 46/46 y cliente 86/86). Estos resultados deben volver a comprobarse después de realizar modificaciones.
+La documentación técnica existente registra pruebas de 180/180 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos (anfitrión 46/46 y cliente 86/86). Estos resultados deben volver a comprobarse después de realizar modificaciones.
 
 ## 2.2. Limitaciones actuales
 
 Todavía existen aspectos que deben desarrollarse:
 
 - No hay cuentas de usuario.
-- No hay guardado persistente.
+- El guardado es local por perfil (Fase 5); no hay guardado de clientes en el anfitrión ni en un servidor.
 - No hay base de datos.
 - No hay chat.
 - Las misiones y tiendas NPC son mínimas (1 misión no repetible y 1 tienda); la progresión es solo de experiencia y niveles.
@@ -975,9 +975,10 @@ Antes de modificar cualquier archivo:
 
 La documentación registra:
 
-- 158/158 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, y experiencia y niveles de la Fase 4).
+- 180/180 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, experiencia y niveles de la Fase 4 y guardado persistente de la Fase 5).
 - Pruebas de anfitrión y cliente (46 y 86 comprobaciones, con misiones, tienda y progresión validadas por el anfitrión).
-- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 16/16).
+- Persistencia en dos procesos (`tools/test_save.gd`, 20/20: escritura al cerrar y carga en un proceso nuevo).
+- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16), de guardado en dos procesos (`tools/live_save_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 16/16).
 - Comprobaciones de muerte.
 - Reaparición.
 - Protección.
@@ -1115,6 +1116,8 @@ Estado: aplicada en versión mínima el 22 de diciembre de 2026 (experiencia y n
 - Grupos.
 - Comercio seguro.
 
+Estado: aplicada en versión mínima el 22 de diciembre de 2026 (guardado persistente local por perfil; cuentas, validación de movimiento, servidor dedicado, chat, grupos y comercio seguro pendientes; ver `HANDOFF.md` y la sección 28).
+
 ## Fase 6 — Historia y expansión
 
 - Kaelen.
@@ -1218,8 +1221,17 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Ventana "SUBIDA DE NIVEL" con lo ganado y botón Continuar; se cierra sola a los 5 s o con Enter/Esc/E; HUD con nivel, XP y barra de XP; ventana de personaje con nivel y XP.
 - En red: `progress_remote[pid]` en el anfitrión y `s2c_progress(level, xp)` hacia el cliente.
 
+### Guardado persistente (Fase 5, versión mínima)
+- `game/save_game.gd`: un archivo JSON por perfil en `user://saves/<perfil>.json` (`AETHERION_SAVE_DIR` cambia la carpeta; `AETHERION_NO_SAVE=1` o `SaveGame.disabled` lo desactiva; `SaveGame.override_dir` aísla pruebas). El perfil sale del nombre (`--name`): minúsculas, `[a-z0-9_-]`, máximo 32 caracteres; vacío → `viajero`.
+- Guarda: nombre, fecha, aspecto, inventario, equipo, monedero (Aureus, ganados, gastados), misiones, nivel, XP y derrotas. No guarda la posición en el mundo.
+- Autoguardado cada 10 s y al cerrar (`_exit_tree` / cierre de ventana). Carga al arrancar tras iniciar la red, con aviso "Partida cargada: Nombre · Nivel N · N Aureus" y vida llena.
+- Saneado al cargar: solo objetos de `ITEMS` apilados hasta `stack` y máximo 35 espacios; equipo solo en ranuras válidas con el objeto en el inventario y sin repetir; nivel 1–`max_level` y XP del tramo (`set_progress`); monedero ≥ 0; misiones `none/active/done` con derrotas limitadas a `need`; aspecto validado contra las listas `LOOK_*_NAMES`. Archivo ausente, corrupto o de otra versión se ignora.
+- Un jugador y anfitrión cargan y guardan su propio perfil; los clientes de red (`--join`) no leen ni escriben el archivo local (su estado lo gobierna el anfitrión durante la partida).
+- El panel de ambiente del HUD muestra "• Guardado: <perfil>" (o "no").
+- Pruebas: `tools/test_systems.gd` sección 10 (180/180), `tools/test_save.gd` 20/20 en 2 procesos y `tools/live_save_check.gd` 16/16 en ventana real.
+
 ### Interfaz y sonido
-- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, nivel, XP con barra, estado, protección, ambiente, red y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
+- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, nivel, XP con barra, estado, protección, ambiente, red (y perfil de guardado) y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
 - Ventana de personaje (Equipo y Aspecto) con muñeco, 8 ranuras, mochila 7×5, nivel y XP, y detalle del objeto.
 - Ventana DIÁLOGO, ventana TIENDA (COMPRAR, VENDER · MOCHILA paginada, Aureus, mochila, detalle al pasar el cursor) y ventana SUBIDA DE NIVEL.
 - Notificaciones en cola, mensajes de daño, muerte, reaparición, botín y error.
@@ -1232,7 +1244,8 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
 - Misiones por cliente (`quests_remote`, `c2s_quest`/`s2c_quest`), compras (`c2s_shop_buy` → `s2c_shop_buy` → `c2s_shop_buy_result` con reembolso) y ventas (`c2s_shop_sell` → `s2c_shop_sell`).
 - Progresión por cliente (`progress_remote`, `s2c_progress`): el anfitrión suma la XP de las criaturas que el cliente remata y le envía nivel y XP; el cliente solo aplica lo recibido.
-- Pruebas automáticas: `tools/test_systems.gd` (158 comprobaciones) y `tools/test_net.gd` (anfitrión 46 + cliente 86).
+- Guardado local solo para un jugador y anfitrión; los clientes de red no cargan ni guardan su personaje en el anfitrión.
+- Pruebas automáticas: `tools/test_systems.gd` (180 comprobaciones), `tools/test_net.gd` (anfitrión 46 + cliente 86) y `tools/test_save.gd` (20, dos procesos).
 
 ### Herramientas y proyecto
 - Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
@@ -1242,17 +1255,18 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 ## Parcial o provisional
 - Animaciones de ataque y golpe de criaturas: derivadas de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento.
 - Sin música ni sonido ambiental; solo efectos de sonido.
-- Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión no repetible y 1 tienda; las misiones y el inventario no se guardan al cerrar.
-- Fase 4 en versión mínima: solo experiencia y niveles; sin clases, profesiones, fabricación, comercio entre jugadores ni reputación. El nivel y la XP no se guardan al cerrar (como el resto del progreso).
+- Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión no repetible y 1 tienda; desde la Fase 5 las misiones y el inventario sí se guardan en local para un jugador y el anfitrión.
+- Fase 4 en versión mínima: solo experiencia y niveles; sin clases, profesiones, fabricación, comercio entre jugadores ni reputación. El nivel y la XP se guardan en local desde la Fase 5.
+- Fase 5 en versión mínima: guardado persistente local por perfil (un jugador y anfitrión); sin cuentas, sin persistencia de clientes en el anfitrión, sin validación de movimiento, servidor dedicado, chat, grupos ni comercio seguro. No guarda la posición en el mundo ni el estado del mundo/criaturas; el perfil depende del nombre (`--name`).
 - En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) que suma botín y compras confirmados y resta ventas; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra, el hueco se resuelve con confirmación del cliente y reembolso.
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
 - Anticheat limitado: el cliente declara posición y estadísticas con topes.
-- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 16/16: anfitrión visible, diálogo, misión, compra y venta validados). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas), Fase 5 (`tools/live_save_check.gd`, 16/16 en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 16/16: anfitrión visible, diálogo, misión, compra y venta validados). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
 - El build de Windows/Linux se genera con normalidad en GitHub Actions, pero no se ha descargado ni ejecutado el artefacto resultante.
 
 ## No implementado
-- Cuentas, guardado persistente, base de datos y servidor dedicado.
+- Cuentas, guardado persistente de clientes en el anfitrión/servidor, base de datos y servidor dedicado.
 - Chat, amigos, grupos, comercio entre jugadores y reconexión.
 - Más NPC, tiendas y misiones (secundarias, cooperativas, dinámicas), misiones persistentes y horarios de NPC.
 - Clases, profesiones, fabricación, comercio entre jugadores, reputación y facciones.

@@ -11,8 +11,10 @@ const NpcWindow = preload("res://npc_window.gd")
 const ShopWindow = preload("res://shop_window.gd")
 const Quests = preload("res://quests.gd")
 const LevelUpWindow = preload("res://levelup_window.gd")
+const SaveGame = preload("res://save_game.gd")
 const TALK_REACH := 3.0
 const LEVELUP_SHOW_TIME := 5.0
+const AUTOSAVE_INTERVAL := 10.0
 const GameData = preload("res://game_data.gd")
 const Sfx = preload("res://sfx.gd")
 const HERO_CELL := 32
@@ -89,6 +91,9 @@ var quests_remote := {}
 var pending_buys := {}
 var remote_bags := {}
 var progress_remote := {}
+var save_profile_name := ""
+var save_env_off := false
+var autosave_t := 0.0
 var buy_seq := 0
 var attack_t := 0.0
 var attack_dir := 0
@@ -219,7 +224,12 @@ func _ready():
     fade_rect.color = Color(0.02, 0.03, 0.05, 0.0)
     layer.add_child(fade_rect)
     warp(0)
+    save_env_off = SaveGame.disabled or OS.get_environment("AETHERION_NO_SAVE") == "1"
     start_network()
+    # Guardado persistente (Fase 5): un jugador y anfitrión cargan su perfil; los clientes no.
+    save_profile_name = SaveGame.profile_slug(net_name)
+    if saves_enabled():
+        load_profile()
     life.player_active = true
     if net_mode == "join":
         life.remote = true
@@ -1718,6 +1728,11 @@ func _physics_process(delta):
     if net_mode != "" and net_send >= NET_TICK:
         net_send = 0.
         net_tick()
+    autosave_t += delta
+    if autosave_t >= AUTOSAVE_INTERVAL:
+        autosave_t = 0.0
+        if saves_enabled():
+            save_now()
     refresh(delta)
 
 func refresh(delta: float):
@@ -1796,7 +1811,8 @@ func refresh(delta: float):
             "Peinado: %s (%s)  ·  Máscara: %s" % [LOOK_HAIR_NAMES[look["hair"]], LOOK_HAIR_COLOR_NAMES[look["hair_color"]], LOOK_MASK_NAMES[look["mask"]]],
             "Montura: %s  ·  Aureus: %d" % [LOOK_MOUNT_NAMES[look["mount"]], combat.aureus],
         ]
-        hud.debug_line = "Altura %.1f m  ·  Enfoque %s" % [point.y, "activado" if rig.lens.dof_blur_far_enabled else "apagado"]
+        var save_label := save_profile_name if saves_enabled() else "no"
+        hud.debug_line = "Altura %.1f m  ·  Enfoque %s  ·  Guardado: %s" % [point.y, "activado" if rig.lens.dof_blur_far_enabled else "apagado", save_label]
         hud.controls = [
             "WASD/flechas: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
             "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   1-7: ambiente   ·   Esc: cerrar",
@@ -1809,6 +1825,59 @@ func refresh(delta: float):
                 var hint_def: Dictionary = GameData.npc(hint_npc)
                 hud.near_hint = "Enter o clic: hablar con %s, %s" % [str(hint_def.get("name", "")), str(hint_def.get("title", ""))]
         hud.queue_redraw()
+
+# ---------- guardado persistente (Fase 5) ----------
+
+func saves_enabled() -> bool:
+    return not save_env_off and not SaveGame.disabled and net_mode != "join" and save_profile_name != "" and combat != null and quests != null
+
+
+func save_now() -> bool:
+    if not saves_enabled():
+        return false
+    var data: Dictionary = SaveGame.collect(combat, quests, look, net_name)
+    return SaveGame.write(save_profile_name, data)
+
+
+func load_profile() -> bool:
+    if not saves_enabled():
+        return false
+    var data: Dictionary = SaveGame.read(save_profile_name)
+    if data.is_empty():
+        return false
+    if not SaveGame.apply(data, combat, quests):
+        return false
+    _apply_save_look(data.get("look", {}))
+    rebuild_look()
+    combat.hp = combat.hp_max
+    combat.state = Combat.State.ALIVE
+    notify("Partida cargada: %s · Nivel %d · %d Aureus" % [str(data.get("name", net_name)), combat.level, combat.aureus], Color("9ce8ec"), 3.2)
+    return true
+
+
+func _apply_save_look(saved) -> void:
+    if not (saved is Dictionary):
+        return
+    var allowed := {
+        "outfit": LOOK_OUTFIT_NAMES, "clothes": LOOK_CLOTHES_NAMES, "hair": LOOK_HAIR_NAMES,
+        "hair_color": LOOK_HAIR_COLOR_NAMES, "mask": LOOK_MASK_NAMES, "mount": LOOK_MOUNT_NAMES,
+    }
+    for key in allowed.keys():
+        var v := str(saved.get(key, ""))
+        if allowed[key].has(v):
+            look[key] = v
+
+
+func _exit_tree() -> void:
+    if saves_enabled() and combat != null and quests != null:
+        save_now()
+
+
+func _notification(what) -> void:
+    if what == NOTIFICATION_WM_CLOSE_REQUEST:
+        if saves_enabled() and combat != null and quests != null:
+            save_now()
+
 
 # ---------- red multijugador ----------
 # El anfitrión valida muertes, reapariciones, criaturas, botín, propiedad y monedero.

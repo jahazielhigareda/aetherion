@@ -1,6 +1,7 @@
 extends SceneTree
 # Runtime walk check: drives the game's own walk() along the village and field routes.
 func _initialize() -> void:
+	preload("res://save_game.gd").disabled = true
 	var scene = load("res://preview.tscn").instantiate()
 	root.add_child(scene)
 	for i in 5:

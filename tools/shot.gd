@@ -1,6 +1,7 @@
 extends SceneTree
 # Capture helper: loads the main scene, optionally changes look/spot/overview/animation, saves a screenshot.
 func _initialize() -> void:
+	preload("res://save_game.gd").disabled = true
 	var scene = load("res://preview.tscn").instantiate()
 	root.add_child(scene)
 	for i in 5:

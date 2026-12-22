@@ -188,6 +188,7 @@ func _initialize() -> void:
 	print("== LIVE CHECK FASE 2 ==")
 	info("render: headless=%s display=%s" % [str(OS.has_feature("headless")), DisplayServer.get_name()])
 	check(not OS.has_feature("headless"), "ejecución con ventana real (no headless)")
+	preload("res://save_game.gd").disabled = true
 	scene = load("res://preview.tscn").instantiate()
 	root.add_child(scene)
 	_sampler()

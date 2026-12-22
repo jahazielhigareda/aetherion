@@ -3,9 +3,18 @@
 ## Estado actual
 
 Fase completada: **mapa ampliado con zona de campo**, **héroe pixel-art con 8 direcciones** y **multijugador mínimo** (anfitrión/cliente por red local o IP).
-Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aureus, multijugador autoritativo, efectos de sonido y animaciones propias de ataque y golpe en criaturas. Las Fases 1, 2 y 3 (versión mínima) del documento maestro están aplicadas: 2 NPC con diálogo (Torvald y Maren), 1 misión de caza con recompensa en Aureus, 1 tienda (Herrería de Torvald) e historias de Grendar y Brokhar. La Fase 4 está aplicada en versión mínima: experiencia y niveles (hasta 10) con bonificaciones de PV, ataque y defensa y ventana de subida de nivel. Todavía no hay cuentas, guardado ni chat; las misiones, el nivel, la XP y el inventario viven solo en memoria.
+Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aureus, multijugador autoritativo, efectos de sonido y animaciones propias de ataque y golpe en criaturas. Las Fases 1, 2 y 3 (versión mínima) del documento maestro están aplicadas: 2 NPC con diálogo (Torvald y Maren), 1 misión de caza con recompensa en Aureus, 1 tienda (Herrería de Torvald) e historias de Grendar y Brokhar. La Fase 4 está aplicada en versión mínima: experiencia y niveles (hasta 10) con bonificaciones de PV, ataque y defensa y ventana de subida de nivel. La Fase 5 está aplicada en versión mínima: guardado persistente local por perfil (aspecto, inventario, equipo, Aureus, misiones, nivel, XP y derrotas) con autoguardado cada 10 s y al cerrar. Todavía no hay cuentas, guardado de clientes en el anfitrión, servidor dedicado ni chat.
 
 ## Última sesión (retomar aquí)
+
+- Hecho (22/12/2026): **Fase 5 — Multijugador robusto (versión mínima: guardado persistente)**.
+  - `game/save_game.gd` (nuevo): `VERSION = 1`; `save_dir()` (`AETHERION_SAVE_DIR` o `user://saves`), `profile_slug(name)` (minúsculas, `[a-z0-9_-]`, máximo 32, por defecto `viajero`), `path_for`, `exists`, `read` (devuelve `{}` si falta, no es JSON o la versión no coincide), `write`, `delete`, `collect(combat, quests, look, name)` y `apply(data, combat, quests)` con saneado: nivel 1–`max_level`, XP del tramo (`set_progress`), derrotas ≥ 0, inventario solo con objetos de `ITEMS` apilados hasta `stack` y máximo 35 espacios, equipo solo en ranuras válidas con el objeto en el inventario y sin repetir, monedero ≥ 0 (`set_wallet`), misiones válidas (`none/active/done`, derrotas limitadas a `need`), `recalc()` y vida llena. `SaveGame.disabled` y `SaveGame.override_dir` permiten aislar pruebas y herramientas sin variables de entorno; `AETHERION_NO_SAVE=1` también desactiva.
+  - `game/preview.gd`: `AUTOSAVE_INTERVAL = 10.0`; `save_profile_name` (slug de `net_name`), `save_env_off`, `autosave_t`; `saves_enabled()` (activo en un jugador y anfitrión; nunca en `--join`), `save_now()`, `load_profile()` (aplica, valida el aspecto contra las listas `LOOK_*_NAMES`, llena la vida, deja `ALIVE` y avisa "Partida cargada: Nombre · Nivel N · N Aureus"), `_apply_save_look`; carga en `_ready` tras `start_network()`; autoguardado cada 10 s en `_physics_process`; guardado en `_exit_tree` y `NOTIFICATION_WM_CLOSE_REQUEST`. El panel de ambiente muestra "• Guardado: <perfil>" (o "no"). No se guarda la posición en el mundo.
+  - Lo guardado: aspecto (conjunto, ropa, peinado, color, máscara, montura), inventario y equipo, monedero (Aureus, ganados, gastados), misiones (`export_state`), nivel, XP, derrotas, nombre y fecha. Los clientes de red siguen sin guardado local (su estado lo gobierna el anfitrión solo durante la partida).
+  - Herramientas: `tools/test_systems.gd` usa una carpeta temporal propia (`SaveGame.override_dir`); `test_net.gd`, `shot.gd`, `shot_new.gd`, `walktest.gd`, `nettest.gd`, `live_check.gd`, `live_npc_check.gd`, `live_net_check.gd` y `live_levelup_check.gd` ponen `SaveGame.disabled = true` antes de cargar la escena para no leer ni escribir partidas reales.
+  - Pruebas: `tools/test_systems.gd` **180/180 PASS** (sección 10 nueva: perfil por defecto, slug seguro, perfil inexistente, viaje de ida y vuelta de aspecto/inventario/equipo/monedero/nivel/XP/derrotas/misiones, JSON y versión, archivo corrupto y de otra versión, `delete`, saneado de datos manipulados, tope de 35 espacios, aspecto inválido y `SaveGame.disabled`). `tools/test_save.gd` (nuevo) **20/20 PASS** en 2 procesos con la misma carpeta `AETHERION_SAVE_DIR`: `SAVE_PHASE=write` crea el personaje (daga, hierba x3, 150 Aureus, nivel 2 con 18/150 XP, misión activa 1/1, aspecto y 3 derrotas) y sale con `quit()` sin llamar a `save_now()` (prueba el autoguardado al cerrar); `SAVE_PHASE=read` arranca de cero y carga todo del disco. `tools/live_save_check.gd` (nuevo) **16/16 PASS** en ventana real (2 procesos): capturas 50–52 revisadas a ojo (HUD con "Guardado: viajero" y nivel 2, aviso "Partida cargada: Viajero · Nivel 2 · 150 Aureus", ventana de personaje con la daga equipada, 150 Aureus, nivel/XP, aspecto rojo con antifaz y montura) y borradas. `tools/test_net.gd` sigue en anfitrión **46/46** + cliente **86/86 PASS** con el guardado desactivado.
+  - Limitaciones: guardado solo local y por nombre (un jugador y anfitrión); sin cuentas ni persistencia de clientes en el anfitrión; no guarda la posición en el mundo ni el estado del mundo/criaturas; si se cambia `--name` o la carpeta de usuario se empieza perfil nuevo. Sin validación de movimiento, servidor dedicado, chat, grupos ni comercio seguro (resto de la Fase 5).
+  - Documentación: `HANDOFF.md`, `README.md`, `docs/DISENO_MAESTRO.md` (secciones 2, 23, 25 y 28), `docs/MECANICAS.md` (secciones 1, 2, 9 quater, 10, 14, 15 y 17), `AGENTS.md`.
 
 - Hecho (22/12/2026): **Fase 4 — Progresión y economía (versión mínima: experiencia y niveles)**.
   - Datos (`game/data.json`): nueva clave `progression` (`max_level` 10, `xp_base` 100, `xp_growth` 1.5, `hp_per_level` 10, `atk_per_level` 1, `def_per_level` 1) y `xp` por criatura: lobo 12, goblin 18, Grendar (`orco`) 35, Brokhar (`trol`) 70, jefe 180. `game/game_data.gd`: `progression()`, `progression_value(key, fallback)`, `max_level()`, `xp_to_next(level)`, `creature_xp(kind)`.
@@ -98,6 +107,7 @@ Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aur
 ## Qué hay
 
 - `game/` — proyecto de Godot 4.8 (Forward+). Escena principal `preview.tscn`.
+  - `save_game.gd` — guardado persistente (Fase 5): perfil JSON por nombre en `user://saves/<perfil>.json`; `collect`/`apply` con saneado; `AETHERION_SAVE_DIR`, `AETHERION_NO_SAVE=1` o `SaveGame.disabled`/`override_dir`.
   - `world.json`, `routes.json` — datos del mapa (fuente escrita a mano, validada). Si se regenera el mapa, se sobrescribe `preview.gd`: conservar una copia antes.
   - `blockout.glb`, `walk-data.json`, `index.html` — salida del generador de la skill.
   - `assets/hero_sheet.png` — hoja de sprites 320x256 (celdas de 32x32). Columnas: 0-1 reposo, 2-5 caminar, 6-9 correr. Filas: S, SE, E, NE, N, NW, W, SW.
@@ -126,6 +136,7 @@ Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aur
   - `tools/nettest.gd` — prueba de red con dos procesos (`TEST_ROLE=host|client`).
   - `tools/shot.gd` — captura de pantalla opcional.
   - `tools/live_npc_check.gd` y `tools/live_net_check.gd` — verificaciones en vivo de la Fase 3 (ventana real con entrada inyectada; y anfitrión headless con cliente de red con ventana).
+  - `tools/test_save.gd` y `tools/live_save_check.gd` — pruebas de persistencia de la Fase 5 en 2 procesos con `AETHERION_SAVE_DIR` (`SAVE_PHASE=write|read`; la segunda con ventana real y capturas).
 - `docs/` — `hero_sheet_x4.png` y `monsters_x4.png` (hojas ampliadas), `shot_hero.png`, `shot_over.png`, `shot_net_client.png`, `shot_net_host.png`, `shot_day.png` (plaza de día), `shot_orc.png`, `shot_troll.png`, `shot_troll_night.png`, `shot_rain.png`, `shot_neblina.png`, `shot_nieve.png`, `shot_tormenta.png`, `shot_plaza_fill.png` (plaza con fuente de agua, puestos, carro, guirnaldas, árboles en maceta) y `shot_pond.png` (estanque y campos), `shot_terraza.png` (terraza norte), `shot_lluvia_fx.png` (lluvia con charcos y ondas de gotas), `shot_nieve_fx.png` (nieve acumulada en pinos, rocas y suelo).
 
 Aspecto del personaje (`preview.gd`, `tools/make_wardrobe.py`, `assets/wardrobe/*.png`): sistema de capas y conjuntos.
@@ -187,12 +198,14 @@ tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name
 ```
 El HUD muestra el estado de la red. Cada jugador ve al otro con su héroe y su nombre. El último cliente en conectarse es quien ve aparecer a los que ya estaban.
 
+**Guardado (Fase 5)**: al jugar solo o como anfitrión se carga el perfil de tu nombre (`--name`) desde `user://saves/<perfil>.json` (en Windows, dentro de `%APPDATA%\Godot\app_userdata\<proyecto>\saves\`) y se guarda cada 10 s y al cerrar. Incluye aspecto, inventario, equipo, Aureus, misiones, nivel, XP y derrotas; no guarda la posición. Los clientes `--join` no cargan ni guardan de forma local.
+
 ## Pendiente (en orden para el MMORPG abierto)
 
 1. Interpolación/validación en servidor: hoy el cliente decide su posición (sin anticheat); servidor dedicado sin ventana.
-2. Cuentas, guardado de personaje (incluidas misiones), chat.
+2. Cuentas, guardado de clientes en el anfitrión/servidor, chat y grupos.
 3. Modelos detallados y texturas del entorno (casas, campanario, molino, puente); vegetación y faroles en pixel art.
-4. Más NPC, tiendas y misiones; progresión (experiencia, niveles, clases) y base de datos.
+4. Más NPC, tiendas y misiones; clases, profesiones y fabricación; base de datos.
 
 ## Bloqueos / notas
 

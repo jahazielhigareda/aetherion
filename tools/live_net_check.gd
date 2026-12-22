@@ -224,6 +224,7 @@ func _initialize() -> void:
 	if role == "":
 		role = "client"
 	print("== LIVE CHECK RED CON VENTANA ==")
+	preload("res://save_game.gd").disabled = true
 	scene = load("res://preview.tscn").instantiate()
 	root.add_child(scene)
 	for i in 8:

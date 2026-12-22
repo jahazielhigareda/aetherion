@@ -6,6 +6,7 @@ func shot(path: String) -> void:
     print("SHOT ", path)
 
 func _initialize() -> void:
+    preload("res://save_game.gd").disabled = true
     var scene = load("res://preview.tscn").instantiate()
     root.add_child(scene)
     for i in 10:

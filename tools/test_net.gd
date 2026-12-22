@@ -53,6 +53,7 @@ func hwal(cp: int) -> Dictionary:
     return scene.peer_vitals.get(cp, {}).get("wallet", {})
 
 func _initialize() -> void:
+    preload("res://save_game.gd").disabled = true
     scene = load("res://preview.tscn").instantiate()
     root.add_child(scene)
     for i in 8:

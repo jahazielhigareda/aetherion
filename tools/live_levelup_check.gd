@@ -81,6 +81,7 @@ func _initialize() -> void:
         out_dir = ProjectSettings.globalize_path("res://_live_out")
     DirAccess.make_dir_recursive_absolute(out_dir)
     print("== LIVE CHECK FASE 4 ==")
+    preload("res://save_game.gd").disabled = true
     scene = load("res://preview.tscn").instantiate()
     root.add_child(scene)
     for i in 8:

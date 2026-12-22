@@ -1,6 +1,7 @@
 extends SceneTree
 # Two-process network test. Run with TEST_ROLE=host (with --host) and TEST_ROLE=client (with --join 127.0.0.1).
 func _initialize() -> void:
+	preload("res://save_game.gd").disabled = true
 	var role: String = OS.get_environment("TEST_ROLE")
 	var scene = load("res://preview.tscn").instantiate()
 	root.add_child(scene)

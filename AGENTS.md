@@ -3,6 +3,8 @@
 Lee **`HANDOFF.md`** al empezar: ahí está el estado completo, lo último hecho y lo pendiente.
 Resumen rápido de la última sesión (muerte de jugador/monstruos, loot manual temporal, Aureus, red autoritativa):
 
+- Fase 5 (versión mínima, 22/12/2026): guardado persistente en `game/save_game.gd` (JSON por perfil en `user://saves/<perfil>.json`; `collect`/`apply` con saneado; `AETHERION_SAVE_DIR`, `AETHERION_NO_SAVE=1`, `SaveGame.disabled`/`override_dir`), integrado en `game/preview.gd` (`saves_enabled`, `save_now`, `load_profile`, `_apply_save_look`, autoguardado cada 10 s y al cerrar; un jugador y anfitrión guardan, los clientes `--join` no). Pruebas: `test_systems.gd` 180/180, `test_save.gd` 20/20 (2 procesos write/read), `live_save_check.gd` 16/16 (ventana real), `test_net.gd` host 46/46 + cliente 86/86.
+
 - Fase 4 (versión mínima, 22/12/2026): experiencia y niveles en `combat.gd` (`level`, `xp`, `add_xp`, `set_progress`, señal `leveled_up`), `data.json → progression` y `xp` por criatura, `levelup_window.gd` (ventana "SUBIDA DE NIVEL"), HUD con nivel y barra de XP y `s2c_progress`/`progress_remote` en red. Pruebas: `test_systems.gd` 158/158, `test_net.gd` host 46/46 + cliente 86/86, `tools/live_levelup_check.gd` 16/16.
 
 - Muerte de jugador: estados ALIVE/DYING/DEAD/RESPAWNING en `combat.gd`; secuencia, animación de muerte y fundido en `preview.gd`; tiempos y punto seguro en `game/data.json` (`player_dying_time`, `player_dead_time`, `player_respawn_transition`, `player_spawn_protection`, `player_respawn_spot`).
