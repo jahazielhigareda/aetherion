@@ -27,4 +27,5 @@ Resumen de la sesión anterior (equipo de 8 ranuras, objetos nuevos y efecto de 
 - Aviso: si cambia el aspecto en red, reiniciar anfitrión y cliente (ENet, puerto 7777).
 - No tocar `game/world.json` ni regenerar el mapa. No hacer commit ni push sin pedirlo.
 - Repositorio: https://github.com/jahazielhigareda/aetherion (rama `main`). No se suben `tools/Godot_v4.8-*.exe`, `game/.godot/`, `.claude/` ni logs (ver `.gitignore`).
+- Nombres visibles: juego **AETHERION** (`config/name` en `project.godot`); criaturas **Grendar** (clave interna `orco`) y **Brokhar** (clave interna `trol`). No cambiar las claves internas. Documento maestro: `docs/DISENO_MAESTRO.md`.
 - Revisar siempre las capturas nuevas antes de dar el trabajo por bueno.

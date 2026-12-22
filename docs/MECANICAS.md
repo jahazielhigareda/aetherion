@@ -7,7 +7,7 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 
 ## 1. Ficha técnica y resumen
 
-- **Nombre del proyecto**: HD-2D Blockout (nombre en `project.godot`); mundo: **Aldea Alba**, moneda: **Aureus**, territorio: **Aetherion**.
+- **Nombre del juego**: AETHERION (nombre visible en `project.godot`; el documento maestro lo titula «AETHERION — Los siete Vínculos»); mundo: **Aldea Alba**, moneda: **Aureus**, territorio: **Aetherion**.
 - **Género**: MMORPG cooperativo pequeño en HD-2D (estilo Octopath Traveler): escenario 3D con luces, niebla, profundidad de campo y clima; personajes en pixel-art con billboard y 8 direcciones.
 - **Motor**: Godot 4.8 (Forward+, Vulkan). Escena principal `game/preview.tscn` → `game/preview.gd`.
 - **Idioma**: toda la interfaz y los textos están en español.
@@ -293,10 +293,11 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | lobo | Lobo salvaje | normal | 26 | 5 | 0 | 2.3 | 5.0 | 1.25 | 1.2 | 1.8 | 18 | 6 | 2 | 1–5 |
 | goblin | Goblin saqueador | normal | 34 | 6 | 1 | 2.0 | 5.2 | 1.3 | 1.4 | 1.7 | 20 | 7 | 2 | 3–10 |
-| orco | Orco Skarr | normal | 46 | 8 | 2 | 1.7 | 5.5 | 1.35 | 1.5 | 1.7 | 14 | 8 | 1 | 8–20 |
-| trol | Trol Grukk | normal | 90 | 12 | 5 | 1.15 | 5.5 | 1.35 | 1.6 | 1.7 | 35 | 12 | 1 | 15–40 |
+| orco | Grendar | normal | 46 | 8 | 2 | 1.7 | 5.5 | 1.35 | 1.5 | 1.7 | 14 | 8 | 1 | 8–20 |
+| trol | Brokhar | normal | 90 | 12 | 5 | 1.15 | 5.5 | 1.35 | 1.6 | 1.7 | 35 | 12 | 1 | 15–40 |
 | jefe | Rey Trol Korrath | **boss** | 220 | 20 | 8 | 1.0 | 6.5 | 1.5 | 1.8 | 1.6 | 90 | 20 | 1 | 60–100 |
 
+- Nombres visibles: **Grendar** (clave interna `orco`) y **Brokhar** (clave interna `trol`); las claves internas no cambiaron.
 - Tamaño visual (`pixel_size`): lobo 0.06, goblin 0.052, orco 0.068, trol 0.082, jefe 0.105. Color de etiqueta: lobo `d6dcea`, goblin `c8e890`, orco `bfe08a`, trol `d8c19a`, jefe `ffcf6a`.
 - Hojas: `assets/lobo_sheet.png`, `assets/goblin_sheet.png`, `assets/orc_sheet.png`, `assets/troll_sheet.png` (el jefe reutiliza la hoja del trol a mayor escala y con otra etiqueta/color). Todas 448×256 (14 columnas × 8 filas de 32 px).
 - El rango `boss` solo cambia: prefijo “JEFE · ” en la etiqueta y en la ventana de botín, y los valores propios de la tabla (más PV, daño, botín y respawn). No hay habilidades especiales, fases ni ataques en área.

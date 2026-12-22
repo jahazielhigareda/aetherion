@@ -1,0 +1,1164 @@
+# AETHERION
+## Los siete Vínculos
+### Documento maestro de diseño, mecánicas y desarrollo
+
+**Versión del documento: 1.0**
+
+---
+
+# 1. IDENTIDAD DEL PROYECTO
+
+**Nombre:** AETHERION  
+**Subtítulo:** Los siete Vínculos  
+**Género:** MMORPG cooperativo de fantasía medieval, aventura, exploración y acción.  
+**Motor:** Godot 4.8.  
+**Lenguaje:** GDScript.  
+**Estilo visual:** HD-2D.  
+**Multijugador:** ENet.  
+**Idioma del juego:** Español.
+
+AETHERION es un mundo de fantasía medieval en el que los jugadores crean sus propios aventureros, exploran regiones, combaten criaturas, consiguen equipamiento, descubren ruinas, completan misiones y participan en una economía compartida.
+
+El juego combina escenarios tridimensionales con personajes pixel-art, iluminación dinámica, efectos atmosféricos y animaciones en ocho direcciones.
+
+La experiencia busca combinar:
+
+- Exploración y secretos al estilo de los juegos clásicos de aventuras.
+- Estética HD-2D inspirada en los RPG de escenarios tridimensionales y personajes pixel-art.
+- Progresión, combate, botín y economía de MMORPG clásicos.
+- Un mundo compartido donde los jugadores puedan encontrarse y colaborar.
+
+---
+
+# 2. ESTADO ACTUAL DEL PROYECTO
+
+Este documento diferencia entre funcionalidades existentes, funcionalidades que necesitan mejoras y sistemas futuros.
+
+## 2.1. Sistemas existentes
+
+El proyecto ya dispone de:
+
+- Motor Godot 4.8.
+- Movimiento en ocho direcciones.
+- Caminar y correr.
+- Cámara tridimensional giratoria.
+- Sistema de apariencia y personalización.
+- Equipamiento y estadísticas.
+- Inventario de 35 espacios.
+- Ocho ranuras de equipamiento.
+- Combate básico.
+- Estadísticas de vida, ataque y defensa.
+- Monstruos con inteligencia artificial básica.
+- Estados de criaturas.
+- Animaciones de muerte del jugador.
+- Animaciones de muerte de monstruos.
+- Sistema de reaparición del jugador.
+- Protección temporal después de reaparecer.
+- Sistema de reaparición de monstruos.
+- Botín temporal en bolsas.
+- Ventana de botín con slots.
+- Recogida individual de objetos.
+- Recogida mediante arrastrar y soltar.
+- Botón TOMAR TODO.
+- Sistema de caducidad del botín.
+- Protección temporal del botín.
+- Monedero de Aureus.
+- Recompensas de monstruos.
+- HUD y notificaciones.
+- Multijugador ENet.
+- Ciclo de día y noche.
+- Sistema meteorológico.
+- Siete configuraciones de iluminación.
+
+La documentación técnica existente registra pruebas de 88/88 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos. Estos resultados deben volver a comprobarse después de realizar modificaciones.
+
+## 2.2. Limitaciones actuales
+
+Todavía existen aspectos que deben desarrollarse:
+
+- No hay cuentas de usuario.
+- No hay guardado persistente.
+- No hay base de datos.
+- No hay chat.
+- No hay misiones jugables.
+- No hay tiendas NPC con interfaz.
+- No hay comercio entre jugadores.
+- No hay servidor dedicado preparado para producción.
+- La posición enviada por los clientes no tiene una validación antitrampas completa.
+- Las criaturas no disponen de navegación avanzada.
+- Las animaciones de ataque y daño de las criaturas son provisionales.
+- El equipo de los jugadores remotos no se representa completamente.
+
+El objetivo es ampliar el proyecto sin romper los sistemas existentes.
+
+---
+
+# 3. HISTORIA Y UNIVERSO
+
+## 3.1. El origen de Aetherion
+
+Hace miles de años, siete fuerzas ancestrales mantenían el equilibrio del mundo.
+
+Estas fuerzas eran conocidas como los Primordiales.
+
+Cada una representaba un aspecto fundamental de la existencia:
+
+- Luz.
+- Naturaleza.
+- Fuego.
+- Agua.
+- Tiempo.
+- Viento.
+- Sombra.
+
+Pero una entidad llamada Nihkar comenzó a consumir la existencia.
+
+Los Primordiales unieron sus poderes y consiguieron encerrarla mediante siete antiguos Vínculos.
+
+Después de aquella batalla, las civilizaciones desaparecieron, los templos quedaron enterrados y el conocimiento de los Primordiales se convirtió en leyenda.
+
+Con el paso de los siglos, el mundo olvidó la verdad.
+
+## 3.2. El despertar
+
+Muchos años después comienzan a suceder acontecimientos extraños:
+
+- Criaturas que aparecen en lugares desconocidos.
+- Ruinas que emiten energía.
+- Tormentas mágicas.
+- Símbolos antiguos que vuelven a brillar.
+- Desapariciones de viajeros.
+- Alteraciones del clima y del tiempo.
+
+Zareth, un individuo misterioso, busca romper los siete Vínculos para liberar a Nihkar.
+
+Los jugadores descubrirán poco a poco la historia y podrán participar en acontecimientos que afectarán a las diferentes regiones.
+
+La historia se contará mediante misiones, NPC, mazmorras, objetos, documentos y acontecimientos del mundo.
+
+---
+
+# 4. PERSONAJES IMPORTANTES
+
+## Kaelen — El explorador
+
+Joven explorador que vive cerca de Valdoria.
+
+Es hijo de Aldren, un aventurero desaparecido mientras investigaba unas antiguas ruinas.
+
+Kaelen será un NPC importante de la historia y ayudará a los jugadores durante sus primeras aventuras.
+
+## Vaelor — El espíritu ancestral
+
+Espíritu relacionado con los Primordiales.
+
+Conoce parte de la historia de los siete Vínculos y podrá enseñar habilidades, entregar misiones y revelar conocimientos antiguos.
+
+## Zareth — El antagonista
+
+Busca romper los siete Vínculos y liberar a Nihkar.
+
+Cree que el mundo actual está construido sobre una mentira y que la destrucción permitirá crear una nueva realidad.
+
+## Aldren — El desaparecido
+
+Padre de Kaelen.
+
+Desapareció durante una expedición relacionada con las ruinas antiguas.
+
+Su historia será uno de los misterios principales del mundo.
+
+## Personajes secundarios
+
+- **Elyra:** exploradora y conocedora de los bosques.
+- **Theron:** antiguo guerrero que protege los caminos.
+- **Nyssara:** hechicera relacionada con conocimientos prohibidos.
+- **Lyria:** viajera que conoce historias de tierras lejanas.
+
+---
+
+# 5. LOS SIETE PRIMORDIALES
+
+| Nombre | Elemento | Representación |
+|---|---|---|
+| Solkar | Luz | Esperanza y creación |
+| Sylvara | Naturaleza | Vida y crecimiento |
+| Ignath | Fuego | Fuerza y destrucción |
+| Thalassa | Agua | Memoria y transformación |
+| Chronar | Tiempo | Pasado y futuro |
+| Aeralis | Viento | Libertad y movimiento |
+| Umbros | Sombra | Misterio y equilibrio |
+
+Cada Primordial tendrá un santuario, una historia y un desafío.
+
+Los siete Vínculos estarán relacionados con sus poderes.
+
+---
+
+# 6. LOS SIETE REINOS
+
+## 6.1. Sylvaran — Reino de la Naturaleza
+
+Región inicial del juego.
+
+Características:
+
+- Bosques.
+- Aldeas medievales.
+- Campos.
+- Ríos.
+- Ruinas.
+- Montañas.
+
+Localidades:
+
+- Valdoria.
+- Llanuras de Verdan.
+- Bosque de los Susurros.
+- Ruinas de Aldren.
+
+## 6.2. Drakhen — Reino del Fuego
+
+- Volcanes.
+- Minas.
+- Fortalezas.
+- Forjas.
+- Criaturas resistentes al fuego.
+
+## 6.3. Frostgard — Reino del Hielo
+
+- Montañas nevadas.
+- Glaciares.
+- Cuevas heladas.
+- Aldeas aisladas.
+- Templos congelados.
+
+## 6.4. Azkar — Reino del Desierto
+
+- Dunas.
+- Oasis.
+- Tumbas.
+- Ciudades comerciales.
+- Caravanas.
+- Ruinas enterradas.
+
+## 6.5. Celestia — Reino del Viento
+
+- Islas flotantes.
+- Puentes suspendidos.
+- Templos.
+- Corrientes mágicas.
+- Criaturas voladoras.
+
+## 6.6. Nocthar — Reino de la Sombra
+
+- Cementerios.
+- Castillos abandonados.
+- Bosques oscuros.
+- Ruinas malditas.
+- Criaturas espectrales.
+
+## 6.7. Arkhé — Santuario del Origen
+
+Región más antigua y misteriosa.
+
+Aquí se encontrarán los secretos del origen del mundo y de Nihkar.
+
+---
+
+# 7. VALDORIA — CIUDAD INICIAL
+
+Valdoria será el primer lugar que conocerán los jugadores.
+
+Se conservará el mapa existente y sus construcciones.
+
+## Edificios
+
+- Puerta sur.
+- Plaza con fuente.
+- Tienda general.
+- Posada.
+- Herrería.
+- Taberna.
+- Mercado.
+- Panadería.
+- Escalera norte.
+- Terraza.
+- Campanario.
+- Dos viviendas.
+
+## Llanuras de Verdan
+
+La zona exterior conservará:
+
+- Molino.
+- Torre de vigilancia.
+- Campos de cultivo.
+- Espantapájaros.
+- Pinos.
+- Rocas.
+- Estanque.
+- Caminos rurales.
+
+## Campanario
+
+El campanario podrá anunciar:
+
+- Eventos.
+- Ataques de criaturas.
+- Festividades.
+- Cambios meteorológicos.
+- Misiones especiales.
+- Acontecimientos relacionados con la historia.
+
+---
+
+# 8. CRIATURAS Y MONSTRUOS
+
+Las criaturas actuales deben conservar su comportamiento y estadísticas mientras se integran en la nueva identidad narrativa.
+
+Se establece la siguiente nomenclatura para el universo:
+
+| Nombre actual del recurso | Nombre narrativo nuevo |
+|---|---|
+| Orco Skarr | Grendar |
+| Trol Grukk | Brokhar |
+| Rey Trol Korrath | Rey Trol Korrath |
+| Lobo salvaje | Lobo salvaje |
+| Goblin saqueador | Goblin saqueador |
+
+Los nombres técnicos internos pueden conservarse temporalmente para no romper referencias y recursos.
+
+Los nombres visibles se podrán actualizar mediante los datos de configuración.
+
+## 8.1. Grendar — El orco del molino
+
+Habita cerca del molino.
+
+Tendrá personalidad, motivaciones y una historia propia.
+
+Podrá participar en misiones y acontecimientos de la región.
+
+## 8.2. Brokhar — El trol de la torre
+
+Habita cerca de la torre de vigilancia.
+
+Protege una antigua entrada a unas ruinas.
+
+Será uno de los primeros desafíos importantes de la zona inicial.
+
+## 8.3. Catálogo de criaturas
+
+El proyecto dispone de cinco tipos principales:
+
+- Lobo salvaje.
+- Goblin saqueador.
+- Grendar, anteriormente Orco Skarr.
+- Brokhar, anteriormente Trol Grukk.
+- Rey Trol Korrath.
+
+Cada criatura dispone de estadísticas, rango, velocidad, agresividad, alcance, enfriamiento, tiempos de reaparición y configuración de botín.
+
+---
+
+# 9. SISTEMA DE PERSONAJE
+
+## 9.1. Creación y personalización
+
+El jugador podrá personalizar:
+
+- Conjunto.
+- Ropa.
+- Peinado.
+- Color de pelo.
+- Máscara.
+- Montura.
+- Equipamiento.
+
+La apariencia debe conservar el estilo pixel-art y las ocho direcciones.
+
+## 9.2. Clases futuras
+
+Se proponen seis clases:
+
+- Guerrero.
+- Guardián.
+- Explorador.
+- Mago.
+- Druida.
+- Invocador.
+
+Las clases deberán incorporarse mediante un sistema de progresión independiente de la apariencia cosmética actual.
+
+## 9.3. Profesiones futuras
+
+- Herrero.
+- Herborista.
+- Pescador.
+- Cocinero.
+- Minero.
+- Sastre.
+
+Las profesiones permitirán obtener materiales, fabricar objetos y participar en la economía.
+
+---
+
+# 10. COMBATE
+
+El combate básico ya está implementado.
+
+## Estadísticas actuales
+
+- Vida base: 100 PV.
+- Ataque base: 10.
+- Defensa base: 0.
+- Enfriamiento base: 0,55 segundos.
+- Alcance base: 2,2 metros.
+- Gracia al recibir daño: 0,45 segundos.
+- Regeneración: 3 PV por segundo después de 4 segundos sin recibir daño.
+
+El equipamiento puede modificar las estadísticas.
+
+## Mejoras futuras
+
+- Ataques direccionales.
+- Animaciones propias de ataque.
+- Animaciones de impacto.
+- Críticos.
+- Esquivas.
+- Bloqueos.
+- Habilidades.
+- Magia elemental.
+- Ataques especiales.
+- Jefes con varias fases.
+- Ataques de área.
+
+No se deben introducir cambios que alteren el equilibrio sin revisar las estadísticas existentes.
+
+---
+
+# 11. SISTEMA DE MUERTE DEL JUGADOR
+
+El sistema ya dispone de estados:
+
+`ALIVE → DYING → DEAD → RESPAWNING → ALIVE`
+
+## Secuencia actual
+
+1. El jugador llega a cero de vida.
+2. Comienza el estado DYING.
+3. Se reproduce la animación de muerte.
+4. El personaje permanece en el suelo.
+5. Se inicia el proceso de reaparición.
+6. Se reproduce una transición de fundido.
+7. El jugador aparece en Puerta Sur.
+8. Recupera la vida.
+9. Obtiene protección temporal.
+
+## Configuración actual
+
+| Parámetro | Valor |
+|---|---:|
+| Animación de muerte | 0,75 s |
+| Tiempo en el suelo | 2,5 s |
+| Transición de respawn | 0,7 s |
+| Protección tras reaparecer | 6 s |
+| Vida al reaparecer | 100 % actualmente |
+
+## Mejoras requeridas
+
+- Mejorar visualmente la caída del personaje.
+- Revisar la continuidad de la animación.
+- Mejorar el fundido de reaparición.
+- Añadir efectos visuales y sonoros.
+- Mejorar las etiquetas de estado.
+- Revisar la transición para jugadores remotos.
+- Utilizar el parámetro de porcentaje de vida de reaparición que ya existe en configuración, pero que actualmente no se aplica.
+
+No se debe eliminar el sistema actual para crear otro desde cero.
+
+---
+
+# 12. SISTEMA DE MUERTE DE MONSTRUOS
+
+Las criaturas disponen de los estados:
+
+- IDLE.
+- WALK.
+- ATTACK.
+- HURT.
+- DYING.
+- DEAD.
+
+## Secuencia actual
+
+1. La vida llega a cero.
+2. Se cancela la agresión.
+3. Se reproduce la animación de muerte.
+4. El monstruo permanece como cadáver.
+5. Se crea su bolsa de botín.
+6. El cadáver desaparece después del tiempo configurado.
+7. El monstruo reaparece según su temporizador.
+
+La duración actual de la animación de muerte de monstruos es de 0,55 segundos.
+
+## Mejoras requeridas
+
+- Mejorar la transición entre ataque, daño y muerte.
+- Crear animaciones propias de ataque.
+- Crear animaciones propias de daño.
+- Mejorar la caída y permanencia del cadáver.
+- Añadir efectos de muerte.
+- Añadir sonidos.
+- Diferenciar visualmente monstruos normales y jefes.
+- Preparar animaciones especiales para criaturas grandes.
+
+Las hojas actuales utilizan cuatro fotogramas de muerte y ocho direcciones. Las animaciones de ataque y daño todavía utilizan soluciones provisionales.
+
+---
+
+# 13. INVENTARIO Y EQUIPAMIENTO
+
+El proyecto dispone de un inventario único de 35 espacios.
+
+Los objetos equipados permanecen dentro del inventario y ocupan espacio.
+
+## Ranuras de equipamiento
+
+1. Cabeza.
+2. Amuleto.
+3. Armadura.
+4. Mano derecha.
+5. Mano izquierda.
+6. Anillo 1.
+7. Anillo 2.
+8. Botas.
+
+## Objetos
+
+Categorías:
+
+- Armas.
+- Escudos.
+- Cascos.
+- Armaduras.
+- Amuletos.
+- Anillos.
+- Botas.
+- Materiales.
+- Tesoros.
+
+Los materiales pueden acumularse hasta 99 unidades y la reliquia hasta 10.
+
+## Mejoras futuras
+
+- Más objetos.
+- Rarezas.
+- Calidad del equipamiento.
+- Descripciones ampliadas.
+- Conjuntos de armadura.
+- Bonificaciones por conjunto.
+- Fabricación.
+- Almacenamiento en bancos.
+- Más capacidad de inventario.
+
+No se debe crear un segundo inventario para el loot. Todas las transferencias deben utilizar el inventario existente.
+
+---
+
+# 14. SISTEMA DE LOOT TEMPORAL
+
+El proyecto ya dispone de un sistema de botín manual.
+
+No debe volver a implementarse desde cero.
+
+## 14.1. Generación
+
+Cuando una criatura termina su animación de muerte, se genera una bolsa en la posición del cadáver.
+
+La bolsa contiene los objetos obtenidos de la tabla de botín de la criatura.
+
+Puede contener:
+
+- Armas.
+- Armaduras.
+- Materiales.
+- Tesoros.
+- Aureus.
+
+## 14.2. Tiempo de permanencia
+
+Configuración actual:
+
+| Parámetro | Valor |
+|---|---:|
+| Tiempo de vida | 120 segundos |
+| Aviso de caducidad | 20 segundos restantes |
+| Prioridad del botín | 30 segundos |
+| Alcance normal | 3,2 metros |
+
+Cuando el botín caduca, desaparece del mundo.
+
+## 14.3. Propiedad del botín
+
+Durante el periodo de prioridad, el botín pertenece al jugador que derrotó a la criatura y puede compartirse con los participantes del combate.
+
+Después del periodo de prioridad, queda disponible según las reglas configuradas.
+
+## 14.4. Ventana de botín
+
+La ventana actual dispone de:
+
+- Retrato del monstruo.
+- Nombre de la criatura.
+- Temporizador.
+- Estado de propiedad.
+- Rejilla de objetos.
+- Cantidades.
+- Mochila del jugador.
+- Monedero.
+- Información de los objetos.
+- Botón TOMAR TODO.
+- Botón CERRAR.
+
+La rejilla actual muestra 15 slots visibles.
+
+## 14.5. Recogida individual
+
+El jugador puede:
+
+- Hacer clic sobre un objeto.
+- Arrastrarlo a la mochila.
+- Consultar sus características.
+- Recoger la pila correspondiente.
+
+Si el inventario está lleno, el objeto permanece en la bolsa.
+
+## 14.6. TOMAR TODO
+
+El botón debe recoger todos los objetos que puedan entrar en el inventario.
+
+Las monedas se transfieren directamente al monedero.
+
+Los objetos que no puedan entrar permanecen en la bolsa.
+
+## 14.7. Mejoras requeridas
+
+- Mejorar la presentación visual de la ventana.
+- Añadir paginación o desplazamiento si hay más de 15 entradas.
+- Mejorar la animación al recoger objetos.
+- Añadir sonidos.
+- Mostrar mejor los objetos bloqueados.
+- Mejorar la cuenta atrás de caducidad.
+- Mejorar la respuesta visual de TOMAR TODO.
+- Mostrar claramente los objetos restantes por falta de espacio.
+- Mejorar la identificación de botín de jefes.
+- Evitar que las ventanas se cierren inesperadamente durante una recogida en red.
+
+**No volver a introducir Auto Loot. La recogida debe continuar siendo manual.**
+
+---
+
+# 15. ECONOMÍA: AUREUS
+
+La moneda oficial de AETHERION será el **Aureus**.
+
+Este nombre ya está integrado en el proyecto y debe conservarse.
+
+## 15.1. Monedero
+
+El monedero está separado del inventario.
+
+Registra:
+
+- Saldo actual.
+- Total ganado.
+- Total gastado.
+
+El Aureus no ocupa espacios normales de inventario.
+
+## 15.2. Obtención
+
+Los jugadores podrán conseguir Aureus mediante:
+
+- Botín de monstruos.
+- Misiones.
+- Venta de objetos.
+- Eventos.
+- Actividades económicas.
+- Recompensas especiales.
+
+## 15.3. Botín actual de criaturas
+
+| Criatura | Aureus |
+|---|---:|
+| Lobo salvaje | 1–5 |
+| Goblin saqueador | 3–10 |
+| Grendar | 8–20 |
+| Brokhar | 15–40 |
+| Rey Trol Korrath | 60–100 |
+
+Estos valores son los rangos documentados en las tablas actuales de criaturas.
+
+## 15.4. Compras y ventas
+
+El sistema de cálculo de compra y venta ya está preparado.
+
+La venta utiliza actualmente el 40 % del precio de compra.
+
+Todavía falta integrar tiendas NPC y sus interfaces.
+
+## 15.5. Mejoras futuras
+
+- Tiendas de NPC.
+- Comercio entre jugadores.
+- Confirmación de intercambios.
+- Registro de transacciones.
+- Bancos.
+- Almacenamiento.
+- Recompensas de misiones.
+- Economía entre regiones.
+
+Todas las transacciones deben ser validadas por el servidor.
+
+---
+
+# 16. SISTEMA DE CRIATURAS E INTELIGENCIA ARTIFICIAL
+
+Las criaturas actuales tienen patrullas, agresividad, persecución y ataque básico.
+
+## Comportamiento
+
+1. Patrullan entre puntos configurados.
+2. Detectan jugadores dentro de su rango de agresividad.
+3. Persiguen al objetivo.
+4. Atacan cuando están dentro del alcance.
+5. Reciben daño.
+6. Pueden morir.
+7. Generan botín.
+8. Reaparecen.
+
+## Mejoras futuras
+
+- Navegación con colisiones.
+- Evitar obstáculos.
+- Ataques especiales.
+- Habilidades de criaturas.
+- Comportamientos diferentes por especie.
+- Sistema de élites.
+- Jefes con varias fases.
+- Ataques de área.
+- Reacciones al clima.
+- Reacciones al ciclo día/noche.
+
+---
+
+# 17. MULTIJUGADOR
+
+El proyecto utiliza ENet de Godot.
+
+## Configuración actual
+
+- Puerto: 7777.
+- Anfitrión autoritativo.
+- Clientes mediante IP.
+- Máximo documentado: 7 clientes.
+- Sincronización de jugadores.
+- Sincronización de criaturas.
+- Sincronización de botín.
+- Sincronización del clima y tiempo.
+- Monederos controlados por el anfitrión.
+- Estados de muerte y reaparición sincronizados.
+
+## Arquitectura
+
+El anfitrión controla:
+
+- Vitales de los jugadores.
+- Daño.
+- Muerte.
+- Reaparición.
+- Criaturas.
+- Botín.
+- Reservas de objetos.
+- Monederos.
+- Clima.
+- Tiempo.
+
+Los clientes reciben las actualizaciones y envían solicitudes.
+
+## Mejoras prioritarias
+
+- Validar movimiento.
+- Validar velocidad.
+- Validar estadísticas.
+- Evitar teletransportaciones ilegales.
+- Reforzar validación de recogida de objetos.
+- Mejorar autenticación.
+- Implementar persistencia.
+- Preparar servidor dedicado.
+- Mejorar reconexión.
+- Evitar duplicación de objetos y moneda.
+
+La arquitectura actual es una base multijugador autoritativa para varias mecánicas, pero todavía no constituye una infraestructura de MMORPG público de producción.
+
+---
+
+# 18. CICLO DÍA Y NOCHE
+
+El mundo dispone de un ciclo temporal.
+
+Según la configuración técnica actual:
+
+- Hora inicial: 08:00.
+- Día completo: 3600 segundos reales a velocidad normal.
+- Día: 06:00–18:00.
+- Noche: resto del ciclo.
+- Velocidades: normal, rápida y muy rápida.
+
+La noche incorpora efectos visuales como luciérnagas y ventanas iluminadas.
+
+## Usos futuros
+
+- Criaturas nocturnas.
+- NPC con horarios.
+- Eventos nocturnos.
+- Objetos que aparecen a determinadas horas.
+- Misiones especiales.
+- Cambios en la actividad de las ciudades.
+
+---
+
+# 19. CLIMA
+
+El sistema actual dispone de:
+
+- Soleado.
+- Nublado.
+- Neblina.
+- Lluvia.
+- Tormenta.
+- Nieve.
+
+El clima puede cambiar automáticamente o controlarse manualmente.
+
+Los efectos incluyen:
+
+- Suelo mojado.
+- Charcos.
+- Ondas en el agua.
+- Rayos.
+- Nieve acumulada.
+- Niebla ambiental.
+- Cambios de iluminación.
+
+## Mejoras futuras
+
+- Clima regional.
+- Tormentas especiales.
+- Eventos climáticos.
+- Criaturas que aparecen con determinadas condiciones.
+- Misiones relacionadas con lluvia o nieve.
+- Cambios en la actividad de los NPC.
+
+---
+
+# 20. INTERFAZ
+
+El proyecto dispone de:
+
+- HUD de estado.
+- Barra de vida.
+- Estadísticas.
+- Monedero Aureus.
+- Panel ambiental.
+- Información de red.
+- Notificaciones.
+- Ventana de personaje.
+- Ventana de botín.
+
+## Dirección visual
+
+La interfaz debe mantener una estética medieval fantástica.
+
+Características:
+
+- Marcos ornamentales.
+- Iconos claros.
+- Textos legibles.
+- Colores diferenciados.
+- Animaciones suaves.
+- Ventanas compactas.
+- Información organizada.
+
+Las ventanas deben evitar bloquear innecesariamente la pantalla.
+
+---
+
+# 21. ESTILO VISUAL Y RECURSOS
+
+## HD-2D
+
+- Escenarios 3D.
+- Personajes pixel-art.
+- Sprites de 32 × 32 píxeles por celda.
+- Ocho direcciones.
+- Iluminación dinámica.
+- Sombras.
+- Niebla.
+- Profundidad de campo.
+- Efectos atmosféricos.
+
+## Hojas de animación
+
+La documentación actual registra hojas de 14 columnas por 8 filas:
+
+- Columnas 0–1: reposo.
+- Columnas 2–5: caminar.
+- Columnas 6–9: correr.
+- Columnas 10–13: muerte.
+
+Se deben conservar las proporciones y convenciones de los recursos actuales.
+
+## Recursos existentes
+
+- Héroe y capas de apariencia.
+- Monturas.
+- Armas.
+- Equipamiento.
+- Lobo.
+- Goblin.
+- Orco.
+- Trol.
+- Efectos de impacto.
+- Bolsa de botín.
+- Iconos de objetos.
+- Marcos de interfaz.
+
+---
+
+# 22. ARQUITECTURA TÉCNICA EXISTENTE
+
+No reorganizar el proyecto sin revisar las dependencias.
+
+Archivos principales documentados:
+
+| Archivo | Responsabilidad |
+|---|---|
+| `game/preview.gd` | Escena principal, jugador, cámara, combate, muerte, botín y red |
+| `game/combat.gd` | Estadísticas, inventario, equipamiento, Aureus y estados |
+| `game/life.gd` | Criaturas, IA, muerte, respawn, bolsas de botín, tiempo y clima |
+| `game/town.gd` | Pueblo, campos, aldeanos, animales y elementos ambientales |
+| `game/hud.gd` | HUD y notificaciones |
+| `game/char_window.gd` | Ventana de personaje |
+| `game/loot_window.gd` | Ventana de botín |
+| `game/game_data.gd` | Lectura y caché de datos |
+| `game/data.json` | Configuración de criaturas, economía, botín y tiempos |
+| `game/hd2d_light.gd` | Iluminación y profundidad de campo |
+
+## Archivos que deben protegerse
+
+**No modificar ni regenerar `game/world.json` sin una necesidad técnica justificada.**
+
+La documentación del proyecto advierte que regenerar el mapa puede sobrescribir cambios de `preview.gd`.
+
+Antes de modificar cualquier archivo:
+
+1. Revisar sus dependencias.
+2. Identificar las funciones utilizadas.
+3. Mantener las señales existentes.
+4. Mantener las RPC compatibles.
+5. Hacer una copia de seguridad.
+6. Probar los sistemas afectados.
+
+---
+
+# 23. PRUEBAS Y VALIDACIÓN
+
+La documentación registra:
+
+- 88/88 comprobaciones de sistemas individuales.
+- Pruebas de anfitrión y cliente.
+- Comprobaciones de muerte.
+- Reaparición.
+- Protección.
+- Criaturas.
+- Cadáveres.
+- Botín.
+- Caducidad.
+- Propiedad.
+- Inventario lleno.
+- TOMAR TODO.
+- Aureus.
+- Ventanas.
+- Datos.
+
+También existen capturas de referencia de:
+
+- Muerte.
+- Ventana de botín.
+- Personaje y mochila.
+- Cadáver y botín en el mundo.
+
+Después de cada modificación se deberán repetir las pruebas correspondientes.
+
+No declarar una mejora terminada hasta comprobar que funciona en el juego.
+
+---
+
+# 24. FUNCIONALIDADES FUTURAS
+
+## Misiones
+
+Tipos:
+
+- Principales.
+- Secundarias.
+- Cooperativas.
+- Dinámicas.
+- Profesionales.
+
+## Economía
+
+- Tiendas.
+- Comercio entre jugadores.
+- Bancos.
+- Fabricación.
+- Recetas.
+- Mercados.
+
+## Progresión
+
+- Experiencia.
+- Niveles.
+- Clases.
+- Habilidades.
+- Equipamiento.
+- Especializaciones.
+
+## Mundo
+
+- Siete regiones.
+- Mazmorras.
+- Santuarios.
+- Jefes.
+- Eventos.
+- Facciones.
+- Reputación.
+
+## Servicios
+
+- Cuentas.
+- Guardado persistente.
+- Servidor dedicado.
+- Chat.
+- Grupos.
+- Amigos.
+- Reconexión.
+
+---
+
+# 25. HOJA DE RUTA
+
+## Fase 1 — Consolidación técnica
+
+- Revisar los sistemas existentes.
+- Corregir errores.
+- Mantener compatibilidad.
+- Revisar animaciones.
+- Mejorar las transiciones de muerte.
+- Revisar sincronización de jugadores y monstruos.
+
+## Fase 2 — Experiencia de combate y botín
+
+- Mejorar animaciones de ataque.
+- Mejorar animaciones de daño.
+- Mejorar cadáveres.
+- Mejorar la ventana de botín.
+- Añadir efectos y sonidos.
+- Mejorar la recogida de objetos.
+- Mejorar TOMAR TODO.
+
+## Fase 3 — Vida en Valdoria
+
+- NPC interactivos.
+- Diálogos.
+- Misiones.
+- Tiendas.
+- Recompensas.
+- Historias de Grendar y Brokhar.
+
+## Fase 4 — Progresión y economía
+
+- Experiencia.
+- Niveles.
+- Clases.
+- Profesiones.
+- Fabricación.
+- Comercio.
+- Reputación.
+
+## Fase 5 — Multijugador robusto
+
+- Validación de movimiento.
+- Persistencia.
+- Cuentas.
+- Servidor dedicado.
+- Chat.
+- Grupos.
+- Comercio seguro.
+
+## Fase 6 — Historia y expansión
+
+- Kaelen.
+- Vaelor.
+- Zareth.
+- Los siete Vínculos.
+- Primeras mazmorras.
+- Primeros jefes.
+- Nuevas regiones.
+
+---
+
+# 26. REGLAS OBLIGATORIAS PARA EL DESARROLLO
+
+Cualquier desarrollador o IA que trabaje en AETHERION deberá respetar estas reglas:
+
+1. No rehacer el proyecto desde cero.
+2. No eliminar funcionalidades que ya funcionan.
+3. No duplicar sistemas existentes.
+4. No crear un inventario alternativo.
+5. No introducir Auto Loot.
+6. Mantener Aureus como moneda oficial.
+7. Mantener el estilo HD-2D.
+8. Mantener los sprites pixel-art.
+9. Respetar las ocho direcciones.
+10. Mantener la compatibilidad con ENet.
+11. No modificar el mapa sin revisar las dependencias.
+12. Utilizar la configuración existente cuando sea posible.
+13. Mantener la autoridad del anfitrión sobre las mecánicas compartidas.
+14. Validar todas las recogidas y transacciones.
+15. Probar los cambios antes de darlos por terminados.
+16. Documentar los archivos modificados.
+17. No inventar funcionalidades que todavía no estén implementadas.
+18. No sustituir recursos existentes sin una razón técnica.
+
+---
+
+# 27. OBJETIVO FINAL
+
+AETHERION debe convertirse progresivamente en un MMORPG de fantasía medieval con un mundo compartido, una identidad visual HD-2D propia y sistemas de combate, exploración, economía y progresión conectados entre sí.
+
+Valdoria será el hogar inicial de los jugadores.
+
+Sylvaran será la primera región que podrán explorar.
+
+Los siete Primordiales y sus Vínculos serán el misterio que conectará las aventuras.
+
+Nihkar será la amenaza que pondrá en peligro el mundo.
+
+Los jugadores serán los protagonistas de sus propias historias.
+
+**AETHERION — LOS SIETE VÍNCULOS**
+
+*Un mundo por descubrir. Una historia por escribir. Una aventura compartida.*

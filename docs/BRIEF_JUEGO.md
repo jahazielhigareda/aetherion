@@ -11,7 +11,7 @@ MMORPG pequeño en HD-2D (estilo Octopath Traveler) hecho en Godot 4.8. El mundo
 - **Aldea Alba**: pueblo amurallado. Puerta sur, plaza con fuente, tienda, posada, herrería, taberna, mercado, casa del panadero, escalera norte y terraza con campanario y dos casas.
 - **Camino Sur**: calle de 8 m entre muros que sale por la puerta sur.
 - **Campos del Sur**: pradera abierta de 60 x 44 m con molino, torre vigía, parcelas de cultivo, espantapájaros, rocas y 19 pinos.
-- **Criaturas**: Orco Skarr (ronda cerca del molino) y Trol Grukk (ronda cerca de la torre vigía). No atacan ni se sincronizan por red.
+- **Criaturas**: Grendar, antes Orco Skarr (ronda cerca del molino), y Brokhar, antes Trol Grukk (ronda cerca de la torre vigía). No atacan ni se sincronizan por red.
 - Hay un ciclo de día y noche (un día dura 6 minutos reales; amanece a las 8:00) y clima (soleado, nublado, lluvia) que cambia solo. De noche salen luciérnagas.
 
 ## Lo que existe como mecánica

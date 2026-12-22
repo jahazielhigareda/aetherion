@@ -5,6 +5,7 @@ MMORPG cooperativo HD-2D en **Godot 4.8** (GDScript), con interfaz en español. 
 ## Documentación
 
 - [`docs/MECANICAS.md`](docs/MECANICAS.md) — todas las mecánicas, fórmulas, datos y API interna.
+- [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md) — documento maestro de diseño, historia, mecánicas y hoja de ruta.
 - [`HANDOFF.md`](HANDOFF.md) — estado de desarrollo y pendientes.
 - [`AGENTS.md`](AGENTS.md) — contexto rápido para agentes.
 

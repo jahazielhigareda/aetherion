@@ -58,7 +58,7 @@
       ]
     },
     "orco": {
-      "name": "Orco Skarr", "sheet": "res://assets/orc_sheet.png", "pixel_size": 0.068, "label_color": "bfe08a",
+      "name": "Grendar", "sheet": "res://assets/orc_sheet.png", "pixel_size": 0.068, "label_color": "bfe08a",
       "hp": 46, "atk": 8, "def": 2, "speed": 1.7, "aggro_range": 5.5, "attack_range": 1.35,
       "attack_cd": 1.5, "chase_mult": 1.7, "rank": "normal",
       "respawn_time": 14.0, "corpse_time": 8.0, "max_alive": 1,
@@ -77,7 +77,7 @@
       ]
     },
     "trol": {
-      "name": "Trol Grukk", "sheet": "res://assets/troll_sheet.png", "pixel_size": 0.082, "label_color": "d8c19a",
+      "name": "Brokhar", "sheet": "res://assets/troll_sheet.png", "pixel_size": 0.082, "label_color": "d8c19a",
       "hp": 90, "atk": 12, "def": 5, "speed": 1.15, "aggro_range": 5.5, "attack_range": 1.35,
       "attack_cd": 1.6, "chase_mult": 1.7, "rank": "normal",
       "respawn_time": 35.0, "corpse_time": 12.0, "max_alive": 1,
