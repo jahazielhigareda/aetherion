@@ -1,17 +1,30 @@
 extends RefCounted
 # Guardado persistente del personaje (Fase 5): aspecto, inventario, equipo, monedero,
-# misiones, nivel, XP y derrotas. Un archivo JSON por perfil en user://saves/<perfil>.json
-# (o en la carpeta de AETHERION_SAVE_DIR si está definida; las pruebas la usan para aislarse).
+# misiones, nivel, XP y derrotas en una base SQLite 3 por carpeta de guardado
+# (user://saves/aetherion.db, o la carpeta de AETHERION_SAVE_DIR si está definida).
+# Sin JSON: los datos viven en tablas relacionales (meta, profiles, inventory, equipped y
+# quests) mediante sqlite_store.gd, legibles por cualquier herramienta SQLite estándar.
 # AETHERION_NO_SAVE=1 desactiva la carga y el guardado (herramientas de captura y pruebas viejas).
 # El guardado aplica a un jugador y al anfitrión; los clientes de red reciben su estado del
-# anfitrión y no leen ni escriben el archivo local (las cuentas de cliente son otra parte de la Fase 5).
+# anfitrión y no leen ni escriben la base local (las cuentas de cliente son otra parte de la Fase 5).
 
 const Combat = preload("res://combat.gd")
 const GameData = preload("res://game_data.gd")
+const SqliteStore = preload("res://sqlite_store.gd")
 
 const VERSION := 1
 const DEFAULT_PROFILE := "viajero"
 const PROFILE_MAX := 32
+const DB_FILE := "aetherion.db"
+const LOOK_KEYS := ["outfit", "clothes", "hair", "hair_color", "mask", "mount"]
+
+const SCHEMA := [
+    {"name": "meta", "columns": ["key", "value"], "sql": 'CREATE TABLE meta("key" TEXT, "value" TEXT)'},
+    {"name": "profiles", "columns": ["profile", "version", "name", "saved_at", "level", "xp", "kills", "aureus", "aureus_earned", "aureus_spent", "outfit", "clothes", "hair", "hair_color", "mask", "mount"], "sql": 'CREATE TABLE profiles(profile TEXT, version INTEGER, name TEXT, saved_at TEXT, level INTEGER, xp INTEGER, kills INTEGER, aureus INTEGER, aureus_earned INTEGER, aureus_spent INTEGER, outfit TEXT, clothes TEXT, hair TEXT, hair_color TEXT, mask TEXT, mount TEXT)'},
+    {"name": "inventory", "columns": ["profile", "slot", "id", "qty"], "sql": 'CREATE TABLE inventory(profile TEXT, slot INTEGER, id TEXT, qty INTEGER)'},
+    {"name": "equipped", "columns": ["profile", "slot", "id"], "sql": 'CREATE TABLE equipped(profile TEXT, slot TEXT, id TEXT)'},
+    {"name": "quests", "columns": ["profile", "id", "status", "kills"], "sql": 'CREATE TABLE quests(profile TEXT, id TEXT, status TEXT, kills INTEGER)'},
+]
 
 # Las pruebas y las herramientas de captura pueden aislarse sin variables de entorno:
 #   SaveGame.disabled = true      (no lee ni escribe)
@@ -29,7 +42,7 @@ static func save_dir() -> String:
     return "user://saves"
 
 
-# Nombre de perfil seguro para archivo: minúsculas, [a-z0-9_-], máximo 32 caracteres.
+# Nombre de perfil seguro: minúsculas, [a-z0-9_-], máximo 32 caracteres.
 static func profile_slug(pname: String) -> String:
     var out := ""
     for ch in pname.strip_edges().to_lower():
@@ -40,47 +53,111 @@ static func profile_slug(pname: String) -> String:
     return out.substr(0, PROFILE_MAX)
 
 
-static func path_for(profile: String) -> String:
-    return save_dir().path_join(profile_slug(profile) + ".json")
+# Archivo de la base SQLite compartida por todos los perfiles de la carpeta de guardado.
+static func db_path() -> String:
+    return save_dir().path_join(DB_FILE)
 
 
 static func exists(profile: String) -> bool:
-    return FileAccess.file_exists(path_for(profile))
+    if disabled:
+        return false
+    var tables := _load_tables()
+    if tables.is_empty():
+        return false
+    return not _find_profile(tables, profile_slug(profile)).is_empty()
 
 
-# Lee el perfil. Devuelve {} si no existe, no es JSON válido o la versión no coincide.
+# Lee el perfil desde la base SQLite. Devuelve {} si no existe, la base no es válida o la
+# versión del perfil no coincide.
 static func read(profile: String) -> Dictionary:
-    var path := path_for(profile)
-    if not FileAccess.file_exists(path):
+    if disabled:
         return {}
-    var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-    if not (parsed is Dictionary):
+    var tables := _load_tables()
+    if tables.is_empty():
         return {}
-    if int(parsed.get("version", 0)) != VERSION:
-        return {}
-    return parsed
+    return _profile_from_tables(tables, profile_slug(profile))
 
 
+# Guarda (crea o reemplaza) el perfil en la base SQLite sin tocar los demás perfiles.
 static func write(profile: String, data: Dictionary) -> bool:
-    var path := path_for(profile)
-    var dir := path.get_base_dir()
-    if not DirAccess.dir_exists_absolute(dir):
-        DirAccess.make_dir_recursive_absolute(dir)
-        if not DirAccess.dir_exists_absolute(dir):
-            return false
-    var f := FileAccess.open(path, FileAccess.WRITE)
-    if f == null:
+    if disabled:
         return false
-    f.store_string(JSON.stringify(data, "\t"))
-    f.close()
-    return true
+    var slug := profile_slug(profile)
+    var tables := _load_tables()
+    if tables.is_empty():
+        tables = _empty_tables()
+    for k in ["meta", "profiles", "inventory", "equipped", "quests"]:
+        if not (tables.get(k, null) is Array):
+            tables[k] = []
+    for k in ["profiles", "inventory", "equipped", "quests"]:
+        var kept: Array = []
+        for r in tables[k]:
+            if r is Dictionary and str(r.get("profile", "")) != slug:
+                kept.append(r)
+        tables[k] = kept
+    tables["meta"] = [{"key": "schema", "value": str(VERSION)}]
+    var look = data.get("look", {})
+    if not (look is Dictionary):
+        look = {}
+    var prow := {
+        "profile": slug,
+        "version": int(data.get("version", 0)),
+        "name": str(data.get("name", "")),
+        "saved_at": str(data.get("saved_at", "")),
+        "level": int(data.get("level", 1)),
+        "xp": int(data.get("xp", 0)),
+        "kills": int(data.get("kills", 0)),
+        "aureus": int(data.get("aureus", 0)),
+        "aureus_earned": int(data.get("aureus_earned", 0)),
+        "aureus_spent": int(data.get("aureus_spent", 0)),
+    }
+    for key in LOOK_KEYS:
+        prow[key] = str(look.get(key, ""))
+    tables["profiles"].append(prow)
+    var raw_inv = data.get("inventory", [])
+    if raw_inv is Array:
+        var slot := 0
+        for e in raw_inv:
+            if not (e is Dictionary):
+                continue
+            tables["inventory"].append({"profile": slug, "slot": slot, "id": str(e.get("id", "")), "qty": int(e.get("qty", 0))})
+            slot += 1
+    var raw_eq = data.get("equipped", {})
+    if raw_eq is Dictionary:
+        var eq_slots: Array = raw_eq.keys()
+        eq_slots.sort()
+        for slot_name in eq_slots:
+            var eid := str(raw_eq[slot_name])
+            if eid != "":
+                tables["equipped"].append({"profile": slug, "slot": str(slot_name), "id": eid})
+    var raw_q = data.get("quests", {})
+    if raw_q is Dictionary:
+        var qids: Array = raw_q.keys()
+        qids.sort()
+        for qid in qids:
+            var qe = raw_q[qid]
+            if not (qe is Dictionary):
+                continue
+            tables["quests"].append({"profile": slug, "id": str(qid), "status": str(qe.get("status", "none")), "kills": int(qe.get("kills", 0))})
+    return SqliteStore.write_file(db_path(), SCHEMA, tables)
 
 
+# Borra todas las filas de un perfil. Devuelve false si el perfil no existe.
 static func delete(profile: String) -> bool:
-    var path := path_for(profile)
-    if not FileAccess.file_exists(path):
+    if disabled:
         return false
-    return DirAccess.remove_absolute(path) == OK
+    var slug := profile_slug(profile)
+    var tables := _load_tables()
+    if tables.is_empty() or _find_profile(tables, slug).is_empty():
+        return false
+    for k in ["profiles", "inventory", "equipped", "quests"]:
+        var kept: Array = []
+        for r in tables.get(k, []):
+            if r is Dictionary and str(r.get("profile", "")) != slug:
+                kept.append(r)
+        tables[k] = kept
+    tables["meta"] = [{"key": "schema", "value": str(VERSION)}]
+    return SqliteStore.write_file(db_path(), SCHEMA, tables)
 
 
 # Instantánea serializable del estado del jugador local (personaje, inventario, misiones,
@@ -189,3 +266,65 @@ static func _add_stack(inv: Array, id: String, qty: int) -> void:
         var add2 := mini(smax, left)
         inv.append({"id": id, "qty": add2})
         left -= add2
+
+
+# ---------- SQLite: perfiles y filas ----------
+
+static func _empty_tables() -> Dictionary:
+    return {"meta": [], "profiles": [], "inventory": [], "equipped": [], "quests": []}
+
+
+static func _load_tables() -> Dictionary:
+    var res: Dictionary = SqliteStore.read_file(db_path(), SCHEMA)
+    if not bool(res.get("ok", false)):
+        return {}
+    var tables = res.get("tables", {})
+    return tables if tables is Dictionary else {}
+
+
+static func _find_profile(tables: Dictionary, slug: String) -> Dictionary:
+    for row in tables.get("profiles", []):
+        if row is Dictionary and str(row.get("profile", "")) == slug:
+            return row
+    return {}
+
+
+static func _profile_from_tables(tables: Dictionary, slug: String) -> Dictionary:
+    var row := _find_profile(tables, slug)
+    if row.is_empty():
+        return {}
+    if int(row.get("version", 0)) != VERSION:
+        return {}
+    var data := {
+        "version": int(row.get("version", 0)),
+        "name": str(row.get("name", "")),
+        "saved_at": str(row.get("saved_at", "")),
+        "level": int(row.get("level", 1)),
+        "xp": int(row.get("xp", 0)),
+        "kills": int(row.get("kills", 0)),
+        "aureus": int(row.get("aureus", 0)),
+        "aureus_earned": int(row.get("aureus_earned", 0)),
+        "aureus_spent": int(row.get("aureus_spent", 0)),
+        "inventory": [],
+        "equipped": {},
+        "look": {},
+        "quests": {},
+    }
+    for key in LOOK_KEYS:
+        data["look"][key] = str(row.get(key, ""))
+    var inv: Array = []
+    for r in tables.get("inventory", []):
+        if r is Dictionary and str(r.get("profile", "")) == slug:
+            inv.append({"slot": int(r.get("slot", 0)), "id": str(r.get("id", "")), "qty": int(r.get("qty", 0))})
+    inv.sort_custom(func(a, b): return int(a["slot"]) < int(b["slot"]))
+    for e in inv:
+        data["inventory"].append({"id": e["id"], "qty": e["qty"]})
+    for r in tables.get("equipped", []):
+        if r is Dictionary and str(r.get("profile", "")) == slug:
+            var eid := str(r.get("id", ""))
+            if eid != "":
+                data["equipped"][str(r.get("slot", ""))] = eid
+    for r in tables.get("quests", []):
+        if r is Dictionary and str(r.get("profile", "")) == slug:
+            data["quests"][str(r.get("id", ""))] = {"status": str(r.get("status", "none")), "kills": int(r.get("kills", 0))}
+    return data

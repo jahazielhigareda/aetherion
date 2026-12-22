@@ -600,9 +600,20 @@ func _initialize() -> void:
     var au_snap: Dictionary = {"aureus": combat.aureus, "earned": combat.aureus_earned, "spent": combat.aureus_spent}
     var stats_snap: Dictionary = {"level": combat.level, "xp": combat.xp, "hp_max": combat.hp_max, "atk": combat.atk, "def": combat.def, "kills": combat.kills}
     check(scene.save_now(), "save_now guarda el perfil")
-    check(SaveGame.exists(scene.save_profile_name), "archivo de guardado creado (%s)" % SaveGame.path_for(scene.save_profile_name))
-    var parsed = JSON.parse_string(FileAccess.get_file_as_string(SaveGame.path_for(scene.save_profile_name)))
-    check(parsed is Dictionary and int(parsed.get("version", 0)) == SaveGame.VERSION and parsed.has("inventory") and parsed.has("quests") and parsed.has("look") and int(parsed.get("level", 0)) == 4 and int(parsed.get("xp", 0)) == 37, "JSON válido con personaje, inventario, misiones, nivel y XP")
+    check(SaveGame.exists(scene.save_profile_name), "perfil guardado en la base SQLite (%s)" % SaveGame.db_path())
+    var db_bytes := FileAccess.get_file_as_bytes(SaveGame.db_path())
+    check(db_bytes.size() > 100 and db_bytes.size() % 4096 == 0 and db_bytes.slice(0, 15).get_string_from_utf8() == "SQLite format 3" and int(db_bytes[15]) == 0, "archivo SQLite 3 real (cabecera y %d páginas)" % int(db_bytes.size() / 4096))
+    var sda := DirAccess.open(save_test_dir)
+    var json_files := 0
+    if sda != null:
+        for fn in sda.get_files():
+            if fn.ends_with(".json"):
+                json_files += 1
+    check(json_files == 0 and not SaveGame.db_path().ends_with(".json"), "guardado relacional en aetherion.db, sin archivos JSON (%d JSON)" % json_files)
+    var saved_db = SaveGame.read(scene.save_profile_name)
+    check(saved_db is Dictionary and int(saved_db.get("version", 0)) == SaveGame.VERSION and int(saved_db.get("level", 0)) == 4 and int(saved_db.get("xp", 0)) == 37 and (saved_db.get("inventory", []) as Array).size() == inv_snap.size() and (saved_db.get("quests", {}) as Dictionary).has("caza_grendar") and (saved_db.get("look", {}) as Dictionary).has("outfit"), "lectura SQLite con personaje, inventario, misiones, aspecto, nivel y XP")
+    check(SaveGame.write("otro", {"version": SaveGame.VERSION, "name": "Otro", "level": 2, "xp": 5, "aureus": 7, "look": {"outfit": "mago"}}) and SaveGame.read("otro").get("level", 0) == 2 and not SaveGame.read(scene.save_profile_name).is_empty(), "dos perfiles conviven en la misma base SQLite")
+    check(SaveGame.delete("otro") and not SaveGame.exists("otro") and SaveGame.exists(scene.save_profile_name), "delete borra solo su perfil")
     # estropear el estado en memoria y recargar desde disco
     combat.set_progress(1, 0)
     combat.spend_aureus(50, "test")
@@ -624,13 +635,15 @@ func _initialize() -> void:
     check(combat.aureus == int(au_snap["aureus"]) and combat.aureus_earned == int(au_snap["earned"]) and combat.aureus_spent == int(au_snap["spent"]), "monedero restaurado (%d Aureus)" % combat.aureus)
     check(scene.quests.status("caza_grendar") == "active" and scene.quests.kills("caza_grendar") == 1 and scene.quests.is_ready("caza_grendar"), "misiones restauradas (activa, 1/1)")
     check(scene.look["outfit"] == "mago" and scene.look["clothes"] == "azul" and scene.look["hair"] == "largo" and scene.look["hair_color"] == "rubio" and scene.look["mask"] == "gato" and scene.look["mount"] == "caballo", "aspecto restaurado (%s)" % str(scene.look))
-    # archivo corrupto o de otra versión: se ignora
-    var cf := FileAccess.open(SaveGame.path_for("corrupto"), FileAccess.WRITE)
-    cf.store_string("{esto no es json")
+    # base corrupta o perfil de otra versión: se ignora
+    var cf := FileAccess.open(SaveGame.db_path(), FileAccess.WRITE)
+    cf.store_string("{esto no es una base sqlite")
     cf.close()
+    check(SaveGame.read(scene.save_profile_name).is_empty() and not SaveGame.exists(scene.save_profile_name), "base corrupta se ignora sin errores")
     SaveGame.write("version_vieja", {"version": 99, "level": 5})
-    check(SaveGame.read("corrupto").is_empty() and SaveGame.read("version_vieja").is_empty(), "archivo corrupto o de otra versión se ignora")
-    check(SaveGame.delete("corrupto") and SaveGame.delete("version_vieja") and not SaveGame.exists("corrupto"), "delete borra el perfil")
+    var good_again: bool = SaveGame.write("corrupto", {"version": SaveGame.VERSION, "name": "Corrupto", "level": 1, "look": {"outfit": "aventurero"}})
+    check(good_again and SaveGame.read("version_vieja").is_empty() and SaveGame.exists("version_vieja") and str(SaveGame.read("corrupto").get("name", "")) == "Corrupto", "tras una base corrupta se crea una base válida; versión distinta se ignora")
+    check(SaveGame.delete("corrupto") and SaveGame.delete("version_vieja") and not SaveGame.exists("corrupto") and not SaveGame.exists("version_vieja"), "delete borra el perfil")
     # saneado de datos manipulados
     var c_bad = Combat.new()
     var q_bad = QSave.new()
