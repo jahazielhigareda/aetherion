@@ -1,13 +1,15 @@
 extends RefCounted
-# Combate, inventario y economía del jugador.
+# Combate, inventario, economía y progresión del jugador.
 # - Inventario único de 35 espacios: los objetos de equipo ocupan 1 y los materiales se apilan.
 # - Monedero de Aureus separado del inventario (no ocupa espacios).
 # - Estados de muerte del jugador: ALIVE, DYING, DEAD, RESPAWNING.
+# - Progresión (Fase 4): nivel, XP y bonificaciones de PV/ataque/defensa en recalc().
 # El botín y las tiendas futuras usan receive_item()/spend_aureus() como funciones centralizadas.
 
 signal wallet_changed(balance: int, delta: int, reason: String)
 signal inventory_changed
 signal state_changed(old_state: int, new_state: int)
+signal leveled_up(old_level: int, new_level: int)
 
 enum State { ALIVE, DYING, DEAD, RESPAWNING }
 const STATE_NAMES := ["ALIVE", "DYING", "DEAD", "RESPAWNING"]
@@ -134,6 +136,10 @@ var message_time := 0.0
 var message_color := Color("f2e6c8")
 var hits_taken := 0
 var kills := 0
+
+# progresión (Fase 4): experiencia y nivel
+var level := 1
+var xp := 0
 
 # monedero Aureus (separado del inventario)
 var aureus := 0
@@ -442,10 +448,79 @@ func cycle_slot(slot: String) -> String:
     return equipped[slot]
 
 
+# ---------- progresión: experiencia y niveles (Fase 4) ----------
+
+func max_level() -> int:
+    return GameData.max_level()
+
+
+func xp_to_next() -> int:
+    return GameData.xp_to_next(level)
+
+
+func level_bonus_hp() -> int:
+    return int(round(GameData.progression_value("hp_per_level", 10.0))) * (level - 1)
+
+
+func level_bonus_atk() -> int:
+    return int(round(GameData.progression_value("atk_per_level", 1.0))) * (level - 1)
+
+
+func level_bonus_def() -> int:
+    return int(round(GameData.progression_value("def_per_level", 1.0))) * (level - 1)
+
+
+# Texto de lo que se gana al subir `levels` niveles: "+10 PV, +1 ataque, +1 defensa".
+func level_gain_text(levels: int) -> String:
+    var n := maxi(1, levels)
+    return "+%d PV, +%d ataque, +%d defensa" % [
+        int(round(GameData.progression_value("hp_per_level", 10.0))) * n,
+        int(round(GameData.progression_value("atk_per_level", 1.0))) * n,
+        int(round(GameData.progression_value("def_per_level", 1.0))) * n,
+    ]
+
+
+# Suma experiencia y sube de nivel mientras alcance. Devuelve
+# {"gained", "levels", "old_level", "new_level", "xp"}. En el nivel máximo la XP queda en 0.
+func add_xp(amount: int) -> Dictionary:
+    var out := {"gained": 0, "levels": 0, "old_level": level, "new_level": level, "xp": xp}
+    if amount <= 0 or level >= max_level():
+        return out
+    xp += amount
+    out["gained"] = amount
+    while level < max_level() and xp >= xp_to_next():
+        xp -= xp_to_next()
+        level += 1
+        out["levels"] = int(out["levels"]) + 1
+    if level >= max_level():
+        xp = 0
+    out["xp"] = xp
+    out["new_level"] = level
+    if int(out["levels"]) > 0:
+        recalc()
+        leveled_up.emit(int(out["old_level"]), level)
+    return out
+
+
+# Aplica el nivel y la XP validados por el anfitrión (clientes en red).
+func set_progress(p_level: int, p_xp: int) -> void:
+    level = clampi(p_level, 1, max_level())
+    var nx := xp_to_next()
+    xp = 0 if nx <= 0 else clampi(p_xp, 0, nx - 1)
+    recalc()
+
+
+func progress_text() -> String:
+    var nx := xp_to_next()
+    if nx <= 0:
+        return "Nivel %d (máximo)" % level
+    return "Nivel %d · XP %d/%d" % [level, xp, nx]
+
+
 func recalc() -> void:
-    var new_max := BASE_HP
-    var new_atk := BASE_ATK
-    var new_def := BASE_DEF
+    var new_max := BASE_HP + float(level_bonus_hp())
+    var new_atk := BASE_ATK + float(level_bonus_atk())
+    var new_def := BASE_DEF + float(level_bonus_def())
     var new_cd := BASE_CD
     var new_reach := BASE_REACH
     for slot in SLOTS:

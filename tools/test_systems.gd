@@ -527,6 +527,51 @@ func _initialize() -> void:
     await process_frame
     check(not scene.shop_win.visible and scene.shop_npc_id == "", "botón CERRAR de la tienda cierra la ventana")
 
-    print("== RESULTADO: %d comprobaciones, %d fallos ==" % [checks, fails])
+    # ---------- 9. Fase 4: experiencia y niveles ----------
+    var atk_base: float = combat.atk
+    var def_base: float = combat.def
+    var hp_max_base: float = combat.hp_max
+    check(combat.level == 1 and combat.xp == 47, "XP acumulada de lobo y Grendar (12 + 35 = %d, nivel %d)" % [combat.xp, combat.level])
+    check(GameData.progression().size() > 0 and GameData.max_level() == 10, "progresión configurada en data.json (nivel máximo %d)" % GameData.max_level())
+    check(GameData.creature_xp("lobo") == 12 and GameData.creature_xp("goblin") == 18 and GameData.creature_xp("orco") == 35 and GameData.creature_xp("trol") == 70 and GameData.creature_xp("jefe") == 180, "XP por criatura en data.json")
+    check(combat.xp_to_next() == 100 and GameData.xp_to_next(2) == 150 and GameData.xp_to_next(3) == 225 and GameData.xp_to_next(10) == 0, "XP para subir de nivel (100, 150, 225, 0 en el máximo)")
+    var goblin = life.creature_by_id["goblin_1"]
+    if not bool(goblin["alive"]) or str(goblin["state"]) == "DEAD":
+        life._respawn_creature(goblin)
+    clear_msg(scene)
+    var rg: Dictionary = life.hit_creature(goblin["node"].position, 4.0, 9999.0, 1)
+    scene._after_hit(1, rg)
+    check(bool(rg.get("killed", false)) and combat.xp == 65, "derrotar un goblin da 18 XP (%d)" % combat.xp)
+    check(has_msg(scene, "18 XP"), "el aviso de derrota muestra la XP")
+    check(combat.level == 1 and not scene.levelup_win.visible, "sin subir de nivel todavía")
+    var r_lv: Dictionary = combat.add_xp(combat.xp_to_next() - combat.xp)
+    check(combat.level == 2 and combat.xp == 0 and int(r_lv.get("levels", 0)) == 1, "sube a nivel 2 al llegar a 100 XP (%d, %d XP)" % [combat.level, combat.xp])
+    check(is_equal_approx(combat.hp_max, hp_max_base + 10.0) and is_equal_approx(combat.atk, atk_base + 1.0) and is_equal_approx(combat.def, def_base + 1.0), "nivel 2: +10 PV, +1 ataque, +1 defensa")
+    check(scene.levelup_win.visible and scene.levelup_win.level == 2 and scene.levelup_win.levels == 1, "se abre la ventana de subida de nivel")
+    check(has_msg(scene, "Subes a nivel 2"), "aviso de subida de nivel (%s)" % combat.message)
+    var lv_click: bool = scene.levelup_win.on_press(scene.levelup_win.continue_rect().get_center())
+    await process_frame
+    check(lv_click and not scene.levelup_win.visible and scene.levelup_t <= 0.0, "botón Continuar cierra la ventana de nivel")
+    var r_lv3: Dictionary = combat.add_xp(combat.xp_to_next())
+    check(combat.level == 3 and combat.xp == 0 and int(r_lv3.get("levels", 0)) == 1, "150 XP más: nivel 3 (%d, %d XP)" % [combat.level, combat.xp])
+    check(scene.levelup_win.visible and scene.levelup_win.level == 3, "la ventana muestra el nivel 3")
+    var ev_lv := InputEventKey.new()
+    ev_lv.keycode = KEY_ESCAPE
+    ev_lv.pressed = true
+    scene._unhandled_key_input(ev_lv)
+    await process_frame
+    check(not scene.levelup_win.visible, "Esc cierra la ventana de nivel")
+    var r_many: Dictionary = combat.add_xp(999999)
+    check(combat.level == GameData.max_level() and combat.xp == 0 and combat.xp_to_next() == 0 and int(r_many.get("levels", 0)) == 7, "tope de nivel máximo (%d, %d subidas)" % [combat.level, int(r_many.get("levels", 0))])
+    check(is_equal_approx(combat.hp_max, hp_max_base + 90.0) and is_equal_approx(combat.atk, atk_base + 9.0) and is_equal_approx(combat.def, def_base + 9.0), "bonificaciones del nivel máximo (+90 PV, +9 ataque, +9 defensa)")
+    check(scene.levelup_win.visible and scene.levelup_win.level == GameData.max_level() and scene.levelup_win.levels == 7, "la ventana muestra el nivel máximo")
+    var r_cap: Dictionary = combat.add_xp(50)
+    check(int(r_cap.get("gained", -1)) == 0 and combat.level == GameData.max_level(), "en el nivel máximo no se acumula más XP")
+    scene._close_level_up()
+    combat.recalc()
+    check(is_equal_approx(combat.atk, atk_base + 9.0) and is_equal_approx(combat.hp_max, hp_max_base + 90.0), "recalc conserva la bonificación de nivel")
+    check(combat.progress_text().find("máximo") >= 0, "texto de progreso con nivel máximo (%s)" % combat.progress_text())
+
+    print("== RESULTADO: %d comprobaciones, %d fallos == " % [checks, fails])
     print("TESTS ", "PASS" if fails == 0 else "FAIL")
     quit(0 if fails == 0 else 1)

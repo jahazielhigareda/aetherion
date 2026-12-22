@@ -3,6 +3,8 @@
 Lee **`HANDOFF.md`** al empezar: ahí está el estado completo, lo último hecho y lo pendiente.
 Resumen rápido de la última sesión (muerte de jugador/monstruos, loot manual temporal, Aureus, red autoritativa):
 
+- Fase 4 (versión mínima, 22/12/2026): experiencia y niveles en `combat.gd` (`level`, `xp`, `add_xp`, `set_progress`, señal `leveled_up`), `data.json → progression` y `xp` por criatura, `levelup_window.gd` (ventana "SUBIDA DE NIVEL"), HUD con nivel y barra de XP y `s2c_progress`/`progress_remote` en red. Pruebas: `test_systems.gd` 158/158, `test_net.gd` host 46/46 + cliente 86/86, `tools/live_levelup_check.gd` 16/16.
+
 - Muerte de jugador: estados ALIVE/DYING/DEAD/RESPAWNING en `combat.gd`; secuencia, animación de muerte y fundido en `preview.gd`; tiempos y punto seguro en `game/data.json` (`player_dying_time`, `player_dead_time`, `player_respawn_transition`, `player_spawn_protection`, `player_respawn_spot`).
 - Monstruos: `life.gd` con estados IDLE/WALK/ATTACK/HURT/DYING/DEAD, animación death (columnas 10-13 de cada hoja), cadáver y respawn configurables; criaturas, spawns, precios y botín en `game/data.json` (`game/game_data.gd`).
 - Loot manual: `loot_window.gd` (X o clic en cadáver/bolsa; clic, arrastre, TOMAR TODO, Cerrar, caducidad, propiedad temporal); bolsas en `life.gd`; inventario único por pilas y monedero Aureus en `combat.gd`.

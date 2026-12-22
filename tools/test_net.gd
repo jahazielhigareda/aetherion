@@ -85,6 +85,7 @@ func run_host() -> bool:
     var r1: Dictionary = life.hit_creature(c1["node"].position, 3.0, 9999.0, 1)
     scene._after_hit(1, r1)
     check(bool(r1.get("killed", false)), "H: goblin_1 derrotado por el anfitrion")
+    check(combat.xp == 18, "H: XP del anfitrion por goblin_1 (18, xp %d)" % combat.xp)
     check(await wait_for(func(): return bag_by_uid("goblin_1") != "", 3.0), "H: bolsa de goblin_1 creada")
     var bagA: String = bag_by_uid("goblin_1")
     var bagAd: Dictionary = life.bag_by_id(bagA)
@@ -224,6 +225,7 @@ func run_host() -> bool:
     var og: Dictionary = life.hit_creature(oc["node"].position, 4.0, 9999.0, cp)
     scene._after_hit(cp, og)
     check(bool(og.get("killed", false)), "H: Grendar derrotado con credito del cliente")
+    check(await wait_for(func(): return int(scene.progress_remote.get(cp, {}).get("level", 1)) == 1 and int(scene.progress_remote.get(cp, {}).get("xp", 0)) == 47, 2.0), "H: XP del cliente registrada por el anfitrion (12 + 35 = 47, %s)" % str(scene.progress_remote.get(cp, {})))
     check(await wait_for(func(): return int(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("kills", 0)) == 1, 2.0), "H: progreso de mision del cliente registrado (1/1)")
     check(await wait_for(func(): return str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", 6.0), "H: mision entregada por el cliente")
     check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 60 and int(hwal(cp).get("earned", -1)) == e0 + 60, 3.0), "H: recompensa de 60 Aureus abonada al cliente (%d -> %d)" % [w0, int(hwal(cp).get("balance", -1))])
@@ -231,6 +233,19 @@ func run_host() -> bool:
     check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("earned", -1)) == e0 + 67 and int(scene.remote_bags.get(cp, {}).get("daga", 0)) == 0, 6.0), "H: venta del cliente abonada (+7 Aureus, saldo %d, espejo de mochila sin daga)" % int(hwal(cp).get("balance", -1)))
     check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() > 6.0, 9.0), "H: el cliente termina sus comprobaciones y se aleja")
     check(int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("spent", -1)) == s0 + 18 and scene.pending_buys.is_empty() and str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", "H: rechaza compra sin saldo y no duplica la recompensa (saldo %d)" % int(hwal(cp).get("balance", -1)))
+
+    # --- FASE H: progresion (Fase 4) ---
+    var hmax_before: float = float(scene.peer_vitals[cp]["hp_max"])
+    var atk_before: float = float(scene.peer_vitals[cp]["atk"])
+    var tr = life.creature_by_id["trol_1"]
+    if not bool(tr["alive"]) or str(tr["state"]) == "DEAD":
+        life._respawn_creature(tr)
+    await create_timer(0.25).timeout
+    var rt: Dictionary = life.hit_creature(tr["node"].position, 4.0, 9999.0, cp)
+    scene._after_hit(cp, rt)
+    check(bool(rt.get("killed", false)), "H: Brokhar derrotado con credito del cliente")
+    check(await wait_for(func(): return int(scene.progress_remote.get(cp, {}).get("level", 1)) == 2 and int(scene.progress_remote.get(cp, {}).get("xp", 0)) == 17, 3.0), "H: cliente sube a nivel 2 con 17 XP (117 = 12 + 35 + 70, %s)" % str(scene.progress_remote.get(cp, {})))
+    check(await wait_for(func(): return scene.peer_vitals.has(cp) and absf(float(scene.peer_vitals[cp]["hp_max"]) - (hmax_before + 10.0)) < 0.01 and absf(float(scene.peer_vitals[cp]["atk"]) - (atk_before + 1.0)) < 0.01, 4.0), "H: estadisticas del cliente con la bonificacion de nivel (+10 PV, +1 ataque; hp_max %.0f, atk %.0f)" % [float(scene.peer_vitals.get(cp, {}).get("hp_max", 0)), float(scene.peer_vitals.get(cp, {}).get("atk", 0))])
     return fails == 0
 
 # ======================= CLIENTE =======================
@@ -296,6 +311,7 @@ func run_client() -> bool:
         tries += 1
     check(await wait_for(func(): return str(c2["state"]) == "DEAD" or not bool(c2["alive"]), 3.0), "C: lobo_2 derrotado por ataque del cliente")
     check(has_msg("Derrotas a"), "C: notificacion monstruo derrotado en cliente")
+    check(await wait_for(func(): return combat.xp == 12 and combat.level == 1, 3.0), "C: XP del lobo sincronizada por el anfitrion (12, xp %d)" % combat.xp)
     check(await wait_for(func(): return bag_by_uid("lobo_2") != "", 3.0), "C: bolsa de lobo_2 sincronizada")
     var bagB: String = bag_by_uid("lobo_2")
     check(await wait_for(func(): return not life.bag_by_id(bagB).is_empty() and int(life.bag_by_id(bagB)["owner"]) == me, 3.0), "C: propiedad del cliente sobre el botin")
@@ -473,6 +489,7 @@ func run_client() -> bool:
     scene.accept_quest("caza_grendar")
     check(has_msg("Misión aceptada"), "C: aviso de mision aceptada")
     check(await wait_for(func(): return scene.quests.is_ready("caza_grendar"), 14.0), "C: progreso de mision sincronizado por el anfitrion (1/1)")
+    check(await wait_for(func(): return combat.xp == 47, 4.0), "C: XP de Grendar sincronizada (12 + 35 = 47, xp %d)" % combat.xp)
     clear_msg()
     scene.claim_quest("caza_grendar")
     check(await wait_for(func(): return scene.quests.status("caza_grendar") == "done" and combat.aureus == cw0 + 60, 4.0), "C: mision entregada y +60 Aureus abonados por el anfitrion (%d -> %d)" % [cw0, combat.aureus])
@@ -521,10 +538,19 @@ func run_client() -> bool:
     await create_timer(0.9).timeout
     check(combat.aureus == cw0 + 49 and scene.quests.status("caza_grendar") == "done", "C: no se duplica la recompensa de la mision")
     scene.close_talk()
+    # --- FASE H: progresion (Fase 4) ---
+    var atk_c: float = combat.atk
+    var def_c: float = combat.def
+    var hmax_c: float = combat.hp_max
+    clear_msg()
+    # alejarse de Torvald avisa al anfitrion de que el cliente ya termino sus comprobaciones
     scene.point = Vector3(0.0, 0.0, 22.0)
     scene.overview = false
     scene.refresh(0.0)
-    await create_timer(0.4).timeout
-    # margen para que el anfitrion termine sus comprobaciones antes de desconectar
-    await create_timer(6.0).timeout
+    check(await wait_for(func(): return combat.level == 2 and combat.xp == 17, 12.0), "C: sube a nivel 2 con 17 XP segun el anfitrion (%d, %d XP)" % [combat.level, combat.xp])
+    check(is_equal_approx(combat.hp_max, hmax_c + 10.0) and is_equal_approx(combat.atk, atk_c + 1.0) and is_equal_approx(combat.def, def_c + 1.0), "C: nivel 2 aplicado en local (+10 PV, +1 ataque, +1 defensa)")
+    check(scene.levelup_win.visible and scene.levelup_win.level == 2, "C: ventana de subida de nivel abierta")
+    check(has_msg("Subes a nivel 2"), "C: aviso de subida de nivel")
+    scene._close_level_up()
+    await create_timer(2.0).timeout
     return fails == 0

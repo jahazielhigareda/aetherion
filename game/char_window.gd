@@ -467,6 +467,14 @@ func _draw() -> void:
             text_center(labels[i], tr.position.x + tr.size.x * 0.5, tr.position.y + 6.0, 16, Color("1a1408"))
         else:
             text_center(labels[i], tr.position.x + tr.size.x * 0.5, tr.position.y + 6.0, 16, C_GOLD_L)
+    # nivel y experiencia (Fase 4)
+    var xp_next: int = int(game.combat.xp_to_next())
+    var lv_txt := "Nivel %d" % int(game.combat.level)
+    if xp_next > 0:
+        lv_txt += "  ·  XP %d/%d" % [int(game.combat.xp), xp_next]
+    else:
+        lv_txt += "  ·  nivel máximo"
+    text_right(lv_txt, wr.end.x - 30.0, wr.position.y + 30.0, 13, C_GOLD_L)
     # información del objeto bajo el cursor o agarrado
     var tip_id := ""
     if dragging and drag_from != "":

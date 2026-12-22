@@ -137,7 +137,8 @@ Argumentos de usuario: `--host`, `--join <IP>`, `--name <texto>`. Sin nombre usa
 - Gracia al recibir daño (`HURT_COOLDOWN`): **0.45 s** (ignora daño durante ese tiempo).
 - Regeneración: **3 PV/s** tras **4 s** sin recibir daño (`REGEN_DELAY`), solo estando `ALIVE`.
 - Bonificaciones: las 8 ranuras suman `atk`, `def` y `hp`; solo el arma en **mano derecha** define `cd` (espera entre golpes) y `reach` (alcance). Si se cambia `hp_max`, se conserva la proporción de vida (mínimo 1 PV si está vivo).
-- Con el equipo inicial (espada de hierro + ropa de viaje + botas de viaje): ataque 18, defensa 0, 100 PV, cd 0.55 s, alcance 2.2 m.
+- Bonificación de nivel (Fase 4): `+10` PV máximos, `+1` ataque y `+1` defensa por nivel por encima del 1 (`progression` en `data.json`); se suma a lo que da el equipo (ver sección 9 ter).
+- Con el equipo inicial y nivel 1 (espada de hierro + ropa de viaje + botas de viaje): ataque 18, defensa 0, 100 PV, cd 0.55 s, alcance 2.2 m.
 
 ### Ataque del jugador
 
@@ -145,7 +146,7 @@ Argumentos de usuario: `--host`, `--join <IP>`, `--name <texto>`. Sin nombre usa
 - Golpea a la **criatura viva más cercana dentro del alcance** (distancia horizontal ≤ `reach`). **No importa la dirección** a la que mire el personaje; la dirección solo decide la animación.
 - Daño = `max(1, ataque − defensa de la criatura)`. No hay críticos, fallos ni esquiva.
 - Efectos: animación de barrido de 4 fotogramas (hoja `swing_*`), embestida del sprite (0.26 m de pico), destello de impacto `assets/fx/hit.png` sobre la criatura (1.35× si muere), número flotante `-N`, sacudida de cámara.
-- Si la criatura muere: `combat.kills += 1` solo para quien asesta el golpe final; aviso “Derrotas a X. Su botín queda en el suelo”.
+- Si la criatura muere: `combat.kills += 1` y la XP (`data.json → creatures[kind].xp`, ver sección 9 ter) solo para quien asesta el golpe final; aviso “Derrotas a X (+N XP). Su botín queda en el suelo”.
 - Si no hay criatura en alcance: no pasa nada (ni mensaje ni gasto extra; el enfriamiento sí se aplica).
 
 ### Daño recibido
@@ -222,7 +223,7 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 ### Ventana de personaje (`char_window.gd`)
 
 - Se abre con E (Equipo) u O (Aspecto). Tamaño 780×500 centrada. Pestañas “Equipo” y “Aspecto”.
-- **Equipo**: muñeco del personaje en el centro con 8 ranuras cuadradas de 48 px alrededor (izquierda: Cabeza, Armadura, Mano derecha, Anillo 1; derecha: Amuleto, Mano izquierda, Botas, Anillo 2) y flechas para girar la vista del muñeco. A la derecha: estadísticas (PV, ataque, defensa), mochila 7×5 con iconos y cantidades, y recuadro de detalle del objeto (icono, nombre, tipo, si está equipado o en mochila, bonus, descripción, precio).
+- **Equipo**: muñeco del personaje en el centro con 8 ranuras cuadradas de 48 px alrededor (izquierda: Cabeza, Armadura, Mano derecha, Anillo 1; derecha: Amuleto, Mano izquierda, Botas, Anillo 2) y flechas para girar la vista del muñeco. A la derecha: estadísticas (PV, ataque, defensa), “Nivel N · XP x/y” arriba a la derecha (Fase 4), mochila 7×5 con iconos y cantidades, y recuadro de detalle del objeto (icono, nombre, tipo, si está equipado o en mochila, bonus, descripción, precio).
 - Interacción con ratón:
   - Clic en objeto de la mochila → equipa en su ranura por defecto.
   - Clic en una ranura ocupada → desequipa.
@@ -495,11 +496,43 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 
 ---
 
+## 9 ter. Experiencia y niveles (Fase 4)
+
+### Datos (`data.json → progression` y `xp` por criatura)
+
+- `progression`: `max_level` 10, `xp_base` 100, `xp_growth` 1.5, `hp_per_level` 10, `atk_per_level` 1, `def_per_level` 1.
+- XP por criatura (`creatures[kind].xp`): lobo 12, goblin 18, Grendar (`orco`) 35, Brokhar (`trol`) 70, Rey Trol Korrath (`jefe`) 180.
+- `game_data.gd`: `progression()`, `progression_value(key, fallback)`, `max_level()`, `xp_to_next(level)` = `round(xp_base × xp_growth^(level−1))` (0 en el nivel máximo; 100, 150, 225, 337…), `creature_xp(kind)`.
+
+### Reglas (`combat.gd`)
+
+- `level` (empieza en 1) y `xp` (empieza en 0). `xp_to_next()` da la XP que falta para el siguiente nivel.
+- `add_xp(amount)`: suma la XP; mientras `xp >= xp_to_next()` y `level < max_level` sube de nivel y resta la XP necesaria (puede subir varios niveles de golpe); al llegar al nivel máximo la XP queda en 0 y no se acumula más. Devuelve `{gained, levels, old_level, new_level, xp}`; si sube, llama a `recalc()` y emite `leveled_up(old_level, new_level)`.
+- Bonificación: `level_bonus_hp/atk/def() = (level − 1) × per_level`; `recalc()` la suma a `BASE_HP`/`BASE_ATK`/`BASE_DEF` antes del equipo (conserva la proporción de vida). `level_gain_text(levels)` = “+10 PV, +1 ataque, +1 defensa” × niveles.
+- `set_progress(level, xp)`: aplica el nivel y la XP validados por el anfitrión (clientes) y llama a `recalc()`.
+- `progress_text()`: “Nivel N · XP x/y” o “Nivel N (máximo)”.
+- `_kill_xp(res)` (preview) devuelve la XP de la criatura del golpe letal; `_award_xp(attacker_pid, res)` la entrega solo al golpe final.
+
+### Avisos y ventana (`levelup_window.gd`, `preview.gd`)
+
+- Aviso de derrota propia: “Derrotas a X (+N XP). Su botín queda en el suelo” (también en clientes con `s2c_hit`).
+- Al subir de nivel: suenan `take_all` y `pickup`, aviso “¡Subes a nivel N! +10 PV, +1 ataque, +1 defensa” y se abre `levelup_window.gd` (“SUBIDA DE NIVEL”, “¡Nivel N!”, filas PV máximos/Ataque/Defensa con lo ganado, “XP para el nivel N+1: x / y” o “Nivel máximo alcanzado” y botón Continuar).
+- La ventana no bloquea el juego (`any_modal_open()` no la incluye): se cierra sola a los 5 s (`LEVELUP_SHOW_TIME`), con Enter, Esc o E, o con clic en Continuar o dentro del panel (`on_press`). Los clics fuera del panel siguen funcionando normal.
+- HUD: la tarjeta de estado añade nivel, XP y barra fina de XP. Ventana de personaje: “Nivel N · XP x/y” arriba a la derecha.
+
+### En red (anfitrión autoritativo)
+
+- La XP solo se concede por muertes que el anfitrión ya valida (`c2s_attack` → `_after_hit`); también el anfitrión gana su propia XP al matar.
+- `progress_remote[pid] = {level, xp}` guarda el nivel y la XP de cada cliente (se crea al unirse y se borra en `on_peer_left`). Al cambiar, el anfitrión envía `s2c_progress(level, xp)`; el cliente aplica `combat.set_progress` y, si el nivel sube, abre la ventana y avisa. El cliente nunca suma XP por su cuenta.
+- Las estadísticas del cliente (incluida la bonificación de nivel) viajan en `c2s_state → stats` con los topes existentes (`hp_max` ≤ 100000, `atk` ≤ 1000, `def` ≤ 1000).
+
+---
+
 ## 10. Interfaz
 
 ### HUD (`hud.gd`)
 
-- **Tarjeta de estado** (arriba izquierda, 356×140): nombre del conjunto (titular), estado si no está vivo (`DERRIBADO`, `MUERTO · x.x s`, `REAPARECIENDO`) o `PROTEGIDO x.x s`; corazón + barra de PV con “actual / máximo”; ataque, defensa y saldo de Aureus con icono.
+- **Tarjeta de estado** (arriba izquierda, 356×160): nombre del conjunto (titular), estado si no está vivo (`DERRIBADO`, `MUERTO · x.x s`, `REAPARECIENDO`) o `PROTEGIDO x.x s`; corazón + barra de PV con “actual / máximo”; ataque, defensa y saldo de Aureus con icono; nivel, “XP x / y” (o “NIVEL MÁXIMO”) y barra fina de XP (Fase 4).
 - **Panel de ambiente** (arriba derecha, 372 px de ancho): título “Aldea Alba · <preset de luz>”; estado del mundo (“Dia N · HH:MM (dia/noche) · Clima · auto/manual · tiempo normal/rápido/muy rápido”); “Red: <estado>”; aspecto actual (conjunto, ropa, peinado, color, máscara, montura, Aureus); línea de depuración (altura, enfoque).
 - **Aviso emergente** (abajo centro): último mensaje con color y tiempo; se desvanece en los últimos 0.6 s. Fondo de marco 9-slice.
 - **Aviso de interacción** (`near_hint`, encima del aviso emergente): "Enter o clic: hablar con <Nombre>, <Título>" cuando hay un NPC a ≤ 3 m; lo dibuja `draw_hint()`.
@@ -530,6 +563,11 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Columna izquierda COMPRAR (hasta 8 filas `buy_row_rect(i)`), columna derecha VENDER · MOCHILA (8 filas por página `sell_row_rect(i)`, botones `<`/`>` `sell_prev_rect()`/`sell_next_rect()`, rueda del ratón, `sell_page_count()`); pie con detalle del objeto bajo el cursor ("Mochila vacía" si no hay nada vendible) y botón CERRAR (`close_rect()`).
 - `open(npc_id, shop_id)`, `close()`, `is_open()`, `stock_items()`, `sell_items()`, `hovered_item_id()`, `on_press(local_pos)`; clic en COMPRAR/VENDER llama a `preview.request_shop_buy`/`request_shop_sell`; CERRAR llama a `preview.close_talk()`.
 
+### Ventana de subida de nivel (`levelup_window.gd`)
+
+- Ventana centrada de 520×300 con cinta “SUBIDA DE NIVEL”, “¡Nivel N!”, filas con lo ganado (PV máximos, Ataque, Defensa), “XP para el nivel N+1: x / y” (o “Nivel máximo alcanzado”) y botón Continuar (`continue_rect()`).
+- No bloquea el juego (`any_modal_open()` no la incluye). Se cierra sola a los 5 s (`LEVELUP_SHOW_TIME`), con Enter, Esc o E, o con clic en Continuar o dentro del panel (`on_press(pos)` devuelve `true` si el clic cae en el panel). La abre `preview._show_level_up` al subir de nivel.
+
 ---
 
 ## 11. Multijugador (arquitectura y RPC)
@@ -540,7 +578,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - **Cliente** (`net_mode = "join"`, `local_actor_id() = multiplayer.get_unique_id()`): `life.server_driven = true`, `life.remote = true`; decide su propia posición (sin anticheat) y envía su estado con sus estadísticas (`hp_max`, `atk`, `def`, `reach`, `atk_cd_max`), que el anfitrión limita a rangos (hp_max 1–100000, atk/def 0–1000, reach 1–3.6, cd 0.15–3.0). El anfitrión usa su propia copia de vitales para validar ataques y daño.
 - **Tick**: `NET_TICK = 0.1 s` (10 Hz). El anfitrión envía en cada tick `s2c_state` (propio) y `s2c_creatures`; cada 5 ticks (2 Hz) `s2c_world` y `s2c_loot_sync`. El cliente envía `c2s_state` en cada tick.
 - Al unirse un peer (`on_peer_joined`): el anfitrión crea sus vitales base, le envía `s2c_wallet(0,0,0)`, `s2c_world`, `s2c_creatures`, `s2c_loot_sync`, su propio `s2c_state` y el de todos los clientes ya presentes.
-- Al salir (`on_peer_left`): borra estado, vitales, misiones, espejo de mochila (`remote_bags`) y reservas pendientes (rollback a la bolsa), elimina al jugador remoto y avisa `s2c_gone`.
+- Al salir (`on_peer_left`): borra estado, vitales, misiones, espejo de mochila (`remote_bags`), progreso (`progress_remote`) y reservas pendientes (rollback a la bolsa), elimina al jugador remoto y avisa `s2c_gone`.
 - Los jugadores remotos se dibujan con su aspecto (`look_code`), nombre sobre la cabeza (Label3D), animación (`idle/walk/run/death`), sombra y posición interpolada (`1 − exp(−12·delta)`). Durante `RESPAWNING` el actor remoto se oculta y reaparece en `ALIVE`. No muestran equipo ni arma.
 - La cámara y el mundo son locales; cada cliente ve el mundo con la misma hora/clima.
 
@@ -572,6 +610,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 | `c2s_shop_buy_result(seq, moved)` | cliente | anfitrión | confirmación (1 o 0) | Cierra la reserva; si `moved == 0`, reembolsa y avisa "Mochila llena: compra reembolsada". |
 | `c2s_shop_sell(item_id)` | cliente | anfitrión | objeto | Valida cercanía a tienda, precio de venta y que el objeto esté en `remote_bags`; abona el 40 % y envía `s2c_shop_sell`. |
 | `s2c_shop_sell(item_id, gain, balance, earned, spent)` | anfitrión | cliente | venta validada | Quita 1 objeto de la mochila, fija el monedero y avisa "Vendes …". |
+| `s2c_progress(level, xp)` | anfitrión | cliente afectado | nivel y XP validados | `combat.set_progress`; si sube el nivel, ventana de subida y aviso. |
 | `s2c_notify(text, color, seconds)` | anfitrión | clientes | aviso | Muestra el aviso en cola. |
 
 ### Validaciones del anfitrión
@@ -582,8 +621,9 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Monedero: el anfitrión es la única fuente de `s2c_wallet` (los clientes no pueden fijar su saldo).
 - Misiones: remitente válido, estado `ALIVE`, misión existente, cercanía al NPC de la misión (≤ 3.75 m) y transición válida (`none → active`, `active → done` solo con `kills >= need`); la recompensa se abona una sola vez.
 - Tienda: remitente válido, estado `ALIVE`, cercanía a un NPC con tienda (≤ 3.75 m), objeto en el stock (`c2s_shop_buy`), saldo suficiente, precio > 0 y reserva confirmada; en la venta, precio de venta > 0 y objeto presente en `remote_bags` (espejo de lo que el anfitrión le entregó y no ha vendido). El anfitrión ignora el inventario declarado por el cliente.
+- Experiencia y nivel (Fase 4): `progress_remote[pid] = {level, xp}`; solo suma XP por criaturas derrotadas con el ataque validado del cliente (`c2s_attack` → `_after_hit`), con el valor `xp` de `data.json`; el cliente no puede pedir XP y solo aplica `s2c_progress`. Las estadísticas con bonificación de nivel siguen declaradas por el cliente con topes.
 - Tiempo/clima: solo el anfitrión aplica cambios; los clientes lo piden con `c2s_world_ctl`.
-- Sin validación: la **posición** que envía el cliente es la que usa el anfitrión para rango de ataque, botín, NPC y tienda (no hay anticheat de movimiento); las **estadísticas** las declara el cliente (con topes); el cliente puede abrir el botín que quiera dentro de su distancia declarada; el espejo de mochila no conoce los objetos equipados del cliente.
+- Sin validación: la **posición** que envía el cliente es la que usa el anfitrión para rango de ataque, botín, NPC y tienda (no hay anticheat de movimiento); las **estadísticas** las declara el cliente (con topes, incluida la bonificación de nivel); el cliente puede abrir el botín que quiera dentro de su distancia declarada; el espejo de mochila no conoce los objetos equipados del cliente.
 
 ---
 
@@ -610,7 +650,11 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
     "starting_aureus": 0, "sell_ratio": 0.4,
     "prices": { /* 30 ids → entero */ }
   },
-  "creatures": { /* lobo, goblin, orco, trol, jefe */ },
+  "progression": {
+    "max_level": 10, "xp_base": 100, "xp_growth": 1.5,
+    "hp_per_level": 10, "atk_per_level": 1, "def_per_level": 1
+  },
+  "creatures": { /* lobo, goblin, orco, trol, jefe; cada uno con "xp" */ },
   "spawns": [ /* 7 spawns */ ],
   "npcs": { /* torvald (pos, facing, sheet, shop, quest, greet, lore), maren (pos, facing, sheet, greet, grendar, brokhar) */ },
   "quests": { /* caza_grendar: title, npc, kind, need, reward_aureus, offer, active, ready, claimed */ },
@@ -618,8 +662,8 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 }
 ```
 
-- `game/game_data.gd` lee el JSON con caché estático (`all`, `reload`, `timings`, `timing(key, fallback)`, `economy`, `creatures`, `spawns`, `share_participants`, `price(id)`, `npcs`, `npc(id)`, `quests`, `quest(id)`, `shops`, `shop(id)`).
-- Para añadir criaturas, spawns, objetos de botín, precios, tiempos, NPC, misiones o tiendas se edita `data.json` (los objetos nuevos también deben existir en `combat.gd → ITEMS` para poder entrar al inventario).
+- `game/game_data.gd` lee el JSON con caché estático (`all`, `reload`, `timings`, `timing(key, fallback)`, `economy`, `creatures`, `spawns`, `share_participants`, `price(id)`, `npcs`, `npc(id)`, `quests`, `quest(id)`, `shops`, `shop(id)`, `progression`, `progression_value(key, fallback)`, `max_level()`, `xp_to_next(level)`, `creature_xp(kind)`).
+- Para añadir criaturas, spawns, objetos de botín, precios, tiempos, progresión, NPC, misiones o tiendas se edita `data.json` (los objetos nuevos también deben existir en `combat.gd → ITEMS` para poder entrar al inventario).
 
 ---
 
@@ -640,10 +684,11 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 14. Pruebas existentes
 
-- `tools/test_systems.gd`: 137 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas, datos y la sección 8 de Fase 3 (NPC, diálogo, misión, tienda e historias). Resultado (22/12/2026, tras la Fase 3): **137/137 PASS**.
-- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 3): **host 41/41 PASS, cliente 80/80 PASS**, sin errores de script; incluye la Fase G (misión con rechazo por lejanía, recompensa única, compra con saldo, venta, rechazo de venta sin tener el objeto, rechazo de compra sin saldo y limpieza al desconectar).
+- `tools/test_systems.gd`: 158 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas, datos, la sección 8 de Fase 3 (NPC, diálogo, misión, tienda e historias) y la sección 9 de Fase 4 (XP por criatura, subida de nivel, bonificaciones, ventana de nivel, cierre con botón/Esc, tope máximo y recalc). Resultado (22/12/2026, tras la Fase 4): **158/158 PASS**.
+- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 4): **host 46/46 PASS, cliente 86/86 PASS**, sin errores de script; incluye la Fase G (misión con rechazo por lejanía, recompensa única, compra con saldo, venta, rechazo de venta sin tener el objeto, rechazo de compra sin saldo y limpieza al desconectar) y la Fase H de Fase 4 (XP del anfitrión y del cliente, `progress_remote`, subida a nivel 2 del cliente con 17 XP y estadísticas con bonificación replicadas en el anfitrión).
 - `tools/live_npc_check.gd`: verificación en vivo de la Fase 3 con ventana real (Vulkan/Forward+) y entrada inyectada (Enter, ratón, Espacio), muestreo de sonidos, pico del bus Master y capturas. Se copia a `game/_live_npc_check.gd` y se ejecuta sin `--headless` con `LIVE_OUT=<carpeta>`. Resultado (22/12/2026): **40/40 PASS**, 10 sonidos reproducidos (`loot_open`, `pickup`, `creature_attack`, `player_hurt`, `swing`, `hit`, `creature_hurt`, `creature_death`, `take_all`, `aureus`), pico del bus Master 0.6 dB; capturas revisadas a ojo.
 - `tools/live_net_check.gd`: anfitrión headless junto a Torvald (asigna 100 Aureus de prueba al cliente) + cliente de red con ventana real (Vulkan/Forward+), copiado a `game/_live_net_check.gd` y ejecutado con `TEST_ROLE=host` (con `--headless`) y `TEST_ROLE=client` (sin `--headless`, con `LIVE_OUT=<carpeta>`). Resultado (22/12/2026): **16/16 PASS** (cliente conectado, anfitrión remoto dibujado, aviso del HUD, diálogo, misión, tienda, compra 100 → 82 y venta 82 → 89 validados por el anfitrión); 4 capturas revisadas a ojo.
+- `tools/live_levelup_check.gd`: verificación en vivo de la Fase 4 con ventana real y entrada inyectada (E, Esc y clic en Continuar); se copia a `game/_live_levelup_check.gd` y se ejecuta sin `--headless` con `LIVE_OUT=<carpeta>`. Resultado (22/12/2026): **16/16 PASS** (nivel 1 → 2 → 3 → 10 con `add_xp`, HUD con barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y con Esc); 5 capturas revisadas a ojo y borradas.
 - Prueba ad-hoc de Fase 2 (temporal, no guardada en el repo): 34/34 PASS. Comprueba los 13 sonidos cargados y su reproducción, `attack_0`/`hurt_0` en las hojas, `attack_N` durante `ATTACK` y embestida a cero, `hurt_N` + destello en `HURT`, nube de polvo al caer, desvanecimiento del cadáver y de la etiqueta, reseteo en la reaparición, snapshot de 11 campos, `loot_value`/`takeable_count`, TOMAR TODO con mochila llena (solo recoge Aureus y avisa “Inventario lleno”) y animaciones/desvanecimiento replicados en un cliente de criaturas.
 - Para ejecutar los scripts de `tools/` hay que copiarlos a `game/` y lanzarlos con `--headless --path game --script res://<archivo>.gd`; después borrarlos.
 - `tools/shot_new.gd` y `tools/shot.gd`: capturas guiadas por variables de entorno (`SHOT_*`).
@@ -654,16 +699,16 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 15. Limitaciones y pendientes conocidos
 
-1. **Fase 3 mínima**: 2 NPC fijos sin horarios, 1 misión (`caza_grendar`, no repetible) y 1 tienda (`herreria`). Las misiones y el inventario no se guardan al cerrar. No hay comercio entre jugadores ni más misiones, NPC o tiendas. En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) y rechaza vender lo que no esté en él; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra sí valida cercanía, stock y saldo, con reembolso si no cabe.
-2. **Sin cuentas, guardado ni chat**: al cerrar el proceso se pierde todo (inventario, Aureus, aspecto). No hay servidor dedicado sin ventana ni persistencia.
+1. **Fase 3 mínima**: 2 NPC fijos sin horarios, 1 misión (`caza_grendar`, no repetible) y 1 tienda (`herreria`). Las misiones y el inventario no se guardan al cerrar. No hay comercio entre jugadores ni más misiones, NPC o tiendas. En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) y rechaza vender lo que no esté en él; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra sí valida cercanía, stock y saldo, con reembolso si no cabe. La Fase 4 es mínima: solo experiencia y niveles (sin clases, profesiones, fabricación, comercio entre jugadores ni reputación); el nivel y la XP no se guardan al cerrar.
+2. **Sin cuentas, guardado ni chat**: al cerrar el proceso se pierde todo (inventario, Aureus, aspecto, nivel y XP). No hay servidor dedicado sin ventana ni persistencia.
 3. **Sin música ni sonido ambiental**: solo hay 13 efectos de sonido sintetizados (WAV locales); no hay volumen configurable ni ajuste de audio en la interfaz.
 4. **Animaciones de criaturas provisionales**: las columnas de ataque (14–17) y golpe (18–19) se derivan de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento. El retrato del monstruo es el primer fotograma de su hoja. El jefe comparte hoja con el trol.
 5. **Ataque sin dirección**: el golpe del jugador (y el de `hit_creature`) impacta a la criatura viva más cercana dentro del alcance, mire hacia donde mire.
 6. **IA sin colisiones ni navegación**: las criaturas pueden cruzar props o el estanque al perseguir. No hay ataques a distancia ni habilidades.
-7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
+7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes, incluida la bonificación de nivel); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
 8. **Equipo no visible en otros jugadores**: los remotos solo muestran el aspecto (ropa/peinado/máscara/montura), no armadura, casco, escudo ni arma.
 9. **Detalles de inventario**: los objetos equipados ocupan espacio en el inventario pero no se muestran en la mochila; la ventana de botín y la de personaje muestran contadores distintos (`inventory.size()` vs `bag_entries().size()`). El botín de una criatura puede superar las 15 entradas visibles en la ventana (solo TOMAR TODO las recoge todas).
-10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40 PASS: diálogo, misión, tienda, historias y 10 sonidos en el bus Master) y un cliente de red con ventana real (`tools/live_net_check.gd`, 16/16 PASS: anfitrión visible, diálogo, misión, compra y venta). Faltan escucha humana del volumen, un ratón físico real y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
+10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40 PASS: diálogo, misión, tienda, historias y 10 sonidos en el bus Master), Fase 4 (`tools/live_levelup_check.gd`, 16/16 PASS: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc) y un cliente de red con ventana real (`tools/live_net_check.gd`, 16/16 PASS: anfitrión visible, diálogo, misión, compra y venta). Faltan escucha humana del volumen, un ratón físico real y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
 11. **Semilla fija** (`rng.seed = 20261221`) en `life.gd`: el orden de botín/patrulla se repite igual en cada partida nueva.
 12. **No hay anti-duplicación de nombres** ni sala de espera; el primer cliente que se conecta es el anfitrión y los demás se unen con `--join`.
 
@@ -682,6 +727,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Inventario: 35 espacios; pilas de 99 (materiales) y 10 (reliquia_alba).
 - Venta: 40 % del precio de compra.
 - Misión `caza_grendar`: 1 derrota de `orco` → 60 Aureus (recompensa única por partida).
+- Nivel: `xp_to_next(n) = round(100 × 1.5^(n−1))` (100, 150, 225, 337…; 0 en el nivel 10). Nivel máximo 10. Por nivel: +10 PV máximos, +1 ataque, +1 defensa. XP por criatura: lobo 12, goblin 18, Grendar 35, Brokhar 70, Rey Trol Korrath 180; solo para el golpe final.
 - Conversación: alcance 3.0 m para abrir (`TALK_REACH`); se cierra a > 4.0 m (3.75 m en tienda); validación del anfitrión a ≤ 3.75 m; clic en pantalla a ≤ 54 px.
 - Red: puerto 7777, 7 clientes máximo, 10 Hz de estado, 2 Hz de mundo/botín, mundo autoritativo del anfitrión.
 
@@ -689,14 +735,15 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 17. API interna útil para análisis (por archivo)
 
-- **`combat.gd`**: `ITEMS`, `SLOTS`, `SLOT_ACCEPTS`, `State`, `inventory`, `equipped`, `aureus`, `aureus_earned`, `aureus_spent`, `state`, `protect_t`, `hp`, `hp_max`, `atk`, `def`, `atk_cd_max`, `reach`; funciones `receive_item`, `remove_item`, `add_aureus`, `spend_aureus`, `set_wallet`, `price_of`, `sell_price`, `buy_item`, `sell_item`, `equip`, `unequip`, `can_equip`, `default_slot`, `slot_options`, `cycle_slot`, `bag_items`, `bag_entries`, `recalc`, `take_damage`, `revive`, `begin_death`, `start_protection`, `set_state`, `tick`, `state_code`, `state_from_code`; señales `wallet_changed`, `inventory_changed`, `state_changed`.
+- **`combat.gd`**: `ITEMS`, `SLOTS`, `SLOT_ACCEPTS`, `State`, `inventory`, `equipped`, `aureus`, `aureus_earned`, `aureus_spent`, `state`, `protect_t`, `hp`, `hp_max`, `atk`, `def`, `atk_cd_max`, `reach`, `level`, `xp`; funciones `receive_item`, `remove_item`, `add_aureus`, `spend_aureus`, `set_wallet`, `price_of`, `sell_price`, `buy_item`, `sell_item`, `equip`, `unequip`, `can_equip`, `default_slot`, `slot_options`, `cycle_slot`, `bag_items`, `bag_entries`, `max_level`, `xp_to_next`, `level_bonus_hp`, `level_bonus_atk`, `level_bonus_def`, `level_gain_text`, `add_xp`, `set_progress`, `progress_text`, `recalc`, `take_damage`, `revive`, `begin_death`, `start_protection`, `set_state`, `tick`, `state_code`, `state_from_code`; señales `wallet_changed`, `inventory_changed`, `state_changed`, `leveled_up`.
 - **`life.gd`**: señales `loot_created(bag)`, `loot_changed`, `loot_removed(bag_id, reason)`, `loot_expired(bag)`, `creature_attacked_peer(pid, atk, nombre)`, `creature_dust(pos, height)`; `creatures`, `creature_by_id`, `player_targets`, `player_names`, `local_pid`, `server_driven`, `sfx`, `remote`, `loot_bags`, `loot_order`, `ANIM_COLUMNS`, `CORPSE_FADE`; funciones `build_creatures`, `update_creatures`, `hit_creature(pos, reach, power, pid)`, `reset_aggro(pid)`, `creature_snapshot`, `apply_creature_snapshot`, `_create_loot`, `bag_by_id`, `bag_has_items`, `nearest_bag`, `can_take`, `bag_take`, `bag_put`, `remove_bag_if_empty`, `loot_snapshot`, `apply_loot_snapshot`, `apply_bag_removed`, `clear_loot`, `cycle_time_speed`, `cycle_weather`, `server_state`, `apply_server_state`, `status_text`.
-- **`preview.gd`**: `combat`, `life`, `town`, `hud`, `win`, `loot_win`, `npc_win`, `shop_win`, `quests`; `net_mode` (`""`, `"host"`, `"join"`), `sfx`, `poof_frames`, `net_states`, `peer_vitals`, `pending_pickups`, `remote_actors`, `loot_open_id`, `loot_batch`, `talk_npc_id`, `shop_npc_id`, `quests_remote`, `pending_buys`, `remote_bags`, `buy_seq`, `TALK_REACH`; funciones `do_attack`, `start_player_death`, `_update_player_death`, `_begin_respawn`, `_sfx_play`, `poof_fx_frames`, `spawn_poof_fx`, `notify`, `_flush_notices`, `interact_loot`, `try_click_loot`, `open_loot`, `close_loot`, `request_loot_take`, `request_loot_take_all`, `_local_take`, `_notify_take_all_result`, `_host_validate_and_take`, `_update_peer_vitals`, `_host_damage_peer`, `net_tick`, `on_peer_joined`, `on_peer_left`, `upsert_remote`, `apply_remote_state`, `remove_remote`, `clear_remotes`, `rebuild_look`, `cycle_look`, `cycle_look_dir`, `toggle_window`, `player_can_act`, `npc_pos`, `nearest_npc`, `any_npc_window_open`, `any_modal_open`, `close_talk`, `interact_npc`, `try_click_npc`, `show_dialogue_node`, `dialogue_choose`, `npc_name_for`, `accept_quest`, `claim_quest`, `_quest_kill`, `open_shop_for`, `request_shop_buy`, `request_shop_sell`, `_near_npc_pos`, `_remote_bag_add`, `_remote_bag_take`.
+- **`preview.gd`**: `combat`, `life`, `town`, `hud`, `win`, `loot_win`, `npc_win`, `shop_win`, `quests`; `net_mode` (`""`, `"host"`, `"join"`), `sfx`, `poof_frames`, `net_states`, `peer_vitals`, `pending_pickups`, `remote_actors`, `loot_open_id`, `loot_batch`, `talk_npc_id`, `shop_npc_id`, `quests_remote`, `pending_buys`, `remote_bags`, `progress_remote`, `levelup_win`, `levelup_t`, `buy_seq`, `TALK_REACH`, `LEVELUP_SHOW_TIME`; funciones `do_attack`, `start_player_death`, `_update_player_death`, `_begin_respawn`, `_sfx_play`, `poof_fx_frames`, `spawn_poof_fx`, `notify`, `_flush_notices`, `interact_loot`, `try_click_loot`, `open_loot`, `close_loot`, `request_loot_take`, `request_loot_take_all`, `_local_take`, `_notify_take_all_result`, `_host_validate_and_take`, `_update_peer_vitals`, `_host_damage_peer`, `net_tick`, `on_peer_joined`, `on_peer_left`, `upsert_remote`, `apply_remote_state`, `remove_remote`, `clear_remotes`, `rebuild_look`, `cycle_look`, `cycle_look_dir`, `toggle_window`, `player_can_act`, `npc_pos`, `nearest_npc`, `any_npc_window_open`, `any_modal_open`, `close_talk`, `interact_npc`, `try_click_npc`, `show_dialogue_node`, `dialogue_choose`, `npc_name_for`, `accept_quest`, `claim_quest`, `_quest_kill`, `_kill_xp`, `_award_xp`, `_on_leveled_up`, `_show_level_up`, `_close_level_up`, `open_shop_for`, `request_shop_buy`, `request_shop_sell`, `_near_npc_pos`, `_remote_bag_add`, `_remote_bag_take`.
 - **`quests.gd`**: `states`, `status(id)`, `kills(id)`, `need(id)`, `is_ready(id)`, `can_accept(id)`, `accept(id)`, `add_kill(kind)`, `turn_in(id)`, `export_state()`, `apply_state(state)`.
 - **`npc_window.gd`**: `open(id)`, `show_node(npc_id, node)`, `close()`, `option_rect(i)`, `on_press(pos)`, campos `npc_id`, `npc_name`, `npc_title`, `body`, `options`, `hover_pos`.
 - **`shop_window.gd`**: `open(npc_id, shop_id)`, `close()`, `is_open()`, `shop_def()`, `stock_items()`, `sell_items()`, `sell_page_count()`, `hovered_item_id()`, `on_press(pos)`, `buy_row_rect(i)`, `sell_row_rect(i)`, `sell_prev_rect()`, `sell_next_rect()`, `close_rect()`, campo `sell_page`.
 - **`town.gd`**: `npcs_named` (id → `{id, node, sprite, label, pos, def}`), `build_named_npcs()`.
-- **`game_data.gd`**: `npcs()`, `npc(id)`, `quests()`, `quest(id)`, `shops()`, `shop(id)`.
+- **`game_data.gd`**: `npcs()`, `npc(id)`, `quests()`, `quest(id)`, `shops()`, `shop(id)`, `progression()`, `progression_value(key, fallback)`, `max_level()`, `xp_to_next(level)`, `creature_xp(kind)`.
+- **`levelup_window.gd`**: `show_level(level, levels)`, `close()`, `on_press(pos)`, `panel_rect()`, `continue_rect()`, campos `level`, `levels`, `visible`.
 - **`loot_window.gd`**: `open(id)`, `close()`, `is_open()`, `get_bag()`, `loot_value(items)`, `takeable_count(items)`, `on_press(pos)`, `on_release(pos)`, rectángulos públicos `loot_slot_rect(i)`, `bag_cell_rect(i)`, `take_all_rect()`, `close_rect()`.
 - **`sfx.gd`**: `Sfx.new()`, `play(nombre, volume_db = 0.0, pitch_var = 0.06, min_gap = 0.035)`, `has(nombre)`, `stream(nombre)`, `muted`; pool de 10 `AudioStreamPlayer`.
 - **`char_window.gd`**: `open(tab)`, `close()`, `tab` (`"equipo"`, `"aspecto"`), `on_press`, `on_release`, `slot_at`, `bag_index_at`, `preview_layers`.
@@ -721,9 +768,9 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 | `player_death` | Inicio de `DYING` (local o cliente) | −2 dB |
 | `respawn` | El jugador local vuelve a `ALIVE` | −2 dB |
 | `loot_open` | Se abre la ventana de botín, el diálogo con un NPC o la tienda | −4 dB |
-| `pickup` | Se recoge un objeto (local o cliente) o se acepta una misión | −2 dB (misión: −3 dB) |
+| `pickup` | Se recoge un objeto (local o cliente), se acepta una misión o se sube de nivel | −2 dB (misión: −3 dB) |
 | `aureus` | Se recogen Aureus (local, cliente o `s2c_wallet` con subida), se compra o se vende | −2 a −4 dB |
-| `take_all` | TOMAR TODO recoge algo o se entrega una misión | −2 a −3 dB |
+| `take_all` | TOMAR TODO recoge algo, se entrega una misión o se sube de nivel | −2 a −3 dB |
 | `error` | Acción inválida: sin botín cerca, demasiado lejos, protegido, mochila llena, denegado en red, sin saldo o misión no completada | −4 a −5 dB |
 
 - Todos los sonidos son locales (cada proceso reproduce los suyos); no viajan por la red.

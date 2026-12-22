@@ -28,11 +28,19 @@
       "piel_lobo": 8, "colmillo": 5, "hierba_silvestre": 2, "hueso": 1, "reliquia_alba": 250
     }
   },
+  "progression": {
+    "max_level": 10,
+    "xp_base": 100,
+    "xp_growth": 1.5,
+    "hp_per_level": 10,
+    "atk_per_level": 1,
+    "def_per_level": 1
+  },
   "creatures": {
     "lobo": {
       "name": "Lobo salvaje", "sheet": "res://assets/lobo_sheet.png", "pixel_size": 0.06, "label_color": "d6dcea",
       "hp": 26, "atk": 5, "def": 0, "speed": 2.3, "aggro_range": 5.0, "attack_range": 1.25,
-      "attack_cd": 1.2, "chase_mult": 1.8, "rank": "normal",
+      "attack_cd": 1.2, "chase_mult": 1.8, "rank": "normal", "xp": 12,
       "respawn_time": 18.0, "corpse_time": 6.0, "max_alive": 2,
       "aureus": [1, 5],
       "loot": [
@@ -45,7 +53,7 @@
     "goblin": {
       "name": "Goblin saqueador", "sheet": "res://assets/goblin_sheet.png", "pixel_size": 0.052, "label_color": "c8e890",
       "hp": 34, "atk": 6, "def": 1, "speed": 2.0, "aggro_range": 5.2, "attack_range": 1.3,
-      "attack_cd": 1.4, "chase_mult": 1.7, "rank": "normal",
+      "attack_cd": 1.4, "chase_mult": 1.7, "rank": "normal", "xp": 18,
       "respawn_time": 20.0, "corpse_time": 7.0, "max_alive": 2,
       "aureus": [3, 10],
       "loot": [
@@ -60,7 +68,7 @@
     "orco": {
       "name": "Grendar", "sheet": "res://assets/orc_sheet.png", "pixel_size": 0.068, "label_color": "bfe08a",
       "hp": 46, "atk": 8, "def": 2, "speed": 1.7, "aggro_range": 5.5, "attack_range": 1.35,
-      "attack_cd": 1.5, "chase_mult": 1.7, "rank": "normal",
+      "attack_cd": 1.5, "chase_mult": 1.7, "rank": "normal", "xp": 35,
       "respawn_time": 14.0, "corpse_time": 8.0, "max_alive": 1,
       "aureus": [8, 20],
       "loot": [
@@ -79,7 +87,7 @@
     "trol": {
       "name": "Brokhar", "sheet": "res://assets/troll_sheet.png", "pixel_size": 0.082, "label_color": "d8c19a",
       "hp": 90, "atk": 12, "def": 5, "speed": 1.15, "aggro_range": 5.5, "attack_range": 1.35,
-      "attack_cd": 1.6, "chase_mult": 1.7, "rank": "normal",
+      "attack_cd": 1.6, "chase_mult": 1.7, "rank": "normal", "xp": 70,
       "respawn_time": 35.0, "corpse_time": 12.0, "max_alive": 1,
       "aureus": [15, 40],
       "loot": [
@@ -104,7 +112,7 @@
     "jefe": {
       "name": "Rey Trol Korrath", "sheet": "res://assets/troll_sheet.png", "pixel_size": 0.105, "label_color": "ffcf6a",
       "hp": 220, "atk": 20, "def": 8, "speed": 1.0, "aggro_range": 6.5, "attack_range": 1.5,
-      "attack_cd": 1.8, "chase_mult": 1.6, "rank": "boss",
+      "attack_cd": 1.8, "chase_mult": 1.6, "rank": "boss", "xp": 180,
       "respawn_time": 90.0, "corpse_time": 20.0, "max_alive": 1,
       "aureus": [60, 100],
       "loot": [

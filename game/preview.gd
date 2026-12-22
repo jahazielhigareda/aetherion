@@ -10,7 +10,9 @@ const LootWindow = preload("res://loot_window.gd")
 const NpcWindow = preload("res://npc_window.gd")
 const ShopWindow = preload("res://shop_window.gd")
 const Quests = preload("res://quests.gd")
+const LevelUpWindow = preload("res://levelup_window.gd")
 const TALK_REACH := 3.0
+const LEVELUP_SHOW_TIME := 5.0
 const GameData = preload("res://game_data.gd")
 const Sfx = preload("res://sfx.gd")
 const HERO_CELL := 32
@@ -78,12 +80,15 @@ var win
 var loot_win
 var npc_win
 var shop_win
+var levelup_win
+var levelup_t := 0.0
 var quests
 var talk_npc_id := ""
 var shop_npc_id := ""
 var quests_remote := {}
 var pending_buys := {}
 var remote_bags := {}
+var progress_remote := {}
 var buy_seq := 0
 var attack_t := 0.0
 var attack_dir := 0
@@ -163,6 +168,7 @@ func _ready():
     actor.add_child(shadow)
     quests = Quests.new()
     combat = Combat.new()
+    combat.leveled_up.connect(_on_leveled_up)
     combat.recalc()
     apply_shoot_look()
     rebuild_look()
@@ -204,6 +210,9 @@ func _ready():
     shop_win = ShopWindow.new()
     shop_win.game = self
     layer.add_child(shop_win)
+    levelup_win = LevelUpWindow.new()
+    levelup_win.game = self
+    layer.add_child(levelup_win)
     fade_rect = ColorRect.new()
     fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
     fade_rect.size = Vector2(1280, 720)
@@ -571,6 +580,8 @@ func safe_spot_name() -> String:
 
 func _unhandled_input(event):
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+        if levelup_win != null and levelup_win.visible and levelup_win.on_press(event.position):
+            return
         if not any_modal_open():
             if not try_click_loot(event.position):
                 try_click_npc(event.position)
@@ -656,10 +667,15 @@ func _after_hit(attacker_pid: int, res: Dictionary) -> void:
     if bool(res.get("killed", false)):
         if mine:
             combat.kills += 1
-            notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
+            var xp_gain: int = _kill_xp(res)
+            if xp_gain > 0:
+                notify("Derrotas a %s (+%d XP). Su botín queda en el suelo" % [nm, xp_gain], Color("ffd27a"), 3.2)
+            else:
+                notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
         else:
             notify("%s ha sido derrotado" % nm, Color("ffd27a"), 3.0)
         _quest_kill(attacker_pid, res)
+        _award_xp(attacker_pid, res)
     elif mine:
         notify("Golpeas a %s (-%d)" % [nm, dmg], Color("f2e6c8"), 2.2)
 
@@ -1352,6 +1368,68 @@ func _quest_kill(attacker_pid: int, res: Dictionary) -> void:
         rpc_id(attacker_pid, "s2c_quest", q)
 
 
+# ---------- experiencia y niveles (Fase 4) ----------
+
+# XP que da la criatura derrotada en `res` (0 si no corresponde a ninguna).
+func _kill_xp(res: Dictionary) -> int:
+    if life == null or not bool(res.get("killed", false)):
+        return 0
+    var uid := str(res.get("id", ""))
+    if not life.creature_by_id.has(uid):
+        return 0
+    return GameData.creature_xp(str(life.creature_by_id[uid].get("kind", "")))
+
+
+# El anfitrión (o el jugador solo) es la autoridad de la experiencia. En red guarda el
+# nivel y la XP de cada cliente en progress_remote y los envía con s2c_progress;
+# el cliente solo aplica lo que llega del anfitrión.
+func _award_xp(attacker_pid: int, res: Dictionary) -> void:
+    var amount: int = _kill_xp(res)
+    if amount <= 0 or combat == null:
+        return
+    if attacker_pid == 1 or net_mode == "":
+        # La señal leveled_up de combat.gd abre la ventana y avisa (_on_leveled_up).
+        combat.add_xp(amount)
+        return
+    if net_mode != "host" or not peer_vitals.has(attacker_pid):
+        return
+    var prog: Dictionary = progress_remote.get(attacker_pid, {"level": 1, "xp": 0})
+    var lv: int = clampi(int(prog.get("level", 1)), 1, GameData.max_level())
+    var cur_xp: int = maxi(0, int(prog.get("xp", 0)))
+    if lv >= GameData.max_level():
+        return
+    cur_xp += amount
+    while lv < GameData.max_level() and cur_xp >= GameData.xp_to_next(lv):
+        cur_xp -= GameData.xp_to_next(lv)
+        lv += 1
+    if lv >= GameData.max_level():
+        cur_xp = 0
+    progress_remote[attacker_pid] = {"level": lv, "xp": cur_xp}
+    rpc_id(attacker_pid, "s2c_progress", lv, cur_xp)
+
+
+func _on_leveled_up(old_level: int, new_level: int) -> void:
+    _show_level_up(old_level, new_level)
+
+
+func _show_level_up(old_level: int, new_level: int) -> void:
+    if combat == null or new_level <= old_level:
+        return
+    var levels: int = new_level - old_level
+    if levelup_win != null:
+        levelup_win.show_level(new_level, levels)
+    levelup_t = LEVELUP_SHOW_TIME
+    _sfx_play("take_all", -3.0)
+    _sfx_play("pickup", -2.0)
+    notify("¡Subes a nivel %d! %s" % [new_level, combat.level_gain_text(levels)], Color("ffd27a"), 3.8)
+
+
+func _close_level_up() -> void:
+    levelup_t = 0.0
+    if levelup_win != null and levelup_win.visible:
+        levelup_win.close()
+
+
 # ---------- tienda ----------
 
 func open_shop_for(npc_id: String) -> void:
@@ -1470,6 +1548,10 @@ func toggle_window(tab_name: String) -> void:
 
 func _unhandled_key_input(event):
     if not event.pressed or event.echo: return
+    if levelup_win != null and levelup_win.visible and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_E]:
+        _close_level_up()
+        refresh(0.)
+        return
     if event.keycode == KEY_ESCAPE:
         if any_npc_window_open():
             close_talk()
@@ -1579,6 +1661,10 @@ func _physics_process(delta):
         if talk_npc_id == "" or Vector2(tp.x - point.x, tp.z - point.z).length() > TALK_REACH + 1.0:
             close_talk()
     swing = maxf(0.0, swing - delta)
+    if levelup_t > 0.0:
+        levelup_t = maxf(0.0, levelup_t - delta)
+        if levelup_t <= 0.0:
+            _close_level_up()
     if cam_shake > 0.0:
         cam_shake = maxf(0.0, cam_shake - delta * 0.9)
     if not fx_list.is_empty():
@@ -1789,6 +1875,8 @@ func on_peer_joined(id: int) -> void:
         }
     if not remote_bags.has(id):
         remote_bags[id] = {}
+    if not progress_remote.has(id):
+        progress_remote[id] = {"level": 1, "xp": 0}
     rpc_id(id, "s2c_wallet", 0, 0, 0)
     rpc_id(id, "s2c_world", life.server_state())
     rpc_id(id, "s2c_creatures", life.creature_snapshot())
@@ -1803,6 +1891,7 @@ func on_peer_left(id: int) -> void:
     peer_vitals.erase(id)
     quests_remote.erase(id)
     remote_bags.erase(id)
+    progress_remote.erase(id)
     for pb_id in pending_buys.keys():
         if int(pending_buys[pb_id]["pid"]) == id:
             pending_buys.erase(pb_id)
@@ -1857,6 +1946,8 @@ func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", st
         }
     if not remote_bags.has(sender):
         remote_bags[sender] = {}
+    if not progress_remote.has(sender):
+        progress_remote[sender] = {"level": 1, "xp": 0}
     var v: Dictionary = peer_vitals[sender]
     if stats is Dictionary and not stats.is_empty():
         var new_max := clampf(float(stats.get("hp_max", v["hp_max"])), 1.0, 100000.0)
@@ -1954,7 +2045,11 @@ func s2c_hit(attacker_pid: int, res: Dictionary) -> void:
     if bool(res.get("killed", false)):
         if attacker_pid == local_actor_id():
             combat.kills += 1
-            notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
+            var xp_gain: int = _kill_xp(res)
+            if xp_gain > 0:
+                notify("Derrotas a %s (+%d XP). Su botín queda en el suelo" % [nm, xp_gain], Color("ffd27a"), 3.2)
+            else:
+                notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
         else:
             notify("%s ha sido derrotado" % nm, Color("ffd27a"), 3.0)
     elif attacker_pid == local_actor_id():
@@ -2187,6 +2282,17 @@ func s2c_quest(state: Dictionary) -> void:
     quests.apply_state(state)
     if npc_win != null and npc_win.visible and talk_npc_id != "":
         show_dialogue_node("greet")
+
+
+# Nivel y XP validados por el anfitrión (Fase 4). El cliente solo aplica el estado.
+@rpc("authority", "call_remote", "reliable")
+func s2c_progress(p_level: int, p_xp: int) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    var old_level: int = combat.level
+    combat.set_progress(p_level, p_xp)
+    if combat.level > old_level:
+        _show_level_up(old_level, combat.level)
 
 
 # El anfitrión valida aceptar/entregar misiones, el progreso por derrotas y la recompensa.

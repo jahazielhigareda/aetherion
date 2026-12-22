@@ -128,7 +128,7 @@ func _draw() -> void:
 # ---------- tarjeta de estado (arriba izquierda) ----------
 
 func draw_status_card() -> void:
-    var card := Rect2(18, 14, 356, 140)
+    var card := Rect2(18, 14, 356, 160)
     draw_style_box(sb_frame, card)
     var cx := card.position.x + 22
     var cy := card.position.y + 16
@@ -165,6 +165,19 @@ func draw_status_card() -> void:
     text_left("Defensa %d" % int(combat.def), cx + 148, cy, 14, C_CREAM, 4)
     draw_icon("icon_aureus", Vector2(cx + 262, cy + 1), 16)
     text_right(str(int(combat.aureus)), card.position.x + card.size.x - 22, cy + 1, 14, C_GOLD_L, 4)
+
+    # nivel y experiencia (Fase 4)
+    cy += 24
+    text_left("Nivel %d" % int(combat.level), cx, cy, 13, C_GOLD_L, 4)
+    var xp_next: int = int(combat.xp_to_next())
+    var xp_label := "NIVEL MÁXIMO" if xp_next <= 0 else "XP %d / %d" % [int(combat.xp), xp_next]
+    text_right(xp_label, card.position.x + card.size.x - 22, cy, 12, C_CREAM, 4)
+    var xbar := Rect2(cx, cy + 20.0, card.size.x - 44.0, 18.0)
+    draw_style_box(sb_bar_bg, xbar)
+    if xp_next > 0:
+        var xr := clampf(float(combat.xp) / float(xp_next), 0.0, 1.0)
+        if xr > 0.0:
+            draw_style_box(sb_bar_fill, Rect2(xbar.position.x + 5.0, xbar.position.y + 5.0, maxf(8.0, (xbar.size.x - 10.0) * xr), 8.0))
 
 
 # ---------- panel de ambiente (arriba derecha) ----------

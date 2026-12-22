@@ -55,3 +55,26 @@ static func shops() -> Dictionary:
 
 static func shop(id: String) -> Dictionary:
     return shops().get(id, {})
+
+# Fase 4: progresión (experiencia y niveles) configurada en data.json.
+static func progression() -> Dictionary:
+    return all().get("progression", {})
+
+static func progression_value(key: String, fallback: float) -> float:
+    var p: Dictionary = progression()
+    return float(p.get(key, fallback))
+
+static func max_level() -> int:
+    return maxi(1, int(progression().get("max_level", 10)))
+
+# XP necesaria para pasar de `level` al siguiente nivel. 0 si ya es el nivel máximo.
+static func xp_to_next(level: int) -> int:
+    if level >= max_level():
+        return 0
+    var base: float = maxf(1.0, float(progression().get("xp_base", 100.0)))
+    var growth: float = maxf(1.0, float(progression().get("xp_growth", 1.5)))
+    return maxi(1, int(round(base * pow(growth, float(level - 1)))))
+
+# XP que da derrotar una criatura de tipo `kind` (clave interna de data.json).
+static func creature_xp(kind: String) -> int:
+    return maxi(0, int(creatures().get(kind, {}).get("xp", 0)))

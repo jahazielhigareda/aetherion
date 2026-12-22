@@ -70,7 +70,7 @@ El proyecto ya dispone de:
 - Sistema meteorológico.
 - Siete configuraciones de iluminación.
 
-La documentación técnica existente registra pruebas de 88/88 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos. Estos resultados deben volver a comprobarse después de realizar modificaciones.
+La documentación técnica existente registra pruebas de 158/158 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos (anfitrión 46/46 y cliente 86/86). Estos resultados deben volver a comprobarse después de realizar modificaciones.
 
 ## 2.2. Limitaciones actuales
 
@@ -80,8 +80,7 @@ Todavía existen aspectos que deben desarrollarse:
 - No hay guardado persistente.
 - No hay base de datos.
 - No hay chat.
-- No hay misiones jugables.
-- No hay tiendas NPC con interfaz.
+- Las misiones y tiendas NPC son mínimas (1 misión no repetible y 1 tienda); la progresión es solo de experiencia y niveles.
 - No hay comercio entre jugadores.
 - No hay servidor dedicado preparado para producción.
 - La posición enviada por los clientes no tiene una validación antitrampas completa.
@@ -705,7 +704,7 @@ El sistema de cálculo de compra y venta ya está preparado.
 
 La venta utiliza actualmente el 40 % del precio de compra.
 
-Todavía falta integrar tiendas NPC y sus interfaces.
+Las tiendas NPC ya están integradas en la Fase 3 (Herrería de Torvald).
 
 ## 15.5. Mejoras futuras
 
@@ -976,9 +975,9 @@ Antes de modificar cualquier archivo:
 
 La documentación registra:
 
-- 137/137 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3).
-- Pruebas de anfitrión y cliente (41 y 80 comprobaciones, con misiones y tienda validadas por el anfitrión).
-- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40) y con cliente de red con ventana (`tools/live_net_check.gd`, 16/16).
+- 158/158 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, y experiencia y niveles de la Fase 4).
+- Pruebas de anfitrión y cliente (46 y 86 comprobaciones, con misiones, tienda y progresión validadas por el anfitrión).
+- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 16/16).
 - Comprobaciones de muerte.
 - Reaparición.
 - Protección.
@@ -1104,6 +1103,8 @@ Estado: aplicada en versión mínima el 22 de diciembre de 2026 (ver `HANDOFF.md
 - Comercio.
 - Reputación.
 
+Estado: aplicada en versión mínima el 22 de diciembre de 2026 (experiencia y niveles; clases, profesiones, fabricación, comercio entre jugadores y reputación pendientes; ver `HANDOFF.md` y la sección 28).
+
 ## Fase 5 — Multijugador robusto
 
 - Validación de movimiento.
@@ -1210,20 +1211,28 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Historias de Grendar y Brokhar contadas por Maren.
 - En red, el anfitrión valida misiones (cercanía, estado, recompensa), compras (cercanía, stock, saldo, reserva y reembolso si no cabe) y ventas (cercanía y precio).
 
+### Progresión (Fase 4, versión mínima)
+- Experiencia por derrotar criaturas: lobo 12, goblin 18, Grendar 35, Brokhar 70 y Rey Trol Korrath 180 XP (solo para el golpe final; en red la valida el anfitrión).
+- Niveles 1–10; XP para subir: 100 × 1,5^(nivel−1) (100, 150, 225…); en el nivel máximo no se acumula más XP.
+- Cada nivel sube +10 PV máximos, +1 ataque y +1 defensa, sumados al equipo.
+- Ventana "SUBIDA DE NIVEL" con lo ganado y botón Continuar; se cierra sola a los 5 s o con Enter/Esc/E; HUD con nivel, XP y barra de XP; ventana de personaje con nivel y XP.
+- En red: `progress_remote[pid]` en el anfitrión y `s2c_progress(level, xp)` hacia el cliente.
+
 ### Interfaz y sonido
-- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, estado, protección, ambiente, red y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
-- Ventana de personaje (Equipo y Aspecto) con muñeco, 8 ranuras, mochila 7×5 y detalle del objeto.
-- Ventana DIÁLOGO y ventana TIENDA (COMPRAR, VENDER · MOCHILA paginada, Aureus, mochila, detalle al pasar el cursor).
+- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, nivel, XP con barra, estado, protección, ambiente, red y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
+- Ventana de personaje (Equipo y Aspecto) con muñeco, 8 ranuras, mochila 7×5, nivel y XP, y detalle del objeto.
+- Ventana DIÁLOGO, ventana TIENDA (COMPRAR, VENDER · MOCHILA paginada, Aureus, mochila, detalle al pasar el cursor) y ventana SUBIDA DE NIVEL.
 - Notificaciones en cola, mensajes de daño, muerte, reaparición, botín y error.
 - 13 efectos de sonido sintetizados (ataque, impacto, criatura herida/muerta/ataque, jugador herido/muerto, reaparición, recoger, Aureus, abrir botín, TOMAR TODO y error).
 
 ### Multijugador
 - ENet en el puerto 7777, hasta 7 clientes, anfitrión autoritativo.
 - Sincronización a 10 Hz de jugadores y criaturas; 2 Hz de mundo y botín.
-- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones y tienda (incluida la venta remota con espejo de mochila `remote_bags`).
+- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones, tienda (incluida la venta remota con espejo de mochila `remote_bags`) y experiencia/nivel (`progress_remote`, `s2c_progress`).
 - Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
 - Misiones por cliente (`quests_remote`, `c2s_quest`/`s2c_quest`), compras (`c2s_shop_buy` → `s2c_shop_buy` → `c2s_shop_buy_result` con reembolso) y ventas (`c2s_shop_sell` → `s2c_shop_sell`).
-- Pruebas automáticas: `tools/test_systems.gd` (137 comprobaciones) y `tools/test_net.gd` (anfitrión 41 + cliente 80).
+- Progresión por cliente (`progress_remote`, `s2c_progress`): el anfitrión suma la XP de las criaturas que el cliente remata y le envía nivel y XP; el cliente solo aplica lo recibido.
+- Pruebas automáticas: `tools/test_systems.gd` (158 comprobaciones) y `tools/test_net.gd` (anfitrión 46 + cliente 86).
 
 ### Herramientas y proyecto
 - Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
@@ -1233,17 +1242,18 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 ## Parcial o provisional
 - Animaciones de ataque y golpe de criaturas: derivadas de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento.
 - Sin música ni sonido ambiental; solo efectos de sonido.
-- Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión repetible y 1 tienda; las misiones y el inventario no se guardan al cerrar.
+- Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión no repetible y 1 tienda; las misiones y el inventario no se guardan al cerrar.
+- Fase 4 en versión mínima: solo experiencia y niveles; sin clases, profesiones, fabricación, comercio entre jugadores ni reputación. El nivel y la XP no se guardan al cerrar (como el resto del progreso).
 - En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) que suma botín y compras confirmados y resta ventas; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra, el hueco se resuelve con confirmación del cliente y reembolso.
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
 - Anticheat limitado: el cliente declara posición y estadísticas con topes.
-- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 16/16: anfitrión visible, diálogo, misión, compra y venta validados). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 16/16: anfitrión visible, diálogo, misión, compra y venta validados). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
 - El build de Windows/Linux se genera con normalidad en GitHub Actions, pero no se ha descargado ni ejecutado el artefacto resultante.
 
 ## No implementado
 - Cuentas, guardado persistente, base de datos y servidor dedicado.
 - Chat, amigos, grupos, comercio entre jugadores y reconexión.
 - Más NPC, tiendas y misiones (secundarias, cooperativas, dinámicas), misiones persistentes y horarios de NPC.
-- Experiencia, niveles, clases, profesiones, fabricación, reputación y facciones.
+- Clases, profesiones, fabricación, comercio entre jugadores, reputación y facciones.
 - Historia de Kaelen, Vaelor y Zareth; los siete Vínculos; mazmorras, santuarios, jefes de región y las demás regiones.
