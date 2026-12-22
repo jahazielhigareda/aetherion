@@ -569,6 +569,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Para ejecutar los scripts de `tools/` hay que copiarlos a `game/` y lanzarlos con `--headless --path game --script res://<archivo>.gd`; después borrarlos.
 - `tools/shot_new.gd` y `tools/shot.gd`: capturas guiadas por variables de entorno (`SHOT_*`).
 - Capturas de evidencia: `docs/shot_loot.png` (ventana de botín del jefe), `docs/shot_char_window.png` (personaje, mochila con pilas y Aureus), `docs/shot_world_loot.png` (cadáver del jefe en el mundo), `docs/shot_death.png` (HUD con “DERRIBADO” y personaje caído).
+- `tools/live_check.gd`: verificación en vivo con ventana real (Vulkan/Forward+ y audio WASAPI; sin `--headless`). Se copia a `game/_live_check.gd` y se ejecuta con `LIVE_OUT=<carpeta> tools/Godot_v4.8-stable_win64_console.exe --path game --script res://_live_check.gd`; inyecta teclado y ratón por `Input.parse_input_event`, muestrea los sonidos que suenan, mide el pico del bus Master y guarda capturas. Resultado (22/12/2026): **39/39 PASS**, 13/13 sonidos reproducidos, pico Master próximo a 0 dB (−0,4 y 0,3 dB en dos ejecuciones); capturas revisadas a ojo.
 
 ---
 
@@ -583,7 +584,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
 8. **Equipo no visible en otros jugadores**: los remotos solo muestran el aspecto (ropa/peinado/máscara/montura), no armadura, casco, escudo ni arma.
 9. **Detalles de inventario**: los objetos equipados ocupan espacio en el inventario pero no se muestran en la mochila; la ventana de botín y la de personaje muestran contadores distintos (`inventory.size()` vs `bag_entries().size()`). El botín de una criatura puede superar las 15 entradas visibles en la ventana (solo TOMAR TODO las recoge todas).
-10. **Sin verificación en vivo con ratón real ni en dos PCs distintas**: las pruebas de red son con 2 procesos en la misma máquina.
+10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos en el bus Master). Faltan escucha humana del volumen, un ratón físico real, la réplica visual en un cliente de red con ventana y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
 11. **Semilla fija** (`rng.seed = 20261221`) en `life.gd`: el orden de botín/patrulla se repite igual en cada partida nueva.
 12. **No hay anti-duplicación de nombres** ni sala de espera; el primer cliente que se conecta es el anfitrión y los demás se unen con `--join`.
 

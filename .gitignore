@@ -16,5 +16,8 @@ build/
 # Logs de ejecución
 *.log
 
+# Capturas temporales de la verificación en vivo (tools/live_check.gd)
+game/_live_out/
+
 # Configuración local de herramientas
 .claude/

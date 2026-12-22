@@ -1224,7 +1224,7 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
 - Anticheat limitado: el cliente declara posición y estadísticas con topes.
-- Sin verificación en vivo con ratón real ni en dos PCs distintas; las pruebas de red usan dos procesos locales.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados (`tools/live_check.gd`, 39/39): animaciones, polvo, cadáver, ventana de botín y los 13 sonidos con señal en el bus Master (pico próximo a 0 dB). Faltan escucha humana, ratón físico real, un cliente de red con ventana y dos PCs distintas; las pruebas de red usan dos procesos locales.
 - El build de GitHub Actions aún no se ha ejecutado en GitHub.
 
 ## No implementado
