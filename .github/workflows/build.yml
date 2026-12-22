@@ -45,6 +45,9 @@ jobs:
       - name: Importar recursos
         run: godot --headless --path game --import
 
+      - name: Crear carpetas de salida
+        run: mkdir -p build/windows build/linux
+
       - name: Exportar Windows
         run: godot --headless --path game --export-release "Windows Desktop" "$GITHUB_WORKSPACE/build/windows/AETHERION.exe"
 
