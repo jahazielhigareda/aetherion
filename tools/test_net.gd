@@ -49,6 +49,157 @@ func clear_msg() -> void:
     scene.combat.message_time = 0.0
     scene.notice_queue.clear()
 
+func chat_entry(sub: String, channel := "") -> Dictionary:
+    for e in scene.chat_log:
+        if channel != "" and str(e.get("channel", "all")) != channel:
+            continue
+        if str(e.get("text", "")).find(sub) >= 0:
+            return e
+    return {}
+
+func has_chat(sub: String, channel := "") -> bool:
+    return not chat_entry(sub, channel).is_empty()
+
+# Caminata legal del cliente en las pruebas: ruta BFS sobre una rejilla de 1 m construida con
+# el propio mapa (suelo pisable y bloqueos del pueblo) y avance en pasos pequeños a velocidad
+# permitida (como mucho la de la montura más rápida) para que el anfitrión la acepte.
+var grid_cache := {}
+
+func _free_point(x: float, z: float) -> bool:
+    if is_inf(scene.ground(x, z, 0.0)):
+        return false
+    if scene.town != null and scene.town.blocked(x, z):
+        return false
+    return true
+
+func walkable_cell(ix: int, iz: int) -> bool:
+    var key := (iz + 200) * 1000 + (ix + 200)
+    if grid_cache.has(key):
+        return bool(grid_cache[key])
+    var x := float(ix)
+    var z := float(iz)
+    var ok := _free_point(x, z) and _free_point(x + 0.45, z) and _free_point(x - 0.45, z) and _free_point(x, z + 0.45) and _free_point(x, z - 0.45)
+    grid_cache[key] = ok
+    return ok
+
+func nearest_walkable(ix: int, iz: int) -> Vector2i:
+    if walkable_cell(ix, iz):
+        return Vector2i(ix, iz)
+    for r in range(1, 4):
+        for dz in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if walkable_cell(ix + dx, iz + dz):
+                    return Vector2i(ix + dx, iz + dz)
+    return Vector2i(ix, iz)
+
+func find_path(from: Vector2, to: Vector2) -> Array:
+    var start_k: Vector2i = nearest_walkable(int(round(from.x)), int(round(from.y)))
+    var goal_k: Vector2i = nearest_walkable(int(round(to.x)), int(round(to.y)))
+    if start_k == goal_k:
+        return [to]
+    var queue: Array = [start_k]
+    var parent := {start_k: start_k}
+    var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
+    var head := 0
+    var reached := false
+    while head < queue.size():
+        var cur: Vector2i = queue[head]
+        head += 1
+        if cur == goal_k:
+            reached = true
+            break
+        for d in dirs:
+            var nk := Vector2i(cur.x + d.x, cur.y + d.y)
+            if parent.has(nk) or not walkable_cell(nk.x, nk.y):
+                continue
+            if d.x != 0 and d.y != 0:
+                if not walkable_cell(cur.x + d.x, cur.y) or not walkable_cell(cur.x, cur.y + d.y):
+                    continue
+            parent[nk] = cur
+            queue.append(nk)
+    if not reached:
+        return []
+    var rev: Array = []
+    var c := goal_k
+    while c != start_k:
+        rev.push_front(Vector2(float(c.x), float(c.y)))
+        c = parent[c]
+    rev.append(to)
+    return rev
+
+func travel_to(target: Vector3, max_speed: float = 11.0, limit: float = 12.0, stop_dist: float = 0.45) -> bool:
+    var goal := Vector2(target.x, target.z)
+    if Vector2(scene.point.x, scene.point.z).distance_to(goal) <= stop_dist:
+        return true
+    var path: Array = find_path(Vector2(scene.point.x, scene.point.z), goal)
+    if path.is_empty():
+        print("TRAVEL sin ruta hacia ", goal, " desde ", scene.point)
+        return false
+    var t := 0.0
+    var wi := 0
+    while wi < path.size() and t < limit:
+        var is_last: bool = wi == path.size() - 1
+        var wp: Vector2 = path[wi]
+        var cur := Vector2(scene.point.x, scene.point.z)
+        if cur.distance_to(wp) <= (stop_dist if is_last else 0.4):
+            wi += 1
+            continue
+        var d := wp - cur
+        var dir := d.normalized()
+        var step := minf(d.length(), max_speed * 0.05)
+        var before: Vector3 = scene.point
+        var left := step
+        while left > 0.0001:
+            var s := minf(left, 0.2)
+            scene.walk(dir * s)
+            left -= s
+        if scene.point.distance_to(before) < 0.0005:
+            print("TRAVEL bloqueado en ", scene.point, " hacia ", wp)
+            break
+        await create_timer(0.05).timeout
+        t += 0.05
+    await create_timer(0.3).timeout
+    var ok := Vector2(scene.point.x, scene.point.z).distance_to(goal) <= stop_dist + 0.7
+    if not ok:
+        print("TRAVEL sin llegar a ", goal, " desde ", scene.point)
+    return ok
+
+func travel_path(points: Array, max_speed: float = 11.0) -> bool:
+    var ok := true
+    for p in points:
+        ok = await travel_to(p, max_speed) and ok
+    return ok
+
+# Teletransporte de apoyo del anfitrion de pruebas: acerca al cliente a un punto pisable
+# (usa host_teleport_peer, la misma via autoritativa que R/N y la reaparicion).
+func host_tp_near(cp: int, target: Vector3) -> bool:
+    for off in [Vector2(1.1, 0.6), Vector2(-1.1, 0.6), Vector2(1.1, -0.6), Vector2(-1.1, -0.6), Vector2(1.4, 0.0), Vector2(-1.4, 0.0), Vector2(0.0, 1.4), Vector2(0.0, -1.4), Vector2(0.6, 0.2)]:
+        var x: float = target.x + off.x
+        var z: float = target.z + off.y
+        var y: float = scene.ground(x, z, target.y)
+        if not is_inf(y) and not scene.town.blocked(x, z):
+            scene.host_teleport_peer(cp, Vector3(x, y, z))
+            return true
+    scene.host_teleport_peer(cp, target)
+    return false
+
+func wait_rejects_quiet(cp: int, min_rej: int, quiet: float, limit: float) -> int:
+    var t := 0.0
+    var last := -1
+    var stable := 0.0
+    while t < limit:
+        var cur: int = int(scene.move_rejects.get(cp, 0))
+        if cur >= min_rej and cur == last:
+            stable += 0.05
+            if stable >= quiet:
+                return cur
+        else:
+            stable = 0.0
+        last = cur
+        await create_timer(0.05).timeout
+        t += 0.05
+    return int(scene.move_rejects.get(cp, 0))
+
 func hwal(cp: int) -> Dictionary:
     return scene.peer_vitals.get(cp, {}).get("wallet", {})
 
@@ -81,6 +232,19 @@ func run_host() -> bool:
     check(await wait_for(func(): return scene.net_states.has(cp) and not scene.net_states[cp].is_empty(), 5.0), "H: posicion del cliente recibida")
     print("HOST: stats cliente hp_max=", scene.peer_vitals[cp]["hp_max"], " atk=", scene.peer_vitals[cp]["atk"])
 
+    # --- FASE M: validacion de movimiento en el servidor (Fase 5) ---
+    check(await wait_for(func(): return int(scene.move_rejects.get(cp, 0)) >= 1, 8.0), "H: rechaza un salto de posicion del cliente (intento de teleport)")
+    check(scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x, scene.net_states[cp]["pos"].z).distance_to(Vector2(0, 22)) < 1.0, "H: posicion del cliente sigue en Puerta Sur tras el salto rechazado (%s)" % str(scene.net_states.get(cp, {}).get("pos", Vector3.ZERO)))
+    var rej2: int = await wait_rejects_quiet(cp, 2, 0.5, 10.0)
+    check(rej2 >= 2, "H: rechaza una posicion fuera del mundo (0, 500) (%d rechazos)" % rej2)
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x, scene.net_states[cp]["pos"].z).distance_to(Vector2(0, 8)) < 0.6, 8.0), "H: acepta el teletransporte pedido al punto 1 (Plaza Mayor)")
+    await create_timer(0.5).timeout
+    check(scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x, scene.net_states[cp]["pos"].z).distance_to(Vector2(0, 8)) < 1.5, "H: ignora un indice de teletransporte invalido (99) (%s)" % str(scene.net_states.get(cp, {}).get("pos", Vector3.ZERO)))
+    check(int(scene.move_rejects.get(cp, 0)) == rej2, "H: el teletransporte valido no cuenta como rechazo (%d)" % int(scene.move_rejects.get(cp, 0)))
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x, scene.net_states[cp]["pos"].z).distance_to(Vector2(0, 22)) < 0.6, 8.0), "H: acepta el regreso a Puerta Sur (punto 0)")
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x, scene.net_states[cp]["pos"].z).distance_to(Vector2(0, 22)) > 1.5, 8.0), "H: acepta el movimiento caminando del cliente (%s)" % str(scene.net_states.get(cp, {}).get("pos", Vector3.ZERO)))
+    check(int(scene.move_rejects.get(cp, 0)) == rej2, "H: el movimiento legal no genera rechazos (%d rechazos)" % int(scene.move_rejects.get(cp, 0)))
+
     # --- FASE A: goblin_1 lo mata el anfitrion -> botin protegido para el cliente ---
     var c1 = life.creature_by_id["goblin_1"]
     var r1: Dictionary = life.hit_creature(c1["node"].position, 3.0, 9999.0, 1)
@@ -94,7 +258,7 @@ func run_host() -> bool:
     var ids_a: Array = []
     for e in bagAd["items"]:
         ids_a.append(str(e["id"]))
-    await create_timer(1.8).timeout
+    await create_timer(2.8).timeout
     var bagA_now: Dictionary = life.bag_by_id(bagA)
     check(not bagA_now.is_empty() and int(bagA_now["pending"]) == 0 and (bagA_now["items"] as Array).size() == ids_a.size(), "H: peticion protegida del cliente rechazada (botin intacto)")
     if not life.bag_by_id(bagA).is_empty():
@@ -132,10 +296,11 @@ func run_host() -> bool:
 
     # --- FASE B: lobo_2 lo remata el cliente (anfitrion participa) ---
     var c2 = life.creature_by_id["lobo_2"]
+    host_tp_near(cp, c2["node"].position)
     await create_timer(0.4).timeout
     var r2: Dictionary = life.hit_creature(c2["node"].position, 3.0, 6.0, 1)
     check(bool(r2.get("hit", false)), "H: anfitrion golpea a lobo_2")
-    check(await wait_for(func(): return str(c2["state"]) == "DEAD", 14.0), "H: lobo_2 derrotado por el cliente")
+    check(await wait_for(func(): return str(c2["state"]) == "DEAD", 22.0), "H: lobo_2 derrotado por el cliente")
     check(await wait_for(func(): return bag_by_uid("lobo_2") != "", 3.0), "H: bolsa de lobo_2 creada")
     var bagB: String = bag_by_uid("lobo_2")
     var bagBd: Dictionary = life.bag_by_id(bagB)
@@ -166,6 +331,7 @@ func run_host() -> bool:
     var bagCd: Dictionary = life.bag_by_id(bagC)
     bagCd["ownership_left"] = 0.0
     scene._on_loot_changed()
+    host_tp_near(cp, bagCd["pos"])
     var qtyC_before := 0
     for it in bagCd["items"]:
         if str(it["id"]) != "aureus":
@@ -184,7 +350,7 @@ func run_host() -> bool:
             trace["restore"] = true
     life.loot_changed.connect(watch)
     var tc := 0.0
-    while tc < 12.0 and bag_by_uid("goblin_2") != "":
+    while tc < 25.0 and bag_by_uid("goblin_2") != "":
         await create_timer(0.02).timeout
         tc += 0.02
     life.loot_changed.disconnect(watch)
@@ -216,7 +382,8 @@ func run_host() -> bool:
     var w0: int = int(scene.peer_vitals[cp]["wallet"]["balance"])
     var e0: int = int(scene.peer_vitals[cp]["wallet"]["earned"])
     var s0: int = int(scene.peer_vitals[cp]["wallet"]["spent"])
-    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() < 4.0, 9.0), "H: cliente junto a Torvald")
+    var mirror_daga0: int = int(scene.remote_bags.get(cp, {}).get("daga", 0))
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() < 4.0, 12.0), "H: cliente junto a Torvald")
     check(await wait_for(func(): return scene.quests_remote.has(cp) and str(scene.quests_remote[cp].get("caza_grendar", {}).get("status", "")) == "active", 5.0), "H: mision aceptada registrada para el cliente")
     check(int(scene.peer_vitals[cp]["wallet"]["balance"]) == w0, "H: aceptar la mision no cambia el monedero")
     var oc = life.creature_by_id["orco_1"]
@@ -231,8 +398,8 @@ func run_host() -> bool:
     check(await wait_for(func(): return str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", 6.0), "H: mision entregada por el cliente")
     check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 60 and int(hwal(cp).get("earned", -1)) == e0 + 60, 3.0), "H: recompensa de 60 Aureus abonada al cliente (%d -> %d)" % [w0, int(hwal(cp).get("balance", -1))])
     check(await wait_for(func(): return int(hwal(cp).get("spent", -1)) == s0 + 18 and int(hwal(cp).get("balance", -1)) in [w0 + 42, w0 + 49] and scene.pending_buys.is_empty(), 6.0), "H: compra del cliente cobrada (18 Aureus, saldo %d)" % int(hwal(cp).get("balance", -1)))
-    check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("earned", -1)) == e0 + 67 and int(scene.remote_bags.get(cp, {}).get("daga", 0)) == 0, 6.0), "H: venta del cliente abonada (+7 Aureus, saldo %d, espejo de mochila sin daga)" % int(hwal(cp).get("balance", -1)))
-    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() > 6.0, 9.0), "H: el cliente termina sus comprobaciones y se aleja")
+    check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("earned", -1)) == e0 + 67 and int(scene.remote_bags.get(cp, {}).get("daga", 0)) == mirror_daga0, 6.0), "H: venta del cliente abonada (+7 Aureus, saldo %d, espejo de mochila con %d dagas)" % [int(hwal(cp).get("balance", -1)), int(scene.remote_bags.get(cp, {}).get("daga", 0))])
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() > 6.0, 16.0), "H: el cliente termina sus comprobaciones y se aleja")
     check(int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("spent", -1)) == s0 + 18 and scene.pending_buys.is_empty() and str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", "H: rechaza compra sin saldo y no duplica la recompensa (saldo %d)" % int(hwal(cp).get("balance", -1)))
 
     # --- FASE H: progresion (Fase 4) ---
@@ -247,6 +414,50 @@ func run_host() -> bool:
     check(bool(rt.get("killed", false)), "H: Brokhar derrotado con credito del cliente")
     check(await wait_for(func(): return int(scene.progress_remote.get(cp, {}).get("level", 1)) == 2 and int(scene.progress_remote.get(cp, {}).get("xp", 0)) == 17, 3.0), "H: cliente sube a nivel 2 con 17 XP (117 = 12 + 35 + 70, %s)" % str(scene.progress_remote.get(cp, {})))
     check(await wait_for(func(): return scene.peer_vitals.has(cp) and absf(float(scene.peer_vitals[cp]["hp_max"]) - (hmax_before + 10.0)) < 0.01 and absf(float(scene.peer_vitals[cp]["atk"]) - (atk_before + 1.0)) < 0.01, 4.0), "H: estadisticas del cliente con la bonificacion de nivel (+10 PV, +1 ataque; hp_max %.0f, atk %.0f)" % [float(scene.peer_vitals.get(cp, {}).get("hp_max", 0)), float(scene.peer_vitals.get(cp, {}).get("atk", 0))])
+
+    # --- FASE I: chat y grupos (Fase 5) ---
+    check(await wait_for(func(): return has_chat("Hola desde el cliente", "all"), 12.0), "H: recibe el chat global del cliente")
+    var ce: Dictionary = chat_entry("Hola desde el cliente", "all")
+    check(str(ce.get("name", "")) == "Cliente" and int(ce.get("pid", -1)) == cp, "H: chat con autor y nombre validados por el anfitrion (%s, %d)" % [str(ce.get("name", "")), int(ce.get("pid", -1))])
+    scene.send_chat("Saludos del anfitrión")
+    check(has_chat("Saludos del anfitrión", "all") and str(chat_entry("Saludos del anfitrión", "all").get("name", "")) == "Host", "H: chat global propio en el registro con nombre de anfitrion")
+    check(await wait_for(func(): return not chat_entry("hola mundo").is_empty(), 8.0), "H: recibe el texto largo del cliente")
+    var le: Dictionary = chat_entry("hola mundo")
+    var lt: String = str(le.get("text", ""))
+    check(lt.length() == 140 and lt.find("\n") < 0 and lt.find("\t") < 0 and lt.begins_with("hola mundo x"), "H: chat saneado a 140 caracteres sin controles (%d)" % lt.length())
+    await create_timer(0.8).timeout
+    check(not scene.chat_log.any(func(e): return str(e.get("text", "")) == ""), "H: ignora mensajes vacios")
+    check(await wait_for(func(): return not chat_entry("spam_uno").is_empty(), 6.0), "H: recibe el primer mensaje rapido")
+    await create_timer(0.5).timeout
+    check(chat_entry("spam_dos").is_empty(), "H: limita la frecuencia del chat (spam_dos ignorado)")
+    await create_timer(0.4).timeout
+    check(chat_entry("intruso").is_empty() and not has_chat("hola grupo"), "H: ignora mensajes de grupo de un cliente sin grupo")
+    scene.group_do("invite", cp)
+    check(await wait_for(func(): return scene.peer_group.has(cp), 10.0), "H: el cliente acepta la invitacion y entra en el grupo")
+    check(scene.my_group_id() != 0 and scene.my_group_id() == int(scene.peer_group.get(cp, 0)) and (scene.groups[scene.my_group_id()]["members"] as Array).size() == 2, "H: grupo de 2 con el anfitrion dentro")
+    check(int(scene.groups[scene.my_group_id()]["leader"]) == 1, "H: el anfitrion es el lider del grupo")
+    var gplayers: Array = scene.group_players()
+    var gp_ok := false
+    for pl in gplayers:
+        if int(pl["pid"]) == cp:
+            gp_ok = str(pl["name"]) == "Cliente" and str(pl["status"]) == "same"
+    check(gp_ok, "H: lista de jugadores con el cliente en tu grupo (%s)" % str(gplayers))
+    clear_msg()
+    scene.group_do("invite", cp)
+    check(has_msg("ya está en un grupo"), "H: rechaza invitar a alguien que ya esta en un grupo")
+    check(await wait_for(func(): return has_chat("secreto de grupo", "group"), 8.0), "H: recibe el chat de grupo del cliente")
+    check(not has_chat("secreto de grupo", "all"), "H: el chat de grupo no se difunde a todos")
+    scene.send_chat("/g respuesta de grupo")
+    check(has_chat("respuesta de grupo", "group") and not has_chat("respuesta de grupo", "all"), "H: chat de grupo propio solo en el canal de grupo")
+    check(await wait_for(func(): return not scene.peer_group.has(cp) and scene.peer_group.is_empty(), 8.0), "H: el cliente sale y el grupo se disuelve")
+    check(scene.groups.is_empty() and has_msg("El grupo se ha disuelto"), "H: grupo disuelto al quedarse solo el anfitrion (%s)" % str(scene.groups))
+    clear_msg()
+    scene.group_do("invite", cp)
+    check(await wait_for(func(): return scene.peer_group.has(cp), 8.0), "H: segunda invitacion aceptada por el cliente")
+    await create_timer(0.9).timeout
+    scene.group_do("leave")
+    check(scene.peer_group.is_empty() and scene.groups.is_empty() and has_msg("Has salido del grupo"), "H: el anfitrion sale y el grupo se disuelve")
+    await create_timer(2.0).timeout
     return fails == 0
 
 # ======================= CLIENTE =======================
@@ -260,14 +471,33 @@ func run_client() -> bool:
     check(await wait_for(func(): return scene.remote_actors.has(1), 25.0), "C: anfitrion visible")
     check(await wait_for(func(): return life.creatures.size() == 7, 5.0), "C: criaturas recibidas")
 
+    # --- FASE M: validacion de movimiento (Fase 5) ---
+    await create_timer(0.6).timeout
+    var home: Vector3 = scene.point
+    check(Vector2(home.x, home.z).distance_to(Vector2(0, 22)) < 0.5, "C: empieza en Puerta Sur (%s)" % str(home))
+    clear_msg()
+    scene.point = Vector3(60.0, 0.0, 60.0)
+    check(await wait_for(func(): return Vector2(scene.point.x, scene.point.z).distance_to(Vector2(home.x, home.z)) < 0.5, 5.0), "C: el anfitrion corrige un salto de posicion no valido (%s)" % str(scene.point))
+    check(has_msg("Posición corregida"), "C: aviso de posicion corregida por el anfitrion")
+    await create_timer(0.5).timeout
+    scene.rpc_id(1, "c2s_state", Vector3(0.0, 0.0, 500.0), 0, "idle", "Cliente", scene.look_code(), scene._local_stats())
+    await create_timer(0.5).timeout
+    check(Vector2(scene.point.x, scene.point.z).distance_to(Vector2(home.x, home.z)) < 0.5, "C: una posicion fuera del mundo se rechaza y no mueve al cliente")
+    scene.rpc_id(1, "c2s_warp", 1)
+    check(await wait_for(func(): return Vector2(scene.point.x, scene.point.z).distance_to(Vector2(0, 8)) < 0.7, 5.0), "C: teletransporte al punto 1 aceptado por el anfitrion (%s)" % str(scene.point))
+    scene.rpc_id(1, "c2s_warp", 99)
+    await create_timer(1.0).timeout
+    check(Vector2(scene.point.x, scene.point.z).distance_to(Vector2(0, 8)) < 0.7, "C: indice de teletransporte invalido (99) ignorado")
+    scene.rpc_id(1, "c2s_warp", 0)
+    check(await wait_for(func(): return Vector2(scene.point.x, scene.point.z).distance_to(Vector2(0, 22)) < 0.7, 5.0), "C: regreso a Puerta Sur validado (%s)" % str(scene.point))
+    check(await travel_to(Vector3(0.0, 0.0, 26.0)), "C: movimiento caminando aceptado por el anfitrion (%s)" % str(scene.point))
+
     # --- FASE A ---
     check(await wait_for(func(): return bag_by_uid("goblin_1") != "", 14.0), "C: bolsa de goblin_1 sincronizada")
     var bagA: String = bag_by_uid("goblin_1")
     var bag: Dictionary = life.bag_by_id(bagA)
     check(int(bag["owner"]) == 1 and life.can_take(bagA, me) == "protected", "C: botin protegido para el cliente")
-    scene.point = Vector3(bag["pos"].x + 0.6, bag["pos"].y, bag["pos"].z + 0.4)
-    scene.refresh(0.0)
-    await create_timer(0.35).timeout
+    check(await travel_to(Vector3(bag["pos"].x + 0.6, 0.0, bag["pos"].z + 0.4)), "C: camina hasta el botin de goblin_1 (%s)" % str(scene.point))
     scene.open_loot(bagA)
     await process_frame
     check(scene.loot_win.visible, "C: ventana de botin abierta en el cliente")
@@ -300,12 +530,12 @@ func run_client() -> bool:
     # --- FASE B: el cliente remata a lobo_2 ---
     var c2 = life.creature_by_id["lobo_2"]
     check(await wait_for(func(): return bool(c2["alive"]) and float(c2["hp"]) < float(c2["hp_max"]), 14.0), "C: el anfitrion golpea a lobo_2 (hp %d/%d)" % [int(c2["hp"]), int(c2["hp_max"])])
-    var c2pos: Vector3 = c2["node"].position
-    scene.point = Vector3(c2pos.x + 0.7, c2pos.y, c2pos.z + 0.4)
-    scene.refresh(0.0)
-    await create_timer(0.35).timeout
+    check(await wait_for(func(): return Vector2(scene.point.x - c2["node"].position.x, scene.point.z - c2["node"].position.z).length() < 4.0, 6.0), "C: el anfitrion lo acerca a lobo_2 con un teleport valido (%s)" % str(scene.point))
     var tries := 0
-    while bool(c2["alive"]) and tries < 30:
+    while bool(c2["alive"]) and tries < 80:
+        var c2now: Vector3 = c2["node"].position
+        if Vector2(scene.point.x - c2now.x, scene.point.z - c2now.z).length() > 1.9:
+            await travel_to(Vector3(c2now.x + 0.6, 0.0, c2now.z + 0.4), 10.5, 1.2, 0.3)
         if combat.atk_cd <= 0.0:
             scene.do_attack()
         await create_timer(0.12).timeout
@@ -319,9 +549,7 @@ func run_client() -> bool:
     var bagBd: Dictionary = life.bag_by_id(bagB)
     check((bagBd["participants"] as Array).has(me) and (bagBd["participants"] as Array).has(1), "C: participantes compartidos")
     check(life.can_take(bagB, me) == "", "C: el cliente puede recoger su botin")
-    scene.point = Vector3(bagBd["pos"].x + 0.6, bagBd["pos"].y, bagBd["pos"].z + 0.4)
-    scene.refresh(0.0)
-    await create_timer(0.35).timeout
+    check(await travel_to(Vector3(bagBd["pos"].x + 0.6, 0.0, bagBd["pos"].z + 0.4)), "C: se acerca al botin de lobo_2 (%s)" % str(scene.point))
     scene.open_loot(bagB)
     await process_frame
     check(scene.loot_win.visible, "C: ventana de botin de lobo_2 abierta")
@@ -365,8 +593,7 @@ func run_client() -> bool:
     var bagC: String = bag_by_uid("goblin_2")
     check(await wait_for(func(): return not life.bag_by_id(bagC).is_empty() and life.can_take(bagC, me) == "", 4.0), "C: goblin_2 accesible para el cliente")
     var bagCd: Dictionary = life.bag_by_id(bagC)
-    scene.point = Vector3(bagCd["pos"].x + 0.6, bagCd["pos"].y, bagCd["pos"].z + 0.4)
-    scene.refresh(0.0)
+    check(await wait_for(func(): return Vector2(scene.point.x - bagCd["pos"].x, scene.point.z - bagCd["pos"].z).length() < 3.5, 6.0), "C: el anfitrion lo acerca al botin de goblin_2 (%s)" % str(scene.point))
     for mid in ["piel_lobo", "colmillo", "hierba_silvestre", "hueso"]:
         var mq: int = combat.stack_count(mid)
         if mq > 0:
@@ -483,10 +710,9 @@ func run_client() -> bool:
     check(await wait_for(func(): return scene.quests.status("caza_grendar") == "none" and has_msg("demasiado lejos"), 4.0), "C: el anfitrion rechaza la mision si el cliente esta lejos")
     check(combat.aureus == cw0, "C: el rechazo no cambia el monedero")
     clear_msg()
-    scene.point = stand
+    check(await travel_to(Vector3(stand.x, 0.0, stand.z), 11.0, 12.0), "C: camina hasta Torvald (%s)" % str(scene.point))
     scene.overview = false
-    scene.refresh(0.0)
-    await create_timer(0.6).timeout
+    await create_timer(0.4).timeout
     scene.accept_quest("caza_grendar")
     check(has_msg("Misión aceptada"), "C: aviso de mision aceptada")
     check(await wait_for(func(): return scene.quests.is_ready("caza_grendar"), 14.0), "C: progreso de mision sincronizado por el anfitrion (1/1)")
@@ -545,13 +771,86 @@ func run_client() -> bool:
     var hmax_c: float = combat.hp_max
     clear_msg()
     # alejarse de Torvald avisa al anfitrion de que el cliente ya termino sus comprobaciones
-    scene.point = Vector3(0.0, 0.0, 22.0)
+    check(await travel_to(Vector3(0.0, 0.0, 22.0), 11.0, 12.0), "C: camina de vuelta a Puerta Sur (%s)" % str(scene.point))
     scene.overview = false
-    scene.refresh(0.0)
     check(await wait_for(func(): return combat.level == 2 and combat.xp == 17, 12.0), "C: sube a nivel 2 con 17 XP segun el anfitrion (%d, %d XP)" % [combat.level, combat.xp])
     check(is_equal_approx(combat.hp_max, hmax_c + 10.0) and is_equal_approx(combat.atk, atk_c + 1.0) and is_equal_approx(combat.def, def_c + 1.0), "C: nivel 2 aplicado en local (+10 PV, +1 ataque, +1 defensa)")
     check(scene.levelup_win.visible and scene.levelup_win.level == 2, "C: ventana de subida de nivel abierta")
     check(has_msg("Subes a nivel 2"), "C: aviso de subida de nivel")
     scene._close_level_up()
     await create_timer(2.0).timeout
+
+    # --- FASE I: chat y grupos (Fase 5) ---
+    clear_msg()
+    scene.chat_win.open_input()
+    check(scene.chat_win.is_open(), "C: el campo de chat se abre")
+    scene.chat_win.set_text("Hola desde el cliente")
+    check(scene.chat_win.submit() and not scene.chat_win.is_open(), "C: Enter envia el mensaje y cierra el campo")
+    check(await wait_for(func(): return has_chat("Hola desde el cliente", "all"), 8.0), "C: el anfitrion retransmite el chat global")
+    var mine: Dictionary = chat_entry("Hola desde el cliente", "all")
+    check(int(mine.get("pid", 0)) == me and str(mine.get("name", "")) == "Cliente", "C: mensaje propio con nombre y pid (%s, %d)" % [str(mine.get("name", "")), int(mine.get("pid", 0))])
+    check(await wait_for(func(): return has_chat("Saludos del anfitrión", "all"), 8.0), "C: recibe el chat del anfitrion")
+    var from_host: Dictionary = chat_entry("Saludos del anfitrión", "all")
+    check(int(from_host.get("pid", 0)) == 1 and str(from_host.get("name", "")) == "Host", "C: chat del anfitrion identificado (%s, %d)" % [str(from_host.get("name", "")), int(from_host.get("pid", 0))])
+    await create_timer(0.5).timeout
+    check(scene.send_chat("hola mundo\n" + "x".repeat(200)), "C: envia un mensaje largo con salto de linea")
+    check(await wait_for(func(): return not chat_entry("hola mundo").is_empty(), 6.0), "C: el anfitrion devuelve el mensaje saneado")
+    var long_t: String = str(chat_entry("hola mundo").get("text", ""))
+    check(long_t.length() == 140 and long_t.find("\n") < 0 and long_t.begins_with("hola mundo x"), "C: el mensaje llega limitado a 140 caracteres (%d)" % long_t.length())
+    await create_timer(0.7).timeout
+    scene.rpc_id(1, "c2s_chat", "all", "   ")
+    await create_timer(1.0).timeout
+    scene.rpc_id(1, "c2s_chat", "all", "spam_uno")
+    scene.rpc_id(1, "c2s_chat", "all", "spam_dos")
+    check(await wait_for(func(): return has_chat("spam_uno", "all"), 5.0), "C: recibe el primer mensaje rapido")
+    await create_timer(0.5).timeout
+    check(not has_chat("spam_dos", "all"), "C: el segundo mensaje rapido se descarta (limite de frecuencia)")
+    clear_msg()
+    check(not scene.send_chat("/g hola grupo"), "C: /g sin grupo se rechaza en local")
+    check(has_msg("No estás en un grupo"), "C: aviso de que no hay grupo")
+    scene.rpc_id(1, "c2s_chat", "group", "intruso")
+    await create_timer(0.5).timeout
+    check(not has_chat("intruso") and not has_chat("hola grupo"), "C: el anfitrion ignora mensajes de grupo sin grupo")
+    check(await wait_for(func(): return not scene.group_pending_invite().is_empty(), 10.0), "C: recibe invitacion de grupo del anfitrion")
+    var inv: Dictionary = scene.group_pending_invite()
+    check(int(inv.get("from", 0)) == 1 and str(inv.get("name", "")) == "Host" and has_msg("Invitación de grupo"), "C: invitacion identificada y avisada (%s)" % str(inv))
+    scene.toggle_group_window()
+    await process_frame
+    check(scene.group_win.visible, "C: P abre la ventana de grupo")
+    var ar: Rect2 = scene.group_win.action_rect("accept")
+    check(ar.size.x > 10.0, "C: boton Aceptar visible en la ventana de grupo")
+    scene.group_win.on_press(ar.get_center())
+    await process_frame
+    check(await wait_for(func(): return scene.my_group_members().size() == 2, 8.0), "C: aceptar la invitacion crea el grupo de 2")
+    var gm: Array = scene.my_group_members()
+    var host_is_leader := false
+    var self_in_group := false
+    for m in gm:
+        if int(m["pid"]) == 1 and bool(m["leader"]) and str(m["name"]) == "Host":
+            host_is_leader = true
+        if int(m["pid"]) == me and str(m["name"]) == "Cliente":
+            self_in_group = true
+    check(host_is_leader and self_in_group, "C: grupo con anfitrion lider y cliente (%s)" % str(gm))
+    var gps: Array = scene.group_players()
+    check(gps.size() == 1 and int(gps[0]["pid"]) == 1 and str(gps[0]["status"]) == "same", "C: lista de jugadores con el anfitrion en tu grupo (%s)" % str(gps))
+    scene.group_win.on_press(scene.group_win.action_rect("close").get_center())
+    await process_frame
+    check(not scene.group_win.visible, "C: Cerrar cierra la ventana de grupo")
+    clear_msg()
+    check(scene.send_chat("/g secreto de grupo"), "C: envia un mensaje al chat de grupo")
+    check(await wait_for(func(): return has_chat("secreto de grupo", "group"), 6.0), "C: el chat de grupo vuelve del anfitrion")
+    check(not has_chat("secreto de grupo", "all"), "C: el chat de grupo no va al canal global")
+    check(await wait_for(func(): return has_chat("respuesta de grupo", "group"), 8.0), "C: recibe la respuesta de grupo del anfitrion")
+    clear_msg()
+    scene.group_do("leave")
+    check(await wait_for(func(): return scene.my_group_members().is_empty(), 8.0), "C: salir del grupo lo disuelve")
+    check(has_msg("Has salido del grupo") or has_msg("disuelto"), "C: aviso al salir del grupo")
+    check(await wait_for(func(): return not scene.group_pending_invite().is_empty(), 10.0), "C: recibe la segunda invitacion")
+    scene.group_do("accept")
+    check(await wait_for(func(): return scene.my_group_members().size() == 2, 8.0), "C: acepta la segunda invitacion")
+    clear_msg()
+    check(await wait_for(func(): return scene.my_group_members().is_empty() and has_msg("El grupo se ha disuelto"), 10.0), "C: el anfitrion sale y el grupo se disuelve")
+    var gps2: Array = scene.group_players()
+    check(gps2.size() == 1 and str(gps2[0]["status"]) == "free", "C: el anfitrion vuelve a estar sin grupo (%s)" % str(gps2))
+    await create_timer(1.0).timeout
     return fails == 0

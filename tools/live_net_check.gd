@@ -99,6 +99,110 @@ func option_index(win, opt_id: String) -> int:
 	return -1
 
 
+# ---------- caminata legal del cliente (rejilla 1 m + BFS + pasos pequeños) ----------
+
+var grid_cache := {}
+
+func _free_point(x: float, z: float) -> bool:
+	if is_inf(scene.ground(x, z, 0.0)):
+		return false
+	if scene.town != null and scene.town.blocked(x, z):
+		return false
+	return true
+
+func walkable_cell(ix: int, iz: int) -> bool:
+	var key := (iz + 200) * 1000 + (ix + 200)
+	if grid_cache.has(key):
+		return bool(grid_cache[key])
+	var x := float(ix)
+	var z := float(iz)
+	var ok := _free_point(x, z) and _free_point(x + 0.45, z) and _free_point(x - 0.45, z) and _free_point(x, z + 0.45) and _free_point(x, z - 0.45)
+	grid_cache[key] = ok
+	return ok
+
+func nearest_walkable(ix: int, iz: int) -> Vector2i:
+	if walkable_cell(ix, iz):
+		return Vector2i(ix, iz)
+	for r in range(1, 4):
+		for dz in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if walkable_cell(ix + dx, iz + dz):
+					return Vector2i(ix + dx, iz + dz)
+	return Vector2i(ix, iz)
+
+func find_path(from: Vector2, to: Vector2) -> Array:
+	var start_k: Vector2i = nearest_walkable(int(round(from.x)), int(round(from.y)))
+	var goal_k: Vector2i = nearest_walkable(int(round(to.x)), int(round(to.y)))
+	if start_k == goal_k:
+		return [to]
+	var queue: Array = [start_k]
+	var parent := {start_k: start_k}
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
+	var head := 0
+	var reached := false
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		if cur == goal_k:
+			reached = true
+			break
+		for d in dirs:
+			var nk := Vector2i(cur.x + d.x, cur.y + d.y)
+			if parent.has(nk) or not walkable_cell(nk.x, nk.y):
+				continue
+			if d.x != 0 and d.y != 0:
+				if not walkable_cell(cur.x + d.x, cur.y) or not walkable_cell(cur.x, cur.y + d.y):
+					continue
+			parent[nk] = cur
+			queue.append(nk)
+	if not reached:
+		return []
+	var rev: Array = []
+	var c := goal_k
+	while c != start_k:
+		rev.push_front(Vector2(float(c.x), float(c.y)))
+		c = parent[c]
+	rev.append(to)
+	return rev
+
+func travel_to(target: Vector3, max_speed: float = 11.0, limit: float = 10.0, stop_dist: float = 0.45) -> bool:
+	var goal := Vector2(target.x, target.z)
+	if Vector2(scene.point.x, scene.point.z).distance_to(goal) <= stop_dist:
+		return true
+	var path: Array = find_path(Vector2(scene.point.x, scene.point.z), goal)
+	if path.is_empty():
+		print("TRAVEL sin ruta hacia ", goal, " desde ", scene.point)
+		return false
+	var t := 0.0
+	var wi := 0
+	while wi < path.size() and t < limit:
+		var is_last: bool = wi == path.size() - 1
+		var wp: Vector2 = path[wi]
+		var cur := Vector2(scene.point.x, scene.point.z)
+		if cur.distance_to(wp) <= (stop_dist if is_last else 0.4):
+			wi += 1
+			continue
+		var d := wp - cur
+		var dir := d.normalized()
+		var step := minf(d.length(), max_speed * 0.05)
+		var before: Vector3 = scene.point
+		var left := step
+		while left > 0.0001:
+			var s := minf(left, 0.2)
+			scene.walk(dir * s)
+			left -= s
+		if scene.point.distance_to(before) < 0.0005:
+			print("TRAVEL bloqueado en ", scene.point, " hacia ", wp)
+			break
+		await create_timer(0.05).timeout
+		t += 0.05
+	await create_timer(0.3).timeout
+	var ok := Vector2(scene.point.x, scene.point.z).distance_to(goal) <= stop_dist + 0.7
+	if not ok:
+		print("TRAVEL sin llegar a ", goal, " desde ", scene.point)
+	return ok
+
+
 # ---------- anfitrión headless ----------
 
 func run_host() -> void:
@@ -115,6 +219,7 @@ func run_host() -> void:
 	scene.refresh(0.0)
 	print("HOSTNET anfitrion en ", host_pos, " torvald en ", tor)
 	var granted := false
+	var invited := false
 	var t := 0.0
 	while t < 45.0:
 		await create_timer(0.25).timeout
@@ -132,6 +237,13 @@ func run_host() -> void:
 			scene.rpc_id(cp, "s2c_wallet", 100, 100, 0)
 			granted = true
 			print("HOSTNET saldo de prueba 100 Aureus asignado al cliente ", cp)
+		if granted and not invited:
+			var wv: Dictionary = scene.peer_vitals.get(cp, {}).get("wallet", {})
+			if int(wv.get("spent", 0)) >= 18:
+				invited = true
+				scene.group_do("invite", cp)
+				scene.send_chat("Hola desde el anfitrión")
+				print("HOSTNET invitacion de grupo y chat enviados al cliente ", cp)
 		if granted and int(round(t * 4.0)) % 4 == 0:
 			var v: Dictionary = scene.peer_vitals.get(cp, {})
 			if not v.is_empty():
@@ -157,7 +269,9 @@ func run_client() -> void:
 	check(await wait_until(func(): return scene.combat.aureus >= 100, 8.0), "monedero sincronizado por el anfitrión (Aureus=%d)" % scene.combat.aureus)
 	var tor: Vector3 = scene.npc_pos("torvald")
 	var stand := Vector3(tor.x + 1.7, 0.0, tor.z + 0.4)
-	scene.point = stand
+	scene.rpc_id(1, "c2s_warp", 1)
+	check(await wait_until(func(): return Vector2(scene.point.x, scene.point.z).distance_to(Vector2(0, 8)) < 0.7, 6.0), "teletransporte al punto 1 (Plaza Mayor) aceptado por el anfitrión (%s)" % str(scene.point))
+	check(await travel_to(stand), "camina hasta Torvald (%s)" % str(scene.point))
 	scene.facing = 6
 	scene.overview = false
 	scene.refresh(0.0)
@@ -215,6 +329,41 @@ func run_client() -> void:
 			await click(sh.position + sh.sell_row_rect(di % 8).get_center())
 			check(await wait_until(func(): return scene.combat.aureus == aus + 7 and scene.combat.stack_count("daga") == d0, 5.0), "venta validada por el anfitrión: daga por 7 Aureus (%d -> %d)" % [aus, scene.combat.aureus])
 		await shot("33_cliente_red_compra_venta.png")
+	# --- chat y grupo en la ventana real (Fase 5) ---
+	check(await wait_until(func(): return not scene.chat_log.is_empty(), 8.0), "recibe el chat del anfitrión")
+	await tap_key(KEY_Y)
+	for i in 3:
+		await process_frame
+	check(scene.chat_win.is_open(), "Y abre el campo de chat")
+	scene.chat_win.set_text("Hola desde el cliente")
+	await process_frame
+	await shot("34_cliente_red_chat.png")
+	check(scene.chat_win.submit() and not scene.chat_win.is_open(), "Enter envia el mensaje de chat")
+	check(await wait_until(func(): return scene.chat_log.any(func(e): return str(e.get("text", "")).find("Hola desde el cliente") >= 0), 6.0), "el mensaje de chat vuelve del anfitrión")
+	await wait(0.3)
+	await shot("35_cliente_red_chat_enviado.png")
+	check(await wait_until(func(): return not scene.group_pending_invite().is_empty(), 8.0), "recibe la invitación de grupo (%s)" % str(scene.group_pending_invite()))
+	await tap_key(KEY_P)
+	for i in 3:
+		await process_frame
+	check(scene.group_win.visible, "P abre la ventana de grupo")
+	await wait(0.3)
+	await shot("36_cliente_red_grupo_invitacion.png")
+	var ar: Rect2 = scene.group_win.action_rect("accept")
+	check(ar.size.x > 10.0, "botón Aceptar visible en la ventana de grupo")
+	if ar.size.x > 10.0:
+		await click(ar.get_center())
+	check(await wait_until(func(): return scene.my_group_members().size() == 2, 6.0), "aceptar el clic crea el grupo de 2 (%s)" % str(scene.my_group_members()))
+	await wait(0.3)
+	await shot("37_cliente_red_grupo.png")
+	check(scene.send_chat("/g Hola grupo"), "envía un mensaje al canal de grupo")
+	check(await wait_until(func(): return scene.chat_log.any(func(e): return str(e.get("channel", "")) == "group" and str(e.get("text", "")).find("Hola grupo") >= 0), 6.0), "el chat de grupo vuelve del anfitrión")
+	await wait(0.3)
+	await shot("38_cliente_red_grupo_chat.png")
+	await tap_key(KEY_ESCAPE)
+	for i in 2:
+		await process_frame
+	check(not scene.group_win.visible, "Esc cierra la ventana de grupo")
 	print("== RESULTADO LIVE RED: %d/%d PASS, %d FAIL ==" % [checks - fails, checks, fails])
 	quit(0 if fails == 0 else 1)
 

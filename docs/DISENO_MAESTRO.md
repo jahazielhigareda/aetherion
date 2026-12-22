@@ -69,8 +69,11 @@ El proyecto ya dispone de:
 - Ciclo de día y noche.
 - Sistema meteorológico.
 - Siete configuraciones de iluminación.
+- Chat global y chat de grupo.
+- Grupos de hasta 4 jugadores.
+- Validación de movimiento y velocidad en el anfitrión.
 
-La documentación técnica existente registra pruebas de 185/185 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos (anfitrión 46/46 y cliente 86/86). Estos resultados deben volver a comprobarse después de realizar modificaciones.
+La documentación técnica existente registra pruebas de 199/199 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos (anfitrión 76/76 y cliente 132/132). Estos resultados deben volver a comprobarse después de realizar modificaciones.
 
 ## 2.2. Limitaciones actuales
 
@@ -79,11 +82,10 @@ Todavía existen aspectos que deben desarrollarse:
 - No hay cuentas de usuario.
 - El guardado es local por perfil en una base SQLite 3 (Fase 5); no hay guardado de clientes en el anfitrión ni en un servidor.
 - La base de datos es local (SQLite 3 en el archivo de guardado); no hay base de datos compartida de servidor.
-- No hay chat.
 - Las misiones y tiendas NPC son mínimas (1 misión no repetible y 1 tienda); la progresión es solo de experiencia y niveles.
-- No hay comercio entre jugadores.
+- No hay comercio entre jugadores ni comercio seguro.
 - No hay servidor dedicado preparado para producción.
-- La posición enviada por los clientes no tiene una validación antitrampas completa.
+- La validación de movimiento del anfitrión limita velocidad y puntos no pisables, pero no comprueba la trayectoria completa ni las estadísticas declaradas por el cliente; no hay amigos ni reconexión.
 - Las criaturas no disponen de navegación avanzada.
 - Las animaciones de ataque y daño de las criaturas son provisionales.
 - El equipo de los jugadores remotos no se representa completamente.
@@ -767,6 +769,9 @@ El proyecto utiliza ENet de Godot.
 - Sincronización del clima y tiempo.
 - Monederos controlados por el anfitrión.
 - Estados de muerte y reaparición sincronizados.
+- Chat global y de grupo (máximo 140 caracteres, historial de 40 entradas, 350 ms entre mensajes por cliente).
+- Grupos de hasta 4 jugadores con invitaciones que caducan en 15 s.
+- Validación de movimiento: velocidad máxima 12,5 m/s con margen de 0,75 m y crédito de retraso de 0,35 s, suelo pisable, `town.blocked`, corrección con `s2c_pos_correct` y teletransportes solo por `c2s_warp` (R/N) o reaparición.
 
 ## Arquitectura
 
@@ -782,23 +787,23 @@ El anfitrión controla:
 - Monederos.
 - Clima.
 - Tiempo.
+- Chat y grupos.
+- Posición aceptada de cada cliente (velocidad, suelo pisable y teletransportes).
 
 Los clientes reciben las actualizaciones y envían solicitudes.
 
 ## Mejoras prioritarias
 
-- Validar movimiento.
-- Validar velocidad.
 - Validar estadísticas.
-- Evitar teletransportaciones ilegales.
 - Reforzar validación de recogida de objetos.
-- Mejorar autenticación.
-- Implementar persistencia.
+- Mejorar autenticación y cuentas.
+- Implementar persistencia de clientes en el anfitrión/servidor.
 - Preparar servidor dedicado.
 - Mejorar reconexión.
 - Evitar duplicación de objetos y moneda.
+- Comercio seguro entre jugadores.
 
-La arquitectura actual es una base multijugador autoritativa para varias mecánicas, pero todavía no constituye una infraestructura de MMORPG público de producción.
+La arquitectura actual es una base multijugador autoritativa que ya valida movimiento, chat y grupos, pero todavía no constituye una infraestructura de MMORPG público de producción.
 
 ---
 
@@ -975,10 +980,10 @@ Antes de modificar cualquier archivo:
 
 La documentación registra:
 
-- 185/185 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, experiencia y niveles de la Fase 4 y guardado persistente en SQLite de la Fase 5).
-- Pruebas de anfitrión y cliente (46 y 86 comprobaciones, con misiones, tienda y progresión validadas por el anfitrión).
+- 199/199 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, experiencia y niveles de la Fase 4, guardado persistente en SQLite, chat y grupos en un jugador de la Fase 5).
+- Pruebas de anfitrión y cliente (76 y 132 comprobaciones, con misiones, tienda, progresión, validación de movimiento, chat y grupos validados por el anfitrión).
 - Persistencia en base SQLite en dos procesos (`tools/test_save.gd`, 20/20: escritura al cerrar y carga en un proceso nuevo); archivo validado con Python `sqlite3` (`PRAGMA integrity_check` = `ok`, tablas y filas legibles por SQL).
-- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16), de guardado en dos procesos (`tools/live_save_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 16/16).
+- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16), de guardado en dos procesos (`tools/live_save_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 29/29, incluidos chat y grupo).
 - Comprobaciones de muerte.
 - Reaparición.
 - Protección.
@@ -1116,7 +1121,7 @@ Estado: aplicada en versión mínima el 22 de diciembre de 2026 (experiencia y n
 - Grupos.
 - Comercio seguro.
 
-Estado: aplicada en versión mínima el 22 de diciembre de 2026 (guardado persistente local por perfil; cuentas, validación de movimiento, servidor dedicado, chat, grupos y comercio seguro pendientes; ver `HANDOFF.md` y la sección 28).
+Estado: aplicada en versión mínima el 22 de diciembre de 2026 (guardado persistente local por perfil, chat, grupos y validación de movimiento; cuentas, persistencia de clientes en el anfitrión, comercio seguro y servidor dedicado pendientes; ver `HANDOFF.md` y la sección 28).
 
 ## Fase 6 — Historia y expansión
 
@@ -1229,7 +1234,16 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Saneado al cargar: solo objetos de `ITEMS` apilados hasta `stack` y máximo 35 espacios; equipo solo en ranuras válidas con el objeto en el inventario y sin repetir; nivel 1–`max_level` y XP del tramo (`set_progress`); monedero ≥ 0; misiones `none/active/done` con derrotas limitadas a `need`; aspecto validado contra las listas `LOOK_*_NAMES`. Base ausente o corrupta, o perfil de otra versión, se ignora.
 - Un jugador y anfitrión cargan y guardan su propio perfil; los clientes de red (`--join`) no leen ni escriben la base local (su estado lo gobierna el anfitrión durante la partida).
 - El panel de ambiente del HUD muestra "• Guardado: <perfil>" (o "no").
-- Pruebas: `tools/test_systems.gd` sección 10 (185/185), `tools/test_save.gd` 20/20 en 2 procesos y `tools/live_save_check.gd` 16/16 en ventana real; archivo validado con Python `sqlite3` 3.50.4 (`integrity_check` = `ok`, tablas y filas legibles, prueba de estrés multinivel).
+- Pruebas: `tools/test_systems.gd` secciones 10 y 11 (199/199), `tools/test_save.gd` 20/20 en 2 procesos y `tools/live_save_check.gd` 16/16 en ventana real; archivo validado con Python `sqlite3` 3.50.4 (`integrity_check` = `ok`, tablas y filas legibles, prueba de estrés multinivel).
+
+### Chat, grupos y validación de movimiento (Fase 5)
+- Chat (`game/chat_window.gd`): registro de las últimas 8 líneas con envoltura y colores (global crema, grupo cian), campo de texto con `Y`; `Enter` envía, `Esc` cierra; el personaje no se mueve con el chat abierto. Historial de 40 entradas (`chat_log`), máximo 140 caracteres (`sanitize_chat_text` quita controles) y 350 ms entre mensajes de un cliente. Canal global y canal de grupo con prefijo `/g `.
+- Anfitrión autoritativo del chat: `c2s_chat` valida remitente con `peer_vitals`, canal (`all`/`group`), pertenencia al grupo en canal de grupo, longitud y frecuencia; el nombre lo pone el anfitrión (`peer_vitals`), no el cliente; reparte `s2c_chat` a todos (global) o solo a los miembros del grupo. En un jugador el mensaje se registra en local. Si no estás en un grupo, `/g` avisa "No estás en un grupo".
+- Grupos (`game/group_window.gd`, `P`): hasta 4 jugadores (`GROUP_MAX = 4`), invitaciones que caducan a los 15 s (`group_invites`), acciones `invite`, `accept`, `decline` y `leave` por `c2s_group`/`s2c_group`; el grupo se crea al aceptar la primera invitación, si se va el líder pasa al siguiente miembro y si queda uno se disuelve. Al desconectarse un jugador se borran sus invitaciones y sale del grupo (`_host_group_forget`). El cliente recibe el espejo `group_view` (`groups`, `peer_group`, `names`, `invite`), avisa una sola vez "Invitación de grupo de X · pulsa P para responder" y usa `my_group_members()`, `group_players()`, `group_pending_invite()` y `group_do()`.
+- Ventana de grupo: panel 600×590 con "TU GRUPO (n/4)" (miembros y ★ líder), fila de invitación con Aceptar/Rechazar, lista JUGADORES con Invitar / En tu grupo / Otro grupo, Salir del grupo y Cerrar; botones con clic (`action_rect(id)`, `on_press(pos)`); `P` o `Esc` la cierran; incluida en `any_modal_open()`. El HUD añade "Grupo: N jugadores" y los controles "Y: chat · P: grupo".
+- Validación de movimiento en el anfitrión: constantes `NET_MAX_SPEED = 12.5` m/s, `NET_MOVE_MARGIN = 0.75` m, `NET_LAG_CREDIT = 0.35` s y `NET_WARP_GRACE_MS = 600`. `_valid_peer_pos` exige coordenadas finitas, altura razonable, `ground()` pisable y que `town.blocked()` sea falso. `_host_accept_position` acepta un `c2s_state` si el desplazamiento horizontal no supera `12.5 × tiempo + 0.75 m` (con hasta 0.35 s de crédito de retraso) y el punto es válido; si no, conserva la última posición válida, suma `move_rejects` y envía `s2c_pos_correct(prev, true)` (aviso "Posición corregida por el anfitrión"). Los estados no `ALIVE` ignoran la posición. La primera posición inválida de un cliente lo manda al punto de reaparición.
+- Teletransportes ordenados: `host_teleport_peer(pid, pos)` (reaparición, `R`/`N` de clientes y pruebas) fija la posición aceptada, actualiza `net_states` y el actor remoto, da 600 ms de gracia (`peer_grace`) para estados en vuelo y envía `s2c_pos_correct(pos, false)` sin aviso. `c2s_warp(index)` valida remitente, estado `ALIVE` e índice de `world.spots`; `R` y `N` en un cliente llaman a `c2s_warp` en vez de moverse en local. En un jugador y anfitrión `warp(index)` sigue siendo local.
+- Pruebas: `tools/test_systems.gd` sección 11 (199/199 total), `tools/test_net.gd` fases I y M (anfitrión 76/76, cliente 132/132) y `tools/live_net_check.gd` 29/29 con capturas 34 y 36–38 de chat, invitación, grupo y chat de grupo revisadas.
 
 ### Interfaz y sonido
 - HUD con tarjeta de estado, PV, ataque, defensa, Aureus, nivel, XP con barra, estado, protección, ambiente, red (y perfil de guardado) y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
@@ -1241,12 +1255,14 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 ### Multijugador
 - ENet en el puerto 7777, hasta 7 clientes, anfitrión autoritativo.
 - Sincronización a 10 Hz de jugadores y criaturas; 2 Hz de mundo y botín.
-- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones, tienda (incluida la venta remota con espejo de mochila `remote_bags`) y experiencia/nivel (`progress_remote`, `s2c_progress`).
+- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones, tienda (incluida la venta remota con espejo de mochila `remote_bags`), experiencia/nivel (`progress_remote`, `s2c_progress`), movimiento (velocidad, suelo pisable, `town.blocked` y correcciones `s2c_pos_correct`), chat (`c2s_chat`/`s2c_chat`) y grupos (`c2s_group`/`s2c_group`).
+- Chat global y de grupo con `chat_log` de 40 entradas y `c2s_chat`/`s2c_chat`; grupos de hasta 4 con `groups`, `peer_group`, `group_invites` y `s2c_group`; ventanas `chat_window.gd` y `group_window.gd` (`Y` chat, `P` grupo).
+- Movimiento validado (`NET_MAX_SPEED`, `NET_MOVE_MARGIN`, `NET_LAG_CREDIT`, `peer_grace`, `move_rejects`, `s2c_pos_correct`, `c2s_warp`, `host_teleport_peer`): el cliente propone su posición y el anfitrión acepta o corrige.
 - Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
 - Misiones por cliente (`quests_remote`, `c2s_quest`/`s2c_quest`), compras (`c2s_shop_buy` → `s2c_shop_buy` → `c2s_shop_buy_result` con reembolso) y ventas (`c2s_shop_sell` → `s2c_shop_sell`).
 - Progresión por cliente (`progress_remote`, `s2c_progress`): el anfitrión suma la XP de las criaturas que el cliente remata y le envía nivel y XP; el cliente solo aplica lo recibido.
 - Guardado local solo para un jugador y anfitrión; los clientes de red no cargan ni guardan su personaje en el anfitrión.
-- Pruebas automáticas: `tools/test_systems.gd` (185 comprobaciones), `tools/test_net.gd` (anfitrión 46 + cliente 86) y `tools/test_save.gd` (20, dos procesos).
+- Pruebas automáticas: `tools/test_systems.gd` (199 comprobaciones), `tools/test_net.gd` (anfitrión 76 + cliente 132) y `tools/test_save.gd` (20, dos procesos).
 
 ### Herramientas y proyecto
 - Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
@@ -1258,17 +1274,17 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Sin música ni sonido ambiental; solo efectos de sonido.
 - Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión no repetible y 1 tienda; desde la Fase 5 las misiones y el inventario sí se guardan en local para un jugador y el anfitrión.
 - Fase 4 en versión mínima: solo experiencia y niveles; sin clases, profesiones, fabricación, comercio entre jugadores ni reputación. El nivel y la XP se guardan en local desde la Fase 5.
-- Fase 5 en versión mínima: guardado persistente local por perfil (un jugador y anfitrión); sin cuentas, sin persistencia de clientes en el anfitrión, sin validación de movimiento, servidor dedicado, chat, grupos ni comercio seguro. No guarda la posición en el mundo ni el estado del mundo/criaturas; el perfil depende del nombre (`--name`).
+- Fase 5 en versión mínima: guardado persistente local por perfil (un jugador y anfitrión), chat global y de grupo, grupos de hasta 4 jugadores y validación de movimiento en el anfitrión; sin cuentas, sin persistencia de clientes en el anfitrión, sin comercio seguro ni servidor dedicado. No guarda la posición en el mundo ni el estado del mundo/criaturas; el perfil depende del nombre (`--name`).
 - En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) que suma botín y compras confirmados y resta ventas; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra, el hueco se resuelve con confirmación del cliente y reembolso.
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
-- Anticheat limitado: el cliente declara posición y estadísticas con topes.
-- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas), Fase 5 (`tools/live_save_check.gd`, 16/16 en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 16/16: anfitrión visible, diálogo, misión, compra y venta validados). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
+- Anticheat limitado: el anfitrión valida velocidad (12,5 m/s con margen), suelo pisable, `town.blocked` en el punto de llegada y teletransportes solo por `c2s_warp`, pero no comprueba la trayectoria intermedia; el cliente sigue declarando sus estadísticas con topes.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas), Fase 5 (`tools/live_save_check.gd`, 16/16 en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 29/29: teletransporte al punto 1, caminata legal hasta Torvald, anfitrión visible, diálogo, misión, compra y venta validados, chat global y de grupo; capturas 34 y 36–38 revisadas). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
 - El build de Windows/Linux se genera con normalidad en GitHub Actions, pero no se ha descargado ni ejecutado el artefacto resultante.
 
 ## No implementado
 - Cuentas, guardado persistente de clientes en el anfitrión/servidor, base de datos compartida de servidor y servidor dedicado.
-- Chat, amigos, grupos, comercio entre jugadores y reconexión.
+- Amigos, canales privados, comercio entre jugadores y reconexión.
 - Más NPC, tiendas y misiones (secundarias, cooperativas, dinámicas), misiones persistentes y horarios de NPC.
 - Clases, profesiones, fabricación, comercio entre jugadores, reputación y facciones.
 - Historia de Kaelen, Vaelor y Zareth; los siete Vínculos; mazmorras, santuarios, jefes de región y las demás regiones.

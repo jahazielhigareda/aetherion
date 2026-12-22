@@ -12,7 +12,7 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 - **Motor**: Godot 4.8 (Forward+, Vulkan). Escena principal `game/preview.tscn` → `game/preview.gd`.
 - **Idioma**: toda la interfaz y los textos están en español.
 - **Red**: ENet integrado de Godot, puerto **7777**, modo anfitrión autoritativo (`--host`) y clientes (`--join IP`). Máximo 7 clientes (`create_server(7777, 7)`).
-- **Sin dependencias externas**: sin bibliotecas de terceros, cuentas ni chat; el guardado es local y usa una base SQLite 3 (`aetherion.db`, Fase 5) escrita por `game/sqlite_store.gd`, sin JSON. Incluye la Fase 3 en versión mínima: 2 NPC con diálogo, 1 misión y 1 tienda de NPC. Un jugador y el anfitrión guardan y cargan su personaje (aspecto, inventario, equipo, Aureus, misiones, nivel y XP); los clientes de red no tienen guardado local. Los efectos de sonido son 13 WAV sintetizados incluidos en `game/assets/sfx/` (sin música).
+- **Sin dependencias externas**: sin bibliotecas de terceros ni cuentas; el guardado es local y usa una base SQLite 3 (`aetherion.db`, Fase 5) escrita por `game/sqlite_store.gd`, sin JSON. Incluye la Fase 3 en versión mínima: 2 NPC con diálogo, 1 misión y 1 tienda de NPC. En red hay chat global y de grupo, grupos de hasta 4 jugadores y validación de movimiento en el anfitrión (Fase 5). Un jugador y el anfitrión guardan y cargan su personaje (aspecto, inventario, equipo, Aureus, misiones, nivel y XP); los clientes de red no tienen guardado local. Los efectos de sonido son 13 WAV sintetizados incluidos en `game/assets/sfx/` (sin música).
 - **Resolución base**: 1280×720, estirado con `canvas_items`.
 - **No se debe tocar** `game/world.json` ni regenerar el mapa (sobrescribe `preview.gd`).
 
@@ -20,13 +20,15 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 
 | Archivo | Líneas aprox. | Función |
 |---|---|---|
-| `game/preview.gd` | 2702 | Escena principal: héroe, cámara, entrada, combate, muerte/reaparición, botín, NPC/diálogos/misiones/tienda, sonido, red y RPC, guardado persistente. |
+| `game/preview.gd` | 3292 | Escena principal: héroe, cámara, entrada, combate, muerte/reaparición, botín, NPC/diálogos/misiones/tienda, sonido, red y RPC (chat, grupos y validación de movimiento), guardado persistente. |
 | `game/save_game.gd` | 330 | Guardado persistente (Fase 5): perfiles en SQLite (`aetherion.db`), tablas relacionales, instantánea y aplicación con saneado. |
 | `game/sqlite_store.gd` | 589 | Lector/escritor mínimo de archivos SQLite 3 (cabecera, b-tree, registros y `sqlite_master`) sin dependencias. |
 | `game/combat.gd` | 637 | Estadísticas, inventario, equipo, monedero Aureus, estados de muerte, compra/venta, nivel y XP. |
 | `game/life.gd` | 1757 | Criaturas (IA, estados, animaciones, respawn), bolsas de botín, clima, tiempo, decoración. |
 | `game/town.gd` | 1858 | Relleno del pueblo y campos, texturas, aldeanos, animales, efectos de clima, colisiones de props, NPC con nombre (`build_named_npcs`). |
 | `game/hud.gd` | 251 | HUD: tarjeta de estado, panel de ambiente, aviso emergente, aviso de interacción con NPC, ayuda de teclas. |
+| `game/chat_window.gd` | 200 | Ventana de chat (Fase 5): registro de las últimas 8 líneas con colores y campo de texto (`Y` abre, `Enter` envía, `Esc` cierra). |
+| `game/group_window.gd` | 230 | Ventana de grupo (Fase 5): invitaciones, miembros, invitar, salir y cerrar (`P` abre/cierra, `Esc` cierra). |
 | `game/char_window.gd` | 735 | Ventana de personaje: pestañas Equipo (muñeco + 8 ranuras + mochila) y Aspecto. |
 | `game/loot_window.gd` | 521 | Ventana BOTÍN: retrato, caducidad, valor de venta, rejilla de botín, mochila, TOMAR TODO, Cerrar. |
 | `game/npc_window.gd` | 213 | Ventana DIÁLOGO: retrato, nombre, título, texto envuelto y opciones clicables. |
@@ -71,7 +73,7 @@ Guardado (Fase 5): un jugador y el anfitrión usan el perfil derivado de `--name
 | Enter | Hablar con el NPC más cercano (a ≤ 3 m) |
 | E | Abrir/cerrar ventana de Personaje (pestaña Equipo) |
 | O | Abrir ventana de Aspecto si está cerrada; con la ventana abierta, cambia el conjunto |
-| Esc | Cerrar ventana de botín, de personaje, diálogo o tienda |
+| Esc | Cerrar ventana de botín, de personaje, diálogo, tienda o grupo; con el chat abierto, cerrar el campo de texto |
 | 1–8 | Con la ventana de personaje abierta: cambia el objeto de esa ranura |
 | 1–7 | Sin ventana de equipo abierta: 7 ajustes de luz (neutral, snow, forest, coast, overcast, lantern, cavern) |
 | C / V / Q / M / G | Cambio rápido: ropa, peinado, color de pelo, máscara, montura |
@@ -79,8 +81,10 @@ Guardado (Fase 5): un jugador y el anfitrión usan el perfil derivado de `--name
 | L | Clima (auto / soleado / nublado / neblina / lluvia / tormenta / nieve) |
 | F | Activar/desactivar profundidad de campo |
 | B | Vista general / vista cercana |
-| R | Ir al punto de aparición 0 (Puerta Sur) |
-| N | Siguiente punto de aparición |
+| R | Ir al punto de aparición 0 (Puerta Sur); en un cliente de red se lo pide al anfitrión (`c2s_warp`) |
+| N | Siguiente punto de aparición; en un cliente de red se lo pide al anfitrión (`c2s_warp`) |
+| Y | Abrir el chat (campo de texto); `Enter` envía; `/g texto` escribe al grupo |
+| P | Abrir/cerrar la ventana de grupo (invitaciones, invitar, salir) |
 | H | Ocultar/mostrar el HUD |
 
 ### Entrada en ventanas y estados
@@ -90,6 +94,8 @@ Guardado (Fase 5): un jugador y el anfitrión usan el perfil derivado de `--name
 - `E` y `O` llaman a `toggle_window`, que antes cierra el botín y el diálogo/tienda.
 - Los atajos de aspecto (`cycle_look`) no hacen nada si el personaje no puede actuar.
 - Con el diálogo o la tienda abiertos (`any_modal_open()`): el personaje no se mueve, no ataca, no abre botín ni personaje; las opciones se eligen con clic izquierdo; Esc o X cierran; también se cierran al alejarse más de 4 m del NPC (`TALK_REACH + 1.0`), al morir o al abrir otra ventana.
+- Con el chat abierto (`chat_win.is_open()`): el personaje no se mueve ni ataca y el teclado escribe en el campo; `Enter` envía el mensaje y `Esc` cierra el campo.
+- La ventana de grupo está incluida en `any_modal_open()`: mientras está visible bloquea movimiento, ataque, botín y otras ventanas; `P` o `Esc` la cierran; los botones (Aceptar, Rechazar, Invitar, Salir, Cerrar) se pulsan con clic izquierdo.
 
 ---
 
@@ -549,12 +555,43 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 
 ---
 
+## 9 quinquies. Chat, grupos y validación de movimiento (Fase 5)
+
+### Chat (`game/chat_window.gd`)
+
+- `chat_log` guarda las últimas `CHAT_HISTORY = 40` entradas `{channel, pid, name, text}` (canal `all` o `group`). `CHAT_MAX_LEN = 140`; `sanitize_chat_text` cambia caracteres de control por espacios y recorta; `CHAT_MIN_INTERVAL_MS = 350` limita la frecuencia por cliente.
+- `send_chat(raw)`: recorta el texto; si empieza por `/g ` (sin distinguir mayúsculas) usa el canal de grupo; vacío → no envía. En un jugador registra el mensaje en local; el anfitrión llama a `_host_chat`; el cliente envía `c2s_chat(channel, text)`.
+- `_host_chat(pid, channel, raw)`: aplica frecuencia (salvo al anfitrión), sanea, toma el nombre de `peer_vitals` (nunca del cliente), exige grupo para el canal `group` y reparte `s2c_chat`: el global a todos los peers y a `chat_log`; el de grupo solo a los miembros (`_group_member_pids`). Si el cliente no está en un grupo, `send_chat` avisa "No estás en un grupo".
+- `c2s_chat(channel, text)` valida que el remitente exista en `peer_vitals` y que el canal sea `all` o `group`. `s2c_chat(channel, pid, from_name, text)` valida el canal, sanea y añade a `chat_log`.
+- Ventana `ChatWindow`: registro abajo a la izquierda con las últimas 8 líneas envueltas (global en crema, grupo en cian, prefijo `[Grupo]`) y campo `LineEdit` debajo; `open_input()`, `close_input()`, `is_open()`, `set_text(t)`, `submit()`; `Y` abre (cierra la ventana de grupo si estaba abierta), `Enter` envía, `Esc` cierra.
+
+### Grupos (`game/group_window.gd`)
+
+- Autoridad del anfitrión: `groups = {gid: {leader, members}}`, `peer_group`, `group_invites` (caducan a los `GROUP_INVITE_MS = 15000` ms), `group_seq`, `GROUP_MAX = 4`.
+- Acciones por `group_do(action, target)` → `c2s_group` → `_host_group_action(pid, action, target)`: `invite` (no a sí mismo, destino existente y libre, grupo destinatario no lleno; guarda invitación, avisa al emisor y al destinatario), `accept` (crea el grupo y hace líder al invitador si aún no tenía; une al destino; comprueba tope de 4), `decline` (borra la invitación y avisa al invitador) y `leave` (`_host_group_remove`).
+- `_host_group_remove`: si quedan 1 o menos miembros, disuelve el grupo y avisa "El grupo se ha disuelto"; si se va el líder, el siguiente miembro pasa a líder ("Ahora lideras el grupo"); avisa "X ha salido del grupo".
+- `_host_group_forget(pid)` (en `on_peer_left`): borra sus invitaciones (enviadas o recibidas) y lo saca del grupo. `chat_last_ms`, `peer_move`, `peer_grace`, `move_rejects` también se borran al desconectar.
+- Estado enviado con `s2c_group({"groups", "peer_group", "names", "invite"})` tras cada cambio (`_host_group_sync`, que además caduca invitaciones vencidas o de jugadores ausentes). El cliente guarda el espejo `group_view`, avisa una sola vez "Invitación de grupo de X · pulsa P para responder" al aparecer una invitación nueva de otro emisor y usa `my_group_members()` (`[{pid, name, leader}]`), `group_players()` (`[{pid, name, status}]` con `free/same/other`), `group_pending_invite()`, `group_do()` y `group_max()`.
+- Ventana `GroupWindow` (panel 600×590): "TU GRUPO (n/4)" con miembros y ★ en el líder (o "Sin grupo"); fila de invitación con Aceptar y Rechazar; lista JUGADORES con botón Invitar, "En tu grupo" u "Otro grupo"; botones Salir del grupo y Cerrar. `P` abre/cierra, `Esc` cierra; `action_rect(id, pid)` y `on_press(pos)` resuelven los clics. El HUD añade la línea "Grupo: N jugadores" cuando estás en un grupo y los controles "Y: chat · P: grupo".
+
+### Validación de movimiento en el anfitrión
+
+- Constantes: `NET_MAX_SPEED = 12.5` m/s, `NET_MOVE_MARGIN = 0.75` m, `NET_LAG_CREDIT = 0.35` s y `NET_WARP_GRACE_MS = 600` ms.
+- `_valid_peer_pos(pos)`: coordenadas finitas, `|y| ≤ 200`, `ground(x, z, y)` no infinito y `town.blocked(x, z)` falso (si existe el pueblo).
+- `_host_accept_position(pid, pos, state_code)` (desde `c2s_state`): si es el primer estado, acepta si es válido; si no, manda al cliente a su punto de reaparición con `s2c_pos_correct(home, false)`. Si `state_code != "ALIVE"`, conserva la última posición válida. Con `ALIVE`: desplazamiento horizontal permitido = `NET_MAX_SPEED × tiempo_transcurrido + NET_MOVE_MARGIN`, con el tiempo limitado a `NET_LAG_CREDIT` (crédito de retraso); si el punto es válido y cabe, lo acepta; si no, conserva la última posición válida, suma `move_rejects[pid]` y envía `s2c_pos_correct(prev, true)` (el cliente avisa "Posición corregida por el anfitrión").
+- `peer_grace[pid]`: tras un teletransporte ordenado por el anfitrión se ignoran durante 600 ms los estados en vuelo; se admite un estado válido si no se aleja más de `NET_MOVE_MARGIN` de la posición nueva.
+- `host_teleport_peer(pid, pos)`: teletransporte autoritativo (reaparición, `R`/`N` de clientes y pruebas). Si `pos` no es válida usa el punto de reaparición; fija `peer_move`, la gracia, `net_states[pid]["pos"]` y el actor remoto; envía `s2c_pos_correct(pos, false)` sin aviso.
+- `c2s_warp(index)`: valida remitente con `peer_vitals`, estado `ALIVE` e índice dentro de `world.spots`; llama a `host_teleport_peer` en el punto de aparición. En un cliente, `R` y `N` piden `c2s_warp` en vez de teletransportarse en local; en un jugador o anfitrión `warp(index)` sigue siendo local.
+- Límite conocido: se valida velocidad y punto de llegada, no la trayectoria intermedia (un cliente podría cruzar props con pasos pequeños) ni las estadísticas declaradas.
+
+---
+
 ## 10. Interfaz
 
 ### HUD (`hud.gd`)
 
 - **Tarjeta de estado** (arriba izquierda, 356×160): nombre del conjunto (titular), estado si no está vivo (`DERRIBADO`, `MUERTO · x.x s`, `REAPARECIENDO`) o `PROTEGIDO x.x s`; corazón + barra de PV con “actual / máximo”; ataque, defensa y saldo de Aureus con icono; nivel, “XP x / y” (o “NIVEL MÁXIMO”) y barra fina de XP (Fase 4).
-- **Panel de ambiente** (arriba derecha, 372 px de ancho): título “Aldea Alba · <preset de luz>”; estado del mundo (“Dia N · HH:MM (dia/noche) · Clima · auto/manual · tiempo normal/rápido/muy rápido”); “Red: <estado>”; aspecto actual (conjunto, ropa, peinado, color, máscara, montura, Aureus); línea de depuración (altura, enfoque, “Guardado: <perfil>” o “no”).
+- **Panel de ambiente** (arriba derecha, 372 px de ancho): título “Aldea Alba · <preset de luz>”; estado del mundo (“Dia N · HH:MM (dia/noche) · Clima · auto/manual · tiempo normal/rápido/muy rápido”); “Red: <estado>”; “Grupo: N jugadores” si estás en un grupo; aspecto actual (conjunto, ropa, peinado, color, máscara, montura, Aureus); línea de depuración (altura, enfoque, “Guardado: <perfil>” o “no”).
 - **Aviso emergente** (abajo centro): último mensaje con color y tiempo; se desvanece en los últimos 0.6 s. Fondo de marco 9-slice.
 - **Aviso de interacción** (`near_hint`, encima del aviso emergente): "Enter o clic: hablar con <Nombre>, <Título>" cuando hay un NPC a ≤ 3 m; lo dibuja `draw_hint()`.
 - **Ayuda de teclas** (abajo izquierda): 3 líneas con todos los controles (incluye Enter para hablar con NPC y clic en cadáver/bolsa/NPC).
@@ -589,6 +626,14 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Ventana centrada de 520×300 con cinta “SUBIDA DE NIVEL”, “¡Nivel N!”, filas con lo ganado (PV máximos, Ataque, Defensa), “XP para el nivel N+1: x / y” (o “Nivel máximo alcanzado”) y botón Continuar (`continue_rect()`).
 - No bloquea el juego (`any_modal_open()` no la incluye). Se cierra sola a los 5 s (`LEVELUP_SHOW_TIME`), con Enter, Esc o E, o con clic en Continuar o dentro del panel (`on_press(pos)` devuelve `true` si el clic cae en el panel). La abre `preview._show_level_up` al subir de nivel.
 
+### Ventana de chat (`chat_window.gd`)
+
+- Registro abajo a la izquierda con las últimas 8 líneas de `preview.chat_log` envueltas y coloreadas (global crema, grupo cian con `[Grupo]`) y campo de texto debajo. `open_input()`, `close_input()`, `is_open()`, `set_text(t)`, `submit()`; al enviar llama a `preview.send_chat(text)`; `Y` abre, `Enter` envía, `Esc` cierra. Se cierra si se abre otra ventana modal.
+
+### Ventana de grupo (`group_window.gd`)
+
+- Panel 600×590 con cinta "GRUPO": "TU GRUPO (n/4)" (miembros y ★ líder), invitación pendiente con Aceptar/Rechazar, lista JUGADORES (`group_players()`) con Invitar / En tu grupo / Otro grupo, Salir del grupo y Cerrar. `P` abre/cierra, `Esc` cierra; `build_layout()`, `action_rect(id, pid)`, `on_press(pos)`; las acciones llaman a `preview.group_do(...)`. Ver sección 9 quinquies.
+
 ---
 
 ## 11. Multijugador (arquitectura y RPC)
@@ -596,10 +641,10 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 ### Modelo
 
 - **Anfitrión autoritativo** (`net_mode = "host"`): simula criaturas, clima/tiempo, botín, reservas, vitales de todos y monederos; retransmite posiciones.
-- **Cliente** (`net_mode = "join"`, `local_actor_id() = multiplayer.get_unique_id()`): `life.server_driven = true`, `life.remote = true`; decide su propia posición (sin anticheat) y envía su estado con sus estadísticas (`hp_max`, `atk`, `def`, `reach`, `atk_cd_max`), que el anfitrión limita a rangos (hp_max 1–100000, atk/def 0–1000, reach 1–3.6, cd 0.15–3.0). El anfitrión usa su propia copia de vitales para validar ataques y daño.
+- **Cliente** (`net_mode = "join"`, `local_actor_id() = multiplayer.get_unique_id()`): `life.server_driven = true`, `life.remote = true`; propone su posición, que el anfitrión acepta o corrige (velocidad, suelo pisable y `town.blocked`; ver sección 9 quinquies), y envía su estado con sus estadísticas (`hp_max`, `atk`, `def`, `reach`, `atk_cd_max`), que el anfitrión limita a rangos (hp_max 1–100000, atk/def 0–1000, reach 1–3.6, cd 0.15–3.0). El anfitrión usa su propia copia de vitales para validar ataques y daño.
 - **Tick**: `NET_TICK = 0.1 s` (10 Hz). El anfitrión envía en cada tick `s2c_state` (propio) y `s2c_creatures`; cada 5 ticks (2 Hz) `s2c_world` y `s2c_loot_sync`. El cliente envía `c2s_state` en cada tick.
-- Al unirse un peer (`on_peer_joined`): el anfitrión crea sus vitales base, le envía `s2c_wallet(0,0,0)`, `s2c_world`, `s2c_creatures`, `s2c_loot_sync`, su propio `s2c_state` y el de todos los clientes ya presentes.
-- Al salir (`on_peer_left`): borra estado, vitales, misiones, espejo de mochila (`remote_bags`), progreso (`progress_remote`) y reservas pendientes (rollback a la bolsa), elimina al jugador remoto y avisa `s2c_gone`.
+- Al unirse un peer (`on_peer_joined`): el anfitrión crea sus vitales base, le envía `s2c_wallet(0,0,0)`, `s2c_world`, `s2c_creatures`, `s2c_loot_sync`, su propio `s2c_state` y el de todos los clientes ya presentes; sincroniza los grupos (`_host_group_sync`).
+- Al salir (`on_peer_left`): borra estado, vitales, misiones, espejo de mochila (`remote_bags`), progreso (`progress_remote`), reservas pendientes (rollback a la bolsa), `chat_last_ms`, `peer_move`, `peer_grace` y `move_rejects`; lo saca del grupo y borra sus invitaciones (`_host_group_forget`), elimina al jugador remoto, avisa `s2c_gone` y resincroniza los grupos.
 - Los jugadores remotos se dibujan con su aspecto (`look_code`), nombre sobre la cabeza (Label3D), animación (`idle/walk/run/death`), sombra y posición interpolada (`1 − exp(−12·delta)`). Durante `RESPAWNING` el actor remoto se oculta y reaparece en `ALIVE`. No muestran equipo ni arma.
 - La cámara y el mundo son locales; cada cliente ve el mundo con la misma hora/clima.
 
@@ -607,7 +652,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 | RPC | Quién la llama | Quién la acepta | Contenido | Efecto |
 |---|---|---|---|---|
-| `c2s_state(pos, dir, anim, tag, code, stats)` | cliente | anfitrión | posición, dirección, animación, nombre, código de aspecto, estadísticas | Actualiza `net_states[pid]`, `peer_vitals` (límites), nombre; reenvía `s2c_state` a los demás clientes. |
+| `c2s_state(pos, dir, anim, tag, code, stats)` | cliente | anfitrión | posición, dirección, animación, nombre, código de aspecto, estadísticas | Acepta la posición con `_host_accept_position` (si no, corrige con `s2c_pos_correct`); actualiza `net_states[pid]`, `peer_vitals` (límites), nombre; reenvía `s2c_state` a los demás clientes. |
 | `s2c_state(pid, pos, dir, anim, tag, code, state_code)` | anfitrión | clientes | estado de un jugador | Crea/actualiza el jugador remoto (aspecto, etiqueta, animación, estado). |
 | `s2c_gone(pid)` | anfitrión | clientes | id | Elimina al jugador remoto. |
 | `s2c_world(state)` | anfitrión | clientes | `[hora, día, clima, modo_clima, velocidad]` | Aplica tiempo/clima. |
@@ -633,6 +678,12 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 | `s2c_shop_sell(item_id, gain, balance, earned, spent)` | anfitrión | cliente | venta validada | Quita 1 objeto de la mochila, fija el monedero y avisa "Vendes …". |
 | `s2c_progress(level, xp)` | anfitrión | cliente afectado | nivel y XP validados | `combat.set_progress`; si sube el nivel, ventana de subida y aviso. |
 | `s2c_notify(text, color, seconds)` | anfitrión | clientes | aviso | Muestra el aviso en cola. |
+| `c2s_chat(channel, text)` | cliente | anfitrión | `"all"` o `"group"` y texto | `_host_chat`: valida remitente, canal, grupo, longitud y frecuencia; reparte `s2c_chat`. |
+| `s2c_chat(channel, pid, from_name, text)` | anfitrión | clientes | mensaje | `_push_chat` en `chat_log` (canal `all` o `group`). |
+| `c2s_group(action, target)` | cliente | anfitrión | `invite`/`accept`/`decline`/`leave` y pid | `_host_group_action`; cada cambio se reparte con `s2c_group`. |
+| `s2c_group(state)` | anfitrión | clientes | `groups`, `peer_group`, `names`, `invite` | Copia en `group_view`; avisa una vez de la invitación nueva. |
+| `s2c_pos_correct(pos, notice=true)` | anfitrión | cliente afectado | posición aceptada y aviso | Fija `point`; con `notice` muestra "Posición corregida por el anfitrión". |
+| `c2s_warp(index)` | cliente | anfitrión | índice de punto de aparición | Valida remitente, estado `ALIVE` e índice; `host_teleport_peer` (corrección sin aviso). |
 
 ### Validaciones del anfitrión
 
@@ -643,8 +694,11 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Misiones: remitente válido, estado `ALIVE`, misión existente, cercanía al NPC de la misión (≤ 3.75 m) y transición válida (`none → active`, `active → done` solo con `kills >= need`); la recompensa se abona una sola vez.
 - Tienda: remitente válido, estado `ALIVE`, cercanía a un NPC con tienda (≤ 3.75 m), objeto en el stock (`c2s_shop_buy`), saldo suficiente, precio > 0 y reserva confirmada; en la venta, precio de venta > 0 y objeto presente en `remote_bags` (espejo de lo que el anfitrión le entregó y no ha vendido). El anfitrión ignora el inventario declarado por el cliente.
 - Experiencia y nivel (Fase 4): `progress_remote[pid] = {level, xp}`; solo suma XP por criaturas derrotadas con el ataque validado del cliente (`c2s_attack` → `_after_hit`), con el valor `xp` de `data.json`; el cliente no puede pedir XP y solo aplica `s2c_progress`. Las estadísticas con bonificación de nivel siguen declaradas por el cliente con topes.
+- Movimiento: remitente válido, estado `ALIVE`, coordenadas finitas, `|y| ≤ 200`, `ground()` pisable y `town.blocked()` falso; desplazamiento horizontal ≤ `12.5 m/s × tiempo + 0.75 m` (crédito de retraso máximo 0.35 s); si no cumple, conserva la última posición válida y corrige con `s2c_pos_correct`. Los estados no `ALIVE` no mueven la posición. Los teletransportes solo los ordena el anfitrión (reaparición o `c2s_warp` con índice válido y estado `ALIVE`, con 600 ms de gracia). No se valida la trayectoria intermedia.
+- Chat: remitente en `peer_vitals`, canal `all` o `group`, pertenencia al grupo en canal de grupo, texto saneado (máx. 140) y 350 ms entre mensajes por cliente; el nombre lo pone el anfitrión.
+- Grupos: acciones `invite`, `accept`, `decline`, `leave`; destinos existentes y libres, tope de 4 miembros, invitaciones de 15 s; el anfitrión decide líder, disolución y estado que reciben los clientes.
 - Tiempo/clima: solo el anfitrión aplica cambios; los clientes lo piden con `c2s_world_ctl`.
-- Sin validación: la **posición** que envía el cliente es la que usa el anfitrión para rango de ataque, botín, NPC y tienda (no hay anticheat de movimiento); las **estadísticas** las declara el cliente (con topes, incluida la bonificación de nivel); el cliente puede abrir el botín que quiera dentro de su distancia declarada; el espejo de mochila no conoce los objetos equipados del cliente.
+- Sin validación: las **estadísticas** las declara el cliente (con topes, incluida la bonificación de nivel); un cliente puede pedir botín dentro de la distancia que declare su posición aceptada; el espejo de mochila no conoce los objetos equipados del cliente; no hay validación de trayectoria entre estados.
 
 ---
 
@@ -705,10 +759,10 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 14. Pruebas existentes
 
-- `tools/test_systems.gd`: 185 comprobaciones automáticas (en un jugador). Usa una carpeta temporal propia para el guardado (`SaveGame.override_dir`). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas, datos, la sección 8 de Fase 3 (NPC, diálogo, misión, tienda e historias), la sección 9 de Fase 4 (XP por criatura, subida de nivel, bonificaciones, ventana de nivel, cierre con botón/Esc, tope máximo y recalc) y la sección 10 de Fase 5 (guardado: perfil, slug, ida y vuelta de aspecto/inventario/equipo/monedero/nivel/XP/derrotas/misiones, cabecera SQLite 3, sin archivos `.json`, lectura de tablas, dos perfiles en la misma base, `delete` selectivo, base corrupta, perfil de versión 99, saneado de datos manipulados, tope de 35 espacios, aspecto inválido y `SaveGame.disabled`). Resultado (22/12/2026, tras migrar el guardado a SQLite): **185/185 PASS**.
-- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 4): **host 46/46 PASS, cliente 86/86 PASS**, sin errores de script; incluye la Fase G (misión con rechazo por lejanía, recompensa única, compra con saldo, venta, rechazo de venta sin tener el objeto, rechazo de compra sin saldo y limpieza al desconectar) y la Fase H de Fase 4 (XP del anfitrión y del cliente, `progress_remote`, subida a nivel 2 del cliente con 17 XP y estadísticas con bonificación replicadas en el anfitrión).
+- `tools/test_systems.gd`: 199 comprobaciones automáticas (en un jugador). Usa una carpeta temporal propia para el guardado (`SaveGame.override_dir`). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas, datos, la sección 8 de Fase 3 (NPC, diálogo, misión, tienda e historias), la sección 9 de Fase 4 (XP por criatura, subida de nivel, bonificaciones, ventana de nivel, cierre con botón/Esc, tope máximo y recalc), la sección 10 de Fase 5 (guardado: perfil, slug, ida y vuelta de aspecto/inventario/equipo/monedero/nivel/XP/derrotas/misiones, cabecera SQLite 3, sin archivos `.json`, lectura de tablas, dos perfiles en la misma base, `delete` selectivo, base corrupta, perfil de versión 99, saneado de datos manipulados, tope de 35 espacios, aspecto inválido y `SaveGame.disabled`) y la sección 11 de Fase 5 (chat y grupos en un jugador: `sanitize_chat_text`, `send_chat`, `/g` sin grupo, `chat_log`, ventana de chat con `Y`/`Enter`/`Esc`, `group_do` sin red, ventana de grupo con `P`/`Esc` y helpers vacíos). Resultado (22/12/2026): **199/199 PASS**.
+- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026): **host 76/76 PASS, cliente 132/132 PASS**, sin errores de script; incluye las fases G (misión, compra y venta), H (XP y nivel), I de Fase 5 (chat global y de grupo, saneado, límite de frecuencia, rechazo de canal de grupo sin grupo, invitaciones, aceptar/rechazar, grupo de 2, salida de un miembro, disolución y salida del anfitrión) y M de Fase 5 (validación de movimiento: rechazo de salto, posición fuera del mundo, `c2s_warp` válido e inválido, caminata legal aceptada sin rechazos falsos). Para la puesta en escena de las fases de campo, el anfitrión de pruebas acerca al cliente con `host_teleport_peer`; las caminatas legales se usan en ciudad y en la fase M.
 - `tools/live_npc_check.gd`: verificación en vivo de la Fase 3 con ventana real (Vulkan/Forward+) y entrada inyectada (Enter, ratón, Espacio), muestreo de sonidos, pico del bus Master y capturas. Se copia a `game/_live_npc_check.gd` y se ejecuta sin `--headless` con `LIVE_OUT=<carpeta>`. Resultado (22/12/2026): **40/40 PASS**, 10 sonidos reproducidos (`loot_open`, `pickup`, `creature_attack`, `player_hurt`, `swing`, `hit`, `creature_hurt`, `creature_death`, `take_all`, `aureus`), pico del bus Master 0.6 dB; capturas revisadas a ojo.
-- `tools/live_net_check.gd`: anfitrión headless junto a Torvald (asigna 100 Aureus de prueba al cliente) + cliente de red con ventana real (Vulkan/Forward+), copiado a `game/_live_net_check.gd` y ejecutado con `TEST_ROLE=host` (con `--headless`) y `TEST_ROLE=client` (sin `--headless`, con `LIVE_OUT=<carpeta>`). Resultado (22/12/2026): **16/16 PASS** (cliente conectado, anfitrión remoto dibujado, aviso del HUD, diálogo, misión, tienda, compra 100 → 82 y venta 82 → 89 validados por el anfitrión); 4 capturas revisadas a ojo.
+- `tools/live_net_check.gd`: anfitrión headless junto a Torvald (asigna 100 Aureus de prueba al cliente, le invita a un grupo y le envía un mensaje de chat tras la compra) + cliente de red con ventana real (Vulkan/Forward+), copiado a `game/_live_net_check.gd` y ejecutado con `TEST_ROLE=host` (con `--headless`) y `TEST_ROLE=client` (sin `--headless`, con `LIVE_OUT=<carpeta>`). El cliente pide el teletransporte al punto 1 (Plaza Mayor) con `c2s_warp` y camina legalmente hasta Torvald (rejilla 1 m + BFS + pasos ≤ 0.2 m, 11 m/s). Resultado (22/12/2026): **29/29 PASS** (cliente conectado, teletransporte y caminata aceptados, anfitrión remoto dibujado, aviso del HUD, diálogo, misión, tienda, compra 100 → 82 y venta 82 → 89, chat global recibido y enviado, invitación de grupo, Aceptar con clic crea el grupo de 2, mensaje `/g` de grupo y cierre con Esc); capturas 30–38 generadas, revisadas a ojo las 34 y 36–38 (las 30–33 se revisaron en la sesión anterior; la 35 no se revisó).
 - `tools/live_levelup_check.gd`: verificación en vivo de la Fase 4 con ventana real y entrada inyectada (E, Esc y clic en Continuar); se copia a `game/_live_levelup_check.gd` y se ejecuta sin `--headless` con `LIVE_OUT=<carpeta>`. Resultado (22/12/2026): **16/16 PASS** (nivel 1 → 2 → 3 → 10 con `add_xp`, HUD con barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y con Esc); 5 capturas revisadas a ojo y borradas.
 - `tools/test_save.gd`: prueba de persistencia de la Fase 5 con 2 procesos que comparten `AETHERION_SAVE_DIR` (copiar a `game/_test_save.gd`, `--headless`, `-- --name Prueba`). `SAVE_PHASE=write` crea el personaje con las funciones del juego (daga equipada, hierba x3, 150 Aureus, nivel 2 con 18/150 XP, misión activa 1/1, aspecto y 3 derrotas) y sale con `quit()` sin llamar a `save_now()` (autoguardado al cerrar); `SAVE_PHASE=read` arranca en un proceso nuevo y comprueba que todo se cargó del disco y que "Partida cargada" avisa. Resultado (22/12/2026): **write 8/8 + read 12/12 = 20/20 PASS**. El archivo `aetherion.db` resultante se validó con Python `sqlite3` 3.50.4: `PRAGMA integrity_check` = `ok`, `sqlite_master` con las 5 tablas y lectura SQL de todas las filas del perfil. Prueba de estrés temporal del códec (no guardada): 30 perfiles × 35 objetos → 17 páginas, 1015 filas en `inventory`, raíz interior 0x05, `integrity_check` = `ok`; base mínima con tablas vacías: `ok`.
 - `tools/live_save_check.gd`: verificación en vivo de la Fase 5 con ventana real en 2 procesos (`SAVE_PHASE=write|read`, `AETHERION_SAVE_DIR` y `LIVE_OUT`); se copia a `game/_live_save_check.gd` y se ejecuta sin `--headless`. Resultado (22/12/2026): **16/16 PASS** (write 6/6: ventana de nivel cerrada con Esc, HUD "Guardado: viajero" y cierre sin `save_now()`; read 10/10: nivel, XP, Aureus, inventario, equipo, misión, aspecto, aviso de partida cargada y ventana de personaje con E); 3 capturas revisadas a ojo y borradas.
@@ -723,15 +777,15 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 ## 15. Limitaciones y pendientes conocidos
 
 1. **Fase 3 mínima**: 2 NPC fijos sin horarios, 1 misión (`caza_grendar`, no repetible) y 1 tienda (`herreria`). Desde la Fase 5 las misiones y el inventario sí se guardan en local para un jugador y el anfitrión. No hay comercio entre jugadores ni más misiones, NPC o tiendas. En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) y rechaza vender lo que no esté en él; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra sí valida cercanía, stock y saldo, con reembolso si no cabe. La Fase 4 es mínima: solo experiencia y niveles (sin clases, profesiones, fabricación, comercio entre jugadores ni reputación); el nivel y la XP se guardan en local desde la Fase 5.
-2. **Sin cuentas, chat ni persistencia de clientes**: el guardado es local por perfil en SQLite (Fase 5, `user://saves/aetherion.db`) para un jugador y el anfitrión; los clientes de red no cargan ni guardan su personaje (al cerrar pierden lo que el anfitrión les dio durante la partida). No se guarda la posición en el mundo ni el estado del mundo/criaturas; el perfil depende de `--name` (cambiar de nombre o de carpeta de usuario empieza un perfil nuevo). No hay servidor dedicado sin ventana.
+2. **Sin cuentas ni persistencia de clientes**: el guardado es local por perfil en SQLite (Fase 5, `user://saves/aetherion.db`) para un jugador y el anfitrión; los clientes de red no cargan ni guardan su personaje (al cerrar pierden lo que el anfitrión les dio durante la partida). El chat y los grupos existen en red, pero no hay amigos, canales privados, historial persistente ni moderación. No se guarda la posición en el mundo ni el estado del mundo/criaturas; el perfil depende de `--name` (cambiar de nombre o de carpeta de usuario empieza un perfil nuevo). No hay comercio seguro ni servidor dedicado sin ventana.
 3. **Sin música ni sonido ambiental**: solo hay 13 efectos de sonido sintetizados (WAV locales); no hay volumen configurable ni ajuste de audio en la interfaz.
 4. **Animaciones de criaturas provisionales**: las columnas de ataque (14–17) y golpe (18–19) se derivan de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento. El retrato del monstruo es el primer fotograma de su hoja. El jefe comparte hoja con el trol.
 5. **Ataque sin dirección**: el golpe del jugador (y el de `hit_creature`) impacta a la criatura viva más cercana dentro del alcance, mire hacia donde mire.
 6. **IA sin colisiones ni navegación**: las criaturas pueden cruzar props o el estanque al perseguir. No hay ataques a distancia ni habilidades.
-7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes, incluida la bonificación de nivel); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
+7. **Anticheat limitado**: el anfitrión valida la posición (velocidad máxima 12,5 m/s con margen de 0,75 m y crédito de retraso de 0,35 s, suelo pisable, `town.blocked` en el punto de llegada y teletransportes solo por `c2s_warp` o reaparición), pero no comprueba la trayectoria intermedia ni las estadísticas declaradas por el cliente (con topes, incluida la bonificación de nivel). Los clientes podrían pedir botín dentro de la distancia que permita su posición aceptada.
 8. **Equipo no visible en otros jugadores**: los remotos solo muestran el aspecto (ropa/peinado/máscara/montura), no armadura, casco, escudo ni arma.
 9. **Detalles de inventario**: los objetos equipados ocupan espacio en el inventario pero no se muestran en la mochila; la ventana de botín y la de personaje muestran contadores distintos (`inventory.size()` vs `bag_entries().size()`). El botín de una criatura puede superar las 15 entradas visibles en la ventana (solo TOMAR TODO las recoge todas).
-10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40 PASS: diálogo, misión, tienda, historias y 10 sonidos en el bus Master), Fase 4 (`tools/live_levelup_check.gd`, 16/16 PASS: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc), Fase 5 (`tools/live_save_check.gd`, 16/16 PASS en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto) y un cliente de red con ventana real (`tools/live_net_check.gd`, 16/16 PASS: anfitrión visible, diálogo, misión, compra y venta). Faltan escucha humana del volumen, un ratón físico real y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
+10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40 PASS: diálogo, misión, tienda, historias y 10 sonidos en el bus Master), Fase 4 (`tools/live_levelup_check.gd`, 16/16 PASS: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc), Fase 5 (`tools/live_save_check.gd`, 16/16 PASS en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto) y un cliente de red con ventana real (`tools/live_net_check.gd`, 29/29 PASS: teletransporte al punto 1, caminata legal hasta Torvald, anfitrión visible, diálogo, misión, compra y venta, chat global y de grupo; capturas 34 y 36–38 revisadas). Faltan escucha humana del volumen, un ratón físico real y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
 11. **Semilla fija** (`rng.seed = 20261221`) en `life.gd`: el orden de botín/patrulla se repite igual en cada partida nueva.
 12. **No hay anti-duplicación de nombres** ni sala de espera; el primer cliente que se conecta es el anfitrión y los demás se unen con `--join`.
 

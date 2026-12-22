@@ -681,6 +681,43 @@ func _initialize() -> void:
             da.remove(fn)
         DirAccess.remove_absolute(ProjectSettings.globalize_path(save_test_dir))
 
+    # ---------- 11. Fase 5: chat y grupos (un jugador, sin red) ----------
+    check(scene.chat_log.is_empty() and scene.chat_win != null and scene.group_win != null, "ventanas y registro de chat creados")
+    check(scene.sanitize_chat_text("  hola\nmundo\t" + "x".repeat(200)).length() == 140 and scene.sanitize_chat_text("a\nb").find("\n") < 0 and scene.sanitize_chat_text("   ") == "", "texto de chat saneado (140 caracteres, sin controles)")
+    check(scene.send_chat("hola a todos") and scene.chat_log.size() == 1 and str(scene.chat_log[0]["text"]) == "hola a todos" and int(scene.chat_log[0]["pid"]) == 1 and str(scene.chat_log[0]["name"]) == "Viajero", "chat local global en un jugador")
+    var ev_y := InputEventKey.new()
+    ev_y.keycode = KEY_Y
+    ev_y.pressed = true
+    scene._unhandled_key_input(ev_y)
+    await process_frame
+    check(scene.chat_win.is_open(), "Y abre el campo de chat")
+    scene.chat_win.set_text("desde la ventana")
+    check(scene.chat_win.submit() and not scene.chat_win.is_open(), "Enter envia el mensaje y cierra el campo")
+    check(scene.chat_log.size() == 2 and str(scene.chat_log[1]["text"]) == "desde la ventana", "el mensaje enviado queda en el registro")
+    scene.open_chat()
+    var ev_esc := InputEventKey.new()
+    ev_esc.keycode = KEY_ESCAPE
+    ev_esc.pressed = true
+    scene.chat_win._input(ev_esc)
+    check(not scene.chat_win.is_open(), "Esc cierra el campo de chat")
+    clear_msg(scene)
+    check(not scene.send_chat("/g solo grupo") and has_msg(scene, "No estás en un grupo") and scene.chat_log.size() == 2, "/g sin grupo se rechaza y avisa")
+    check(not scene.send_chat("   ") and scene.chat_log.size() == 2, "mensaje vacio ignorado")
+    var ev_p := InputEventKey.new()
+    ev_p.keycode = KEY_P
+    ev_p.pressed = true
+    scene._unhandled_key_input(ev_p)
+    await process_frame
+    check(scene.group_win.visible and scene.my_group_members().is_empty() and scene.group_players().is_empty(), "P abre la ventana de grupo (sin grupo, sin jugadores)")
+    check(scene.any_modal_open(), "la ventana de grupo cuenta como ventana abierta")
+    scene.group_win.on_press(scene.group_win.action_rect("close").get_center())
+    await process_frame
+    check(not scene.group_win.visible, "Cerrar cierra la ventana de grupo")
+    clear_msg(scene)
+    scene.group_do("invite", 2)
+    check(has_msg(scene, "solo funcionan en red") and scene.my_group_members().is_empty(), "group_do en un jugador avisa de que requiere red")
+    check(scene.my_group_id() == 0 and scene.group_pending_invite().is_empty(), "sin grupo en un jugador")
+
     print("== RESULTADO: %d comprobaciones, %d fallos == " % [checks, fails])
     print("TESTS ", "PASS" if fails == 0 else "FAIL")
     quit(0 if fails == 0 else 1)

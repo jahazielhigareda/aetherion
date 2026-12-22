@@ -12,9 +12,20 @@ const ShopWindow = preload("res://shop_window.gd")
 const Quests = preload("res://quests.gd")
 const LevelUpWindow = preload("res://levelup_window.gd")
 const SaveGame = preload("res://save_game.gd")
+const ChatWindow = preload("res://chat_window.gd")
+const GroupWindow = preload("res://group_window.gd")
 const TALK_REACH := 3.0
 const LEVELUP_SHOW_TIME := 5.0
 const AUTOSAVE_INTERVAL := 10.0
+const CHAT_MAX_LEN := 140
+const CHAT_HISTORY := 40
+const CHAT_MIN_INTERVAL_MS := 350
+const GROUP_MAX := 4
+const GROUP_INVITE_MS := 15000
+const NET_MAX_SPEED := 12.5
+const NET_MOVE_MARGIN := 0.75
+const NET_LAG_CREDIT := 0.35
+const NET_WARP_GRACE_MS := 600
 const GameData = preload("res://game_data.gd")
 const Sfx = preload("res://sfx.gd")
 const HERO_CELL := 32
@@ -84,6 +95,8 @@ var npc_win
 var shop_win
 var levelup_win
 var levelup_t := 0.0
+var chat_win
+var group_win
 var quests
 var talk_npc_id := ""
 var shop_npc_id := ""
@@ -123,6 +136,18 @@ var peer_vitals := {}
 var pending_pickups := {}
 var pickup_seq := 0
 var loot_batch := {"active": false, "total": 0, "got": 0, "aureus": 0, "left": 0, "pending": 0, "t": 0.0}
+
+# Fase 5: chat, grupos y validación de movimiento en el anfitrión
+var chat_log: Array = []
+var chat_last_ms := {}
+var groups := {}
+var peer_group := {}
+var group_invites := {}
+var group_seq := 0
+var group_view := {}
+var peer_move := {}
+var peer_grace := {}
+var move_rejects := {}
 
 func _ready():
     parse_args()
@@ -218,6 +243,14 @@ func _ready():
     levelup_win = LevelUpWindow.new()
     levelup_win.game = self
     layer.add_child(levelup_win)
+    chat_win = ChatWindow.new()
+    chat_win.game = self
+    chat_win.size = Vector2(1280, 720)
+    layer.add_child(chat_win)
+    group_win = GroupWindow.new()
+    group_win.game = self
+    group_win.size = Vector2(1280, 720)
+    layer.add_child(group_win)
     fade_rect = ColorRect.new()
     fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
     fade_rect.size = Vector2(1280, 720)
@@ -1138,7 +1171,7 @@ func any_npc_window_open() -> bool:
 
 
 func any_modal_open() -> bool:
-    return equip_open or (win != null and win.visible) or (loot_win != null and loot_win.visible) or any_npc_window_open()
+    return equip_open or (win != null and win.visible) or (loot_win != null and loot_win.visible) or any_npc_window_open() or (group_win != null and group_win.visible)
 
 
 func close_talk() -> void:
@@ -1167,6 +1200,8 @@ func interact_npc(force_id: String = "") -> void:
         win.close()
         equip_open = false
     close_loot()
+    if group_win != null and group_win.visible:
+        group_win.close()
     talk_npc_id = id
     _sfx_play("loot_open", -5.0)
     show_dialogue_node("greet")
@@ -1544,11 +1579,36 @@ func request_shop_sell(item_id: String) -> bool:
 
 # ---------- ventanas e input ----------
 
+func toggle_group_window() -> void:
+    if group_win == null:
+        return
+    if group_win.visible:
+        close_group_window()
+        return
+    if not player_can_act():
+        return
+    close_loot()
+    close_talk()
+    if win != null and win.visible:
+        win.close()
+        equip_open = false
+    group_win.open()
+    refresh(0.0)
+
+
+func close_group_window() -> void:
+    if group_win != null and group_win.visible:
+        group_win.close()
+        refresh(0.0)
+
+
 func toggle_window(tab_name: String) -> void:
     if win == null or not player_can_act():
         return
     close_loot()
     close_talk()
+    if group_win != null and group_win.visible:
+        group_win.close()
     if win.visible and win.tab == tab_name:
         win.close()
     else:
@@ -1558,11 +1618,17 @@ func toggle_window(tab_name: String) -> void:
 
 func _unhandled_key_input(event):
     if not event.pressed or event.echo: return
+    if chat_win != null and chat_win.is_open():
+        return
     if levelup_win != null and levelup_win.visible and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_E]:
         _close_level_up()
         refresh(0.)
         return
     if event.keycode == KEY_ESCAPE:
+        if group_win != null and group_win.visible:
+            close_group_window()
+            refresh(0.)
+            return
         if any_npc_window_open():
             close_talk()
             refresh(0.)
@@ -1576,6 +1642,12 @@ func _unhandled_key_input(event):
             equip_open = false
             refresh(0.)
             return
+    if event.keycode == KEY_Y:
+        open_chat()
+        return
+    if event.keycode == KEY_P:
+        toggle_group_window()
+        return
     if event.keycode == KEY_X:
         if any_npc_window_open():
             close_talk()
@@ -1620,8 +1692,16 @@ func _unhandled_key_input(event):
     match event.keycode:
         KEY_F: rig.depth_enabled = not rig.depth_enabled
         KEY_B: overview = not overview
-        KEY_R: warp(0)
-        KEY_N: warp(location+1)
+        KEY_R:
+            if net_mode == "join":
+                rpc_id(1, "c2s_warp", 0)
+            else:
+                warp(0)
+        KEY_N:
+            if net_mode == "join":
+                rpc_id(1, "c2s_warp", (location + 1) % world.spots.size())
+            else:
+                warp(location+1)
         KEY_C: cycle_look("clothes", LOOK_CLOTHES)
         KEY_V: cycle_look("hair", LOOK_HAIRS)
         KEY_Q: cycle_look("hair_color", LOOK_HAIR_COLORS)
@@ -1646,6 +1726,8 @@ func _physics_process(delta):
     var d := Input.get_vector("ui_left","ui_right","ui_up","ui_down")
     d += Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
     if not player_can_act():
+        d = Vector2.ZERO
+    if chat_win != null and chat_win.is_open():
         d = Vector2.ZERO
     motion = "idle"
     if d.length_squared()>.001:
@@ -1806,6 +1888,9 @@ func refresh(delta: float):
         hud.title = LOOK_OUTFIT_NAMES[look["outfit"]]
         hud.env_title = "%s  ·  %s" % [world.name, preset]
         hud.env_lines = [life.status_text(), "Red: %s" % net_status]
+        var group_now := my_group_members()
+        if group_now.size() >= 2:
+            hud.env_lines.append("Grupo: %d jugadores" % group_now.size())
         hud.look_lines = [
             "Aspecto: %s  ·  Ropa: %s" % [LOOK_OUTFIT_NAMES[look["outfit"]], LOOK_CLOTHES_NAMES[look["clothes"]]],
             "Peinado: %s (%s)  ·  Máscara: %s" % [LOOK_HAIR_NAMES[look["hair"]], LOOK_HAIR_COLOR_NAMES[look["hair_color"]], LOOK_MASK_NAMES[look["mask"]]],
@@ -1815,8 +1900,8 @@ func refresh(delta: float):
         hud.debug_line = "Altura %.1f m  ·  Enfoque %s  ·  Guardado: %s" % [point.y, "activado" if rig.lens.dof_blur_far_enabled else "apagado", save_label]
         hud.controls = [
             "WASD/flechas: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
-            "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   1-7: ambiente   ·   Esc: cerrar",
-            "C/V/Q/M/G: aspecto rápido   ·   Enter: hablar con NPC   ·   Clic en cadáver, bolsa o NPC: interactuar",
+            "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   Y: chat   ·   P: grupo   ·   Esc: cerrar",
+            "C/V/Q/M/G: aspecto rápido   ·   1-7: ambiente   ·   Enter: hablar con NPC   ·   Clic en cadáver, bolsa o NPC: interactuar",
         ]
         hud.near_hint = ""
         if player_can_act() and not any_modal_open():
@@ -1954,8 +2039,14 @@ func on_peer_joined(id: int) -> void:
     for pid in net_states:
         var s: Dictionary = net_states[pid]
         rpc_id(id, "s2c_state", pid, s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")))
+    _host_group_sync()
 
 func on_peer_left(id: int) -> void:
+    _host_group_forget(id)
+    chat_last_ms.erase(id)
+    peer_move.erase(id)
+    peer_grace.erase(id)
+    move_rejects.erase(id)
     net_states.erase(id)
     peer_vitals.erase(id)
     quests_remote.erase(id)
@@ -1982,6 +2073,7 @@ func on_peer_left(id: int) -> void:
         _on_loot_changed()
     remove_remote(id)
     rpc("s2c_gone", id)
+    _host_group_sync()
     net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
 
 func net_tick() -> void:
@@ -2039,11 +2131,15 @@ func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", st
     var safe_anim: String = anim if HERO_ANIMS.has(anim) else "idle"
     var safe_dir: int = posmod(dir, 8)
     var safe_name: String = str(v["name"])
-    net_states[sender] = {"pos": pos, "dir": safe_dir, "anim": safe_anim, "name": safe_name, "look": code, "state": state_code, "stats": stats}
-    upsert_remote(sender, pos, safe_dir, safe_anim, safe_name, code, state_code)
+    var old_name: String = str(net_states.get(sender, {}).get("name", ""))
+    var accepted: Vector3 = _host_accept_position(sender, pos, state_code)
+    if old_name != "" and old_name != safe_name:
+        _host_group_sync()
+    net_states[sender] = {"pos": accepted, "dir": safe_dir, "anim": safe_anim, "name": safe_name, "look": code, "state": state_code, "stats": stats}
+    upsert_remote(sender, accepted, safe_dir, safe_anim, safe_name, code, state_code)
     for pid in multiplayer.get_peers():
         if pid != sender:
-            rpc_id(pid, "s2c_state", sender, pos, safe_dir, safe_anim, safe_name, code, state_code)
+            rpc_id(pid, "s2c_state", sender, accepted, safe_dir, safe_anim, safe_name, code, state_code)
 
 @rpc("authority", "call_remote", "reliable")
 func s2c_state(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE") -> void:
@@ -2054,6 +2150,496 @@ func s2c_state(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code
 @rpc("authority", "call_remote", "reliable")
 func s2c_gone(pid: int) -> void:
     remove_remote(pid)
+
+
+# ---------- chat y grupos (Fase 5) ----------
+
+func sanitize_chat_text(raw: String) -> String:
+    var out := ""
+    for i in raw.length():
+        var c := raw.unicode_at(i)
+        if c < 32 or c == 127:
+            out += " "
+        else:
+            out += raw[i]
+    var cut: String = out.strip_edges().substr(0, CHAT_MAX_LEN)
+    return cut.strip_edges()
+
+
+func chat_name_for(pid: int) -> String:
+    if pid == 1:
+        return net_name
+    if peer_vitals.has(pid):
+        return str(peer_vitals[pid].get("name", "Jugador"))
+    return "Jugador"
+
+
+func _push_chat(channel: String, pid: int, from_name: String, text: String) -> void:
+    chat_log.append({"channel": channel, "pid": pid, "name": from_name, "text": text})
+    while chat_log.size() > CHAT_HISTORY:
+        chat_log.pop_front()
+
+
+# Envía un mensaje del jugador local. "/g texto" escribe en el canal del grupo.
+func send_chat(raw: String) -> bool:
+    var text: String = raw.strip_edges()
+    var channel := "all"
+    if text.to_lower().begins_with("/g "):
+        channel = "group"
+        text = text.substr(3)
+    text = sanitize_chat_text(text)
+    if text == "":
+        return false
+    if channel == "group" and my_group_id() == 0:
+        notify("No estás en un grupo", Color("b8ae94"), 2.2)
+        return false
+    if net_mode == "join":
+        rpc_id(1, "c2s_chat", channel, text)
+    elif net_mode == "host":
+        _host_chat(1, channel, text)
+    else:
+        _push_chat("all", 1, net_name, text)
+    return true
+
+
+func _host_chat(pid: int, channel: String, raw: String) -> void:
+    if net_mode != "host":
+        return
+    var now := Time.get_ticks_msec()
+    if pid != 1 and now - int(chat_last_ms.get(pid, -1000000)) < CHAT_MIN_INTERVAL_MS:
+        return
+    var text: String = sanitize_chat_text(raw)
+    if text == "":
+        return
+    var nm: String = chat_name_for(pid)
+    if channel == "group":
+        var gid: int = _peer_group_id(pid)
+        if gid == 0:
+            return
+        chat_last_ms[pid] = now
+        _push_chat("group", pid, nm, text)
+        for m in _group_member_pids(gid):
+            if int(m) != 1:
+                rpc_id(int(m), "s2c_chat", "group", pid, nm, text)
+        return
+    chat_last_ms[pid] = now
+    _push_chat("all", pid, nm, text)
+    for p in multiplayer.get_peers():
+        rpc_id(int(p), "s2c_chat", "all", pid, nm, text)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_chat(channel: String, text: String) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    if channel != "all" and channel != "group":
+        return
+    _host_chat(sender, channel, text)
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_chat(channel: String, pid: int, from_name: String, text: String) -> void:
+    if net_mode != "join":
+        return
+    if channel != "all" and channel != "group":
+        return
+    _push_chat(channel, pid, from_name, sanitize_chat_text(text))
+
+
+func open_chat() -> void:
+    if chat_win == null or chat_win.is_open():
+        return
+    if group_win != null and group_win.visible:
+        group_win.close()
+    chat_win.open_input()
+
+
+func group_max() -> int:
+    return GROUP_MAX
+
+
+# ---------- grupos: autoridad en el anfitrión y espejo en el cliente ----------
+
+func _host_pid_exists(pid: int) -> bool:
+    if pid == 1:
+        return true
+    return pid > 1 and peer_vitals.has(pid) and multiplayer.get_peers().has(pid)
+
+
+func _notify_pid(pid: int, text: String, color: Color = Color("f2e6c8"), secs: float = 2.8) -> void:
+    if pid == 1:
+        notify(text, color, secs)
+    elif net_mode == "host" and _host_pid_exists(pid):
+        rpc_id(pid, "s2c_notify", text, color, secs)
+
+
+func _peer_group_id(pid: int) -> int:
+    if net_mode == "host":
+        return int(peer_group.get(pid, 0))
+    if net_mode == "join":
+        var pg: Dictionary = group_view.get("peer_group", {})
+        return int(pg.get(pid, 0))
+    return 0
+
+
+func my_group_id() -> int:
+    return _peer_group_id(local_actor_id())
+
+
+func _group_leader(gid: int) -> int:
+    var gs: Dictionary = groups if net_mode == "host" else group_view.get("groups", {})
+    var g: Dictionary = gs.get(gid, {})
+    return int(g.get("leader", 0))
+
+
+func _group_member_pids(gid: int) -> Array:
+    var gs: Dictionary = groups if net_mode == "host" else group_view.get("groups", {})
+    var g: Dictionary = gs.get(gid, {})
+    var ms: Array = g.get("members", [])
+    return ms
+
+
+func _group_name(pid: int) -> String:
+    if net_mode == "join":
+        var names: Dictionary = group_view.get("names", {})
+        if names.has(pid):
+            return str(names[pid])
+        if remote_actors.has(pid):
+            return str(remote_actors[pid].get("name", "Jugador"))
+        return "Anfitrión" if pid == 1 else "Jugador"
+    if pid == 1:
+        return net_name
+    if peer_vitals.has(pid):
+        return str(peer_vitals[pid].get("name", "Jugador"))
+    return "Jugador"
+
+
+func my_group_members() -> Array:
+    var out: Array = []
+    if net_mode == "":
+        return out
+    var gid: int = my_group_id()
+    if gid == 0:
+        return out
+    var leader: int = _group_leader(gid)
+    for pid in _group_member_pids(gid):
+        out.append({"pid": int(pid), "name": _group_name(int(pid)), "leader": int(pid) == leader})
+    return out
+
+
+# Otros jugadores conectados: pid, nombre y estado respecto a tu grupo (free/same/other).
+func group_players() -> Array:
+    var out: Array = []
+    if net_mode == "":
+        return out
+    var me: int = local_actor_id()
+    var pids: Array = [1]
+    if net_mode == "host":
+        for p in multiplayer.get_peers():
+            pids.append(int(p))
+    else:
+        for p in remote_actors.keys():
+            pids.append(int(p))
+    var my_gid: int = my_group_id()
+    for pid in pids:
+        if int(pid) == me or out.any(func(e): return int(e["pid"]) == int(pid)):
+            continue
+        var gid: int = _peer_group_id(int(pid))
+        var status := "free"
+        if gid != 0:
+            status = "same" if gid == my_gid else "other"
+        out.append({"pid": int(pid), "name": _group_name(int(pid)), "status": status})
+    out.sort_custom(func(a, b): return int(a["pid"]) < int(b["pid"]))
+    return out
+
+
+func group_pending_invite() -> Dictionary:
+    if net_mode == "host":
+        if not group_invites.has(1):
+            return {}
+        var inv: Dictionary = group_invites[1]
+        if int(inv.get("expires", 0)) <= Time.get_ticks_msec():
+            return {}
+        var fr := int(inv.get("from", 0))
+        if not _host_pid_exists(fr):
+            return {}
+        return {"from": fr, "name": _group_name(fr)}
+    if net_mode == "join":
+        var inv2: Dictionary = group_view.get("invite", {})
+        if inv2.is_empty():
+            return {}
+        return {"from": int(inv2.get("from", 0)), "name": str(inv2.get("name", "Jugador"))}
+    return {}
+
+
+# Acción del jugador local: invite (target = pid), accept, decline o leave.
+func group_do(action: String, target: int = 0) -> void:
+    if net_mode == "":
+        notify("Los grupos solo funcionan en red", Color("b8ae94"), 2.2)
+        return
+    if net_mode == "join":
+        rpc_id(1, "c2s_group", action, target)
+    else:
+        _host_group_action(1, action, target)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_group(action: String, target: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0:
+        return
+    _host_group_action(sender, action, target)
+
+
+func _host_group_state_for(pid: int) -> Dictionary:
+    var names := {}
+    names[1] = net_name
+    for p in multiplayer.get_peers():
+        names[int(p)] = chat_name_for(int(p))
+    var invite := {}
+    var now := Time.get_ticks_msec()
+    if group_invites.has(pid):
+        var inv: Dictionary = group_invites[pid]
+        var fr := int(inv.get("from", 0))
+        if int(inv.get("expires", 0)) > now and _host_pid_exists(fr):
+            invite = {"from": fr, "name": str(names.get(fr, "Jugador"))}
+        else:
+            group_invites.erase(pid)
+    return {"groups": groups.duplicate(true), "peer_group": peer_group.duplicate(true), "names": names, "invite": invite}
+
+
+func _host_group_sync() -> void:
+    if net_mode != "host":
+        return
+    var now := Time.get_ticks_msec()
+    for t in group_invites.keys():
+        var inv: Dictionary = group_invites[t]
+        if int(inv.get("expires", 0)) <= now or not _host_pid_exists(int(t)) or not _host_pid_exists(int(inv.get("from", 0))):
+            group_invites.erase(t)
+    for p in multiplayer.get_peers():
+        rpc_id(int(p), "s2c_group", _host_group_state_for(int(p)))
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_group(state: Dictionary) -> void:
+    if net_mode != "join":
+        return
+    var prev_inv: Dictionary = group_pending_invite()
+    group_view = state
+    var inv: Dictionary = group_pending_invite()
+    if not inv.is_empty() and (prev_inv.is_empty() or int(prev_inv.get("from", 0)) != int(inv.get("from", 0))):
+        notify("Invitación de grupo de %s · pulsa P para responder" % str(inv.get("name", "Jugador")), Color("9ce8ec"), 3.6)
+
+
+func _host_group_action(pid: int, action: String, target: int) -> void:
+    if net_mode != "host" or not _host_pid_exists(pid):
+        return
+    if action == "invite":
+        var t := int(target)
+        if t == pid or not _host_pid_exists(t):
+            return
+        var g_inv: int = _peer_group_id(pid)
+        if g_inv != 0 and (groups.get(g_inv, {}).get("members", []) as Array).size() >= GROUP_MAX:
+            _notify_pid(pid, "El grupo está lleno", Color("ffb35c"), 2.4)
+            return
+        if _peer_group_id(t) != 0:
+            _notify_pid(pid, "%s ya está en un grupo" % _group_name(t), Color("ffb35c"), 2.4)
+            return
+        group_invites[t] = {"from": pid, "expires": Time.get_ticks_msec() + GROUP_INVITE_MS}
+        _notify_pid(pid, "Invitación de grupo enviada a %s" % _group_name(t), Color("ffd27a"), 2.6)
+        if t == 1:
+            notify("Invitación de grupo de %s · pulsa P para responder" % _group_name(pid), Color("9ce8ec"), 3.6)
+        _host_group_sync()
+    elif action == "accept":
+        if not group_invites.has(pid):
+            _notify_pid(pid, "No tienes invitaciones pendientes", Color("b8ae94"), 2.2)
+            return
+        var inv: Dictionary = group_invites[pid]
+        var inviter := int(inv.get("from", 0))
+        group_invites.erase(pid)
+        if not _host_pid_exists(inviter):
+            _notify_pid(pid, "La invitación ya no es válida", Color("ffb35c"), 2.4)
+            _host_group_sync()
+            return
+        if _peer_group_id(pid) != 0:
+            _notify_pid(pid, "Ya estás en un grupo", Color("ffb35c"), 2.4)
+            _host_group_sync()
+            return
+        var gid: int = _peer_group_id(inviter)
+        if gid == 0:
+            group_seq += 1
+            gid = group_seq
+            groups[gid] = {"leader": inviter, "members": [inviter]}
+            peer_group[inviter] = gid
+        var members: Array = groups[gid]["members"]
+        if members.size() >= GROUP_MAX:
+            _notify_pid(pid, "El grupo está lleno", Color("ffb35c"), 2.4)
+            _notify_pid(inviter, "El grupo está lleno", Color("ffb35c"), 2.4)
+            _host_group_sync()
+            return
+        members.append(pid)
+        peer_group[pid] = gid
+        _notify_pid(pid, "Te has unido al grupo", Color("9ce8ec"), 2.8)
+        for m in members:
+            if int(m) != pid:
+                _notify_pid(int(m), "%s se ha unido al grupo" % _group_name(pid), Color("9ce8ec"), 2.8)
+        _host_group_sync()
+    elif action == "decline":
+        if group_invites.has(pid):
+            var inviter2 := int(group_invites[pid].get("from", 0))
+            group_invites.erase(pid)
+            if _host_pid_exists(inviter2):
+                _notify_pid(inviter2, "%s ha rechazado la invitación" % _group_name(pid), Color("b8ae94"), 2.4)
+            _notify_pid(pid, "Invitación rechazada", Color("b8ae94"), 2.2)
+            _host_group_sync()
+    elif action == "leave":
+        if _peer_group_id(pid) != 0:
+            _host_group_remove(pid)
+            _host_group_sync()
+
+
+# Saca a pid de su grupo: si queda uno solo se disuelve; si se va el líder, pasa al siguiente.
+func _host_group_remove(pid: int, notify_self: bool = true, leaver_name: String = "") -> void:
+    var gid: int = _peer_group_id(pid)
+    if gid == 0:
+        return
+    peer_group.erase(pid)
+    if not groups.has(gid):
+        return
+    var g: Dictionary = groups[gid]
+    var members: Array = g["members"]
+    members.erase(pid)
+    var lname: String = leaver_name if leaver_name != "" else _group_name(pid)
+    if members.size() <= 1:
+        for m in members:
+            peer_group.erase(int(m))
+            _notify_pid(int(m), "El grupo se ha disuelto", Color("b8ae94"), 2.6)
+        groups.erase(gid)
+        if notify_self:
+            _notify_pid(pid, "Has salido del grupo", Color("b8ae94"), 2.4)
+    else:
+        if int(g["leader"]) == pid:
+            g["leader"] = int(members[0])
+            _notify_pid(int(g["leader"]), "Ahora lideras el grupo", Color("ffd27a"), 2.6)
+        for m in members:
+            _notify_pid(int(m), "%s ha salido del grupo" % lname, Color("b8ae94"), 2.6)
+        if notify_self:
+            _notify_pid(pid, "Has salido del grupo", Color("b8ae94"), 2.4)
+
+
+func _host_group_forget(pid: int) -> void:
+    var lname := _group_name(pid)
+    group_invites.erase(pid)
+    for t in group_invites.keys():
+        if int(group_invites[t].get("from", 0)) == pid:
+            group_invites.erase(t)
+    if peer_group.has(pid):
+        _host_group_remove(pid, false, lname)
+
+
+# ---------- validación de movimiento en el anfitrión (Fase 5) ----------
+
+func _valid_peer_pos(pos: Vector3) -> bool:
+    if not (is_finite(pos.x) and is_finite(pos.y) and is_finite(pos.z)):
+        return false
+    if world == null:
+        return true
+    if absf(pos.y) > 200.0:
+        return false
+    if is_inf(ground(pos.x, pos.z, pos.y)):
+        return false
+    if town != null and town.blocked(pos.x, pos.z):
+        return false
+    return true
+
+
+# Devuelve la posición aceptada: limita la velocidad (con margen y crédito de retraso) y exige
+# suelo pisable. Si el cliente salta o sale del mundo, conserva la última posición válida y lo corrige.
+func _host_accept_position(pid: int, pos: Vector3, state_code: String) -> Vector3:
+    var prev: Dictionary = net_states.get(pid, {})
+    if prev.is_empty():
+        if _valid_peer_pos(pos):
+            peer_move[pid] = {"pos": pos, "ms": Time.get_ticks_msec()}
+            return pos
+        var home: Vector3 = respawn_spot_pos()
+        peer_move[pid] = {"pos": home, "ms": Time.get_ticks_msec()}
+        rpc_id(pid, "s2c_pos_correct", home, false)
+        return home
+    var prev_pos: Vector3 = prev.get("pos", pos)
+    if state_code != "ALIVE":
+        return prev_pos
+    var now_ms: int = Time.get_ticks_msec()
+    if peer_grace.has(pid):
+        if now_ms < int(peer_grace[pid]):
+            if _valid_peer_pos(pos) and Vector2(pos.x - prev_pos.x, pos.z - prev_pos.z).length() <= NET_MOVE_MARGIN:
+                peer_move[pid] = {"pos": pos, "ms": now_ms}
+                peer_grace.erase(pid)
+                return pos
+            return prev_pos
+        peer_grace.erase(pid)
+    var tr: Dictionary = peer_move.get(pid, {"ms": now_ms})
+    var elapsed: float = clampf(float(now_ms - int(tr.get("ms", now_ms))) / 1000.0, 0.0, NET_LAG_CREDIT)
+    var allowed: float = NET_MAX_SPEED * elapsed + NET_MOVE_MARGIN
+    var dist: float = Vector2(pos.x - prev_pos.x, pos.z - prev_pos.z).length()
+    if is_finite(dist) and dist <= allowed and _valid_peer_pos(pos):
+        peer_move[pid] = {"pos": pos, "ms": now_ms}
+        return pos
+    move_rejects[pid] = int(move_rejects.get(pid, 0)) + 1
+    rpc_id(pid, "s2c_pos_correct", prev_pos, true)
+    return prev_pos
+
+
+# Teletransporte ordenado por el anfitrión (R/N de un cliente, reaparición o pruebas): fija la
+# posición aceptada, actualiza el actor remoto y manda la corrección sin aviso.
+func host_teleport_peer(pid: int, pos: Vector3) -> void:
+    if net_mode != "host" or pid == 1 or not peer_vitals.has(pid):
+        return
+    var ok_pos: Vector3 = pos
+    if not _valid_peer_pos(ok_pos):
+        ok_pos = respawn_spot_pos()
+    var now_ms := Time.get_ticks_msec()
+    peer_move[pid] = {"pos": ok_pos, "ms": now_ms}
+    peer_grace[pid] = now_ms + NET_WARP_GRACE_MS
+    if net_states.has(pid):
+        net_states[pid]["pos"] = ok_pos
+    if remote_actors.has(pid):
+        var r: Dictionary = remote_actors[pid]
+        r["pos"] = ok_pos
+        r["sprite"].position = ok_pos
+    rpc_id(pid, "s2c_pos_correct", ok_pos, false)
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_pos_correct(pos: Vector3, notice := true) -> void:
+    if net_mode != "join":
+        return
+    if not (is_finite(pos.x) and is_finite(pos.y) and is_finite(pos.z)):
+        return
+    point = pos
+    if notice:
+        notify("Posición corregida por el anfitrión", Color("ffb35c"), 1.8)
+    refresh(0.0)
+
+
+# R y N en un cliente piden al anfitrión el teletransporte a un punto de aparición.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_warp(index: int) -> void:
+    if net_mode != "host" or world == null:
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    if str(peer_vitals[sender]["state"]) != "ALIVE":
+        return
+    if index < 0 or index >= world.spots.size():
+        return
+    var s: Array = world.spots[index]
+    host_teleport_peer(sender, Vector3(float(s[1]), float(s[3]), float(s[2])))
 
 # El anfitrion manda la hora, el dia, el clima y la velocidad del tiempo.
 @rpc("authority", "call_remote", "reliable")
@@ -2564,6 +3150,8 @@ func _update_peer_vitals(delta: float) -> void:
                 v["state"] = "RESPAWNING"
                 v["state_t"] = respawn_transition
                 v["protect_t"] = protect_max + respawn_transition
+                peer_move[int(pid)] = {"pos": pos, "ms": Time.get_ticks_msec()}
+                peer_grace[int(pid)] = Time.get_ticks_msec() + NET_WARP_GRACE_MS
                 rpc_id(int(pid), "s2c_respawn", pos, hp_new, protect_max)
                 rpc("s2c_player_state", int(pid), "RESPAWNING", str(v["name"]), Vector3.ZERO, 0.0, hmax, 0.0, respawn_transition)
                 if net_states.has(pid):
@@ -2578,6 +3166,8 @@ func _update_peer_vitals(delta: float) -> void:
                 v["state"] = "ALIVE"
                 v["hp"] = rhp
                 v["state_t"] = 0.0
+                peer_move[int(pid)] = {"pos": rpos, "ms": Time.get_ticks_msec()}
+                peer_grace[int(pid)] = Time.get_ticks_msec() + NET_WARP_GRACE_MS
                 rpc("s2c_player_state", int(pid), "ALIVE", str(v["name"]), rpos, rhp, rhmax, protect_max, 0.0)
                 if net_states.has(pid):
                     net_states[pid]["pos"] = rpos
