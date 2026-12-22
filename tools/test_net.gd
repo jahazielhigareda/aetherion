@@ -228,7 +228,7 @@ func run_host() -> bool:
     check(await wait_for(func(): return str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", 6.0), "H: mision entregada por el cliente")
     check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 60 and int(hwal(cp).get("earned", -1)) == e0 + 60, 3.0), "H: recompensa de 60 Aureus abonada al cliente (%d -> %d)" % [w0, int(hwal(cp).get("balance", -1))])
     check(await wait_for(func(): return int(hwal(cp).get("spent", -1)) == s0 + 18 and int(hwal(cp).get("balance", -1)) in [w0 + 42, w0 + 49] and scene.pending_buys.is_empty(), 6.0), "H: compra del cliente cobrada (18 Aureus, saldo %d)" % int(hwal(cp).get("balance", -1)))
-    check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("earned", -1)) == e0 + 67, 6.0), "H: venta del cliente abonada (+7 Aureus, saldo %d)" % int(hwal(cp).get("balance", -1)))
+    check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("earned", -1)) == e0 + 67 and int(scene.remote_bags.get(cp, {}).get("daga", 0)) == 0, 6.0), "H: venta del cliente abonada (+7 Aureus, saldo %d, espejo de mochila sin daga)" % int(hwal(cp).get("balance", -1)))
     check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() > 6.0, 9.0), "H: el cliente termina sus comprobaciones y se aleja")
     check(int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("spent", -1)) == s0 + 18 and scene.pending_buys.is_empty() and str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", "H: rechaza compra sin saldo y no duplica la recompensa (saldo %d)" % int(hwal(cp).get("balance", -1)))
     return fails == 0
@@ -505,6 +505,11 @@ func run_client() -> bool:
         scene.shop_win.on_press(scene.shop_win.sell_row_rect(daga_idx % 8).get_center())
         check(await wait_for(func(): return combat.stack_count("daga") == daga0 and combat.aureus == cw0 + 49, 4.0), "C: venta validada: daga vendida y +7 Aureus abonados por el anfitrion (saldo %d)" % combat.aureus)
         check(has_msg("Vendes"), "C: aviso de venta")
+    # el anfitrion rechaza vender algo que el cliente no tiene en la mochila
+    clear_msg()
+    scene.rpc_id(1, "c2s_shop_sell", "espada_acero")
+    check(await wait_for(func(): return has_msg("No tienes ese objeto"), 3.0), "C: el anfitrion rechaza una venta sin tener el objeto")
+    check(combat.aureus == cw0 + 49 and combat.stack_count("espada_acero") == 0, "C: saldo y mochila intactos tras la venta rechazada")
     # el servidor rechaza una compra sin saldo aunque el cliente la pida directamente
     clear_msg()
     scene.rpc_id(1, "c2s_shop_buy", "espada_acero")

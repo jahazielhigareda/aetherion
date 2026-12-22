@@ -83,6 +83,7 @@ var talk_npc_id := ""
 var shop_npc_id := ""
 var quests_remote := {}
 var pending_buys := {}
+var remote_bags := {}
 var buy_seq := 0
 var attack_t := 0.0
 var attack_dir := 0
@@ -1786,6 +1787,8 @@ func on_peer_joined(id: int) -> void:
             "state": "ALIVE", "state_t": 0.0, "protect_t": 0.0, "name": "Invitado",
             "wallet": {"balance": 0, "earned": 0, "spent": 0}, "stats_ready": false,
         }
+    if not remote_bags.has(id):
+        remote_bags[id] = {}
     rpc_id(id, "s2c_wallet", 0, 0, 0)
     rpc_id(id, "s2c_world", life.server_state())
     rpc_id(id, "s2c_creatures", life.creature_snapshot())
@@ -1799,6 +1802,7 @@ func on_peer_left(id: int) -> void:
     net_states.erase(id)
     peer_vitals.erase(id)
     quests_remote.erase(id)
+    remote_bags.erase(id)
     for pb_id in pending_buys.keys():
         if int(pending_buys[pb_id]["pid"]) == id:
             pending_buys.erase(pb_id)
@@ -1851,6 +1855,8 @@ func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", st
             "state": "ALIVE", "state_t": 0.0, "protect_t": 0.0, "name": tag,
             "wallet": {"balance": 0, "earned": 0, "spent": 0}, "stats_ready": false,
         }
+    if not remote_bags.has(sender):
+        remote_bags[sender] = {}
     var v: Dictionary = peer_vitals[sender]
     if stats is Dictionary and not stats.is_empty():
         var new_max := clampf(float(stats.get("hp_max", v["hp_max"])), 1.0, 100000.0)
@@ -2098,6 +2104,8 @@ func c2s_loot_result(pickup_id: int, moved: int) -> void:
     var bag_id: String = str(pk["bag_id"])
     var qty: int = int(pk["qty"])
     var m: int = clampi(moved, 0, qty)
+    if m > 0:
+        _remote_bag_add(sender, str(pk["item_id"]), m)
     if life.loot_bags.has(bag_id):
         var bag: Dictionary = life.loot_bags[bag_id]
         bag["pending"] = maxi(0, int(bag.get("pending", 0)) - 1)
@@ -2277,7 +2285,10 @@ func c2s_shop_buy_result(seq: int, moved: int) -> void:
     if int(pb["pid"]) != sender:
         return
     pending_buys.erase(seq)
-    if moved >= 1 or not peer_vitals.has(sender):
+    if moved >= 1:
+        _remote_bag_add(sender, str(pb["item_id"]), 1)
+        return
+    if not peer_vitals.has(sender):
         return
     var w: Dictionary = peer_vitals[sender]["wallet"]
     w["balance"] = int(w["balance"]) + int(pb["price"])
@@ -2286,8 +2297,33 @@ func c2s_shop_buy_result(seq: int, moved: int) -> void:
     rpc_id(sender, "s2c_wallet", int(w["balance"]), int(w["earned"]), int(w["spent"]))
 
 
-# Venta: el anfitrión valida la cercanía y el precio de venta (40 % de data.json) y abona
-# el Aureus; el cliente quita el objeto de su mochila al recibir s2c_shop_sell.
+# Espejo en el anfitrión de la mochila vendible de cada cliente: suma lo que el anfitrión
+# entrega (botín confirmado en c2s_loot_result y compras confirmadas en c2s_shop_buy_result)
+# y resta lo vendido. No conoce los objetos equipados por el cliente.
+func _remote_bag_add(pid: int, item_id: String, qty: int) -> void:
+    if qty <= 0 or item_id == "":
+        return
+    if not remote_bags.has(pid):
+        remote_bags[pid] = {}
+    var bag: Dictionary = remote_bags[pid]
+    bag[item_id] = int(bag.get(item_id, 0)) + qty
+
+
+func _remote_bag_take(pid: int, item_id: String) -> bool:
+    var bag: Dictionary = remote_bags.get(pid, {})
+    var have: int = int(bag.get(item_id, 0))
+    if have <= 0:
+        return false
+    if have == 1:
+        bag.erase(item_id)
+    else:
+        bag[item_id] = have - 1
+    return true
+
+
+# Venta: el anfitrión valida la cercanía, que el cliente tenga el objeto en su mochila
+# (según el espejo) y el precio de venta (40 % de data.json), y abona el Aureus; el cliente
+# quita el objeto de su mochila al recibir s2c_shop_sell.
 @rpc("any_peer", "call_remote", "reliable")
 func c2s_shop_sell(item_id: String) -> void:
     if net_mode != "host" or not Combat.ITEMS.has(item_id):
@@ -2304,6 +2340,9 @@ func c2s_shop_sell(item_id: String) -> void:
     var price: int = GameData.price(item_id)
     var gain: int = int(floor(float(price) * float(GameData.economy().get("sell_ratio", 0.4))))
     if price <= 0 or gain <= 0:
+        return
+    if not _remote_bag_take(sender, item_id):
+        rpc_id(sender, "s2c_notify", "No tienes ese objeto en la mochila", Color("ff8a72"), 2.4)
         return
     var w: Dictionary = v["wallet"]
     w["balance"] = int(w["balance"]) + gain

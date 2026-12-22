@@ -44,7 +44,7 @@ Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter o clic sobre
 
 ## Pruebas
 
-`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. `tools/live_npc_check.gd` se ejecuta con ventana real (sin `--headless`) para probar la Fase 3 en vivo con teclado y ratón inyectados y capturas. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
+`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. `tools/live_npc_check.gd` se ejecuta con ventana real (sin `--headless`) para probar la Fase 3 en vivo con teclado y ratón inyectados y capturas; `tools/live_net_check.gd` prueba un anfitrión headless con un cliente de red con ventana real. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
 
 ## Arte
 

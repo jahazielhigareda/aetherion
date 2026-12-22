@@ -977,8 +977,8 @@ Antes de modificar cualquier archivo:
 La documentación registra:
 
 - 137/137 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3).
-- Pruebas de anfitrión y cliente (41 y 78 comprobaciones, con misiones y tienda validadas por el anfitrión).
-- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40).
+- Pruebas de anfitrión y cliente (41 y 80 comprobaciones, con misiones y tienda validadas por el anfitrión).
+- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40) y con cliente de red con ventana (`tools/live_net_check.gd`, 16/16).
 - Comprobaciones de muerte.
 - Reaparición.
 - Protección.
@@ -1220,26 +1220,26 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 ### Multijugador
 - ENet en el puerto 7777, hasta 7 clientes, anfitrión autoritativo.
 - Sincronización a 10 Hz de jugadores y criaturas; 2 Hz de mundo y botín.
-- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones y tienda.
+- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones y tienda (incluida la venta remota con espejo de mochila `remote_bags`).
 - Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
 - Misiones por cliente (`quests_remote`, `c2s_quest`/`s2c_quest`), compras (`c2s_shop_buy` → `s2c_shop_buy` → `c2s_shop_buy_result` con reembolso) y ventas (`c2s_shop_sell` → `s2c_shop_sell`).
-- Pruebas automáticas: `tools/test_systems.gd` (137 comprobaciones) y `tools/test_net.gd` (anfitrión 41 + cliente 78).
+- Pruebas automáticas: `tools/test_systems.gd` (137 comprobaciones) y `tools/test_net.gd` (anfitrión 41 + cliente 80).
 
 ### Herramientas y proyecto
 - Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
 - Generadores de arte y sonido en `tools/` (`make_*.py`, `combat_frames.py`, `make_sounds.py`, `make_poof.py`).
-- Build automático en GitHub Actions para Windows y Linux (`.github/workflows/build.yml`, `game/export_presets.cfg`).
+- Build automático en GitHub Actions para Windows y Linux (`.github/workflows/build.yml`, `game/export_presets.cfg`); verificado en GitHub el 22/12/2026 (run #5, commit `1dda0d5`: `AETHERION-windows` y `AETHERION-linux` exportados y subidos como artefactos).
 
 ## Parcial o provisional
 - Animaciones de ataque y golpe de criaturas: derivadas de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento.
 - Sin música ni sonido ambiental; solo efectos de sonido.
 - Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión repetible y 1 tienda; las misiones y el inventario no se guardan al cerrar.
-- En red, el anfitrión no rastrea el inventario de los clientes: la venta remota no comprueba que el cliente posea el objeto; en la compra, el hueco se resuelve con confirmación del cliente y reembolso.
+- En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) que suma botín y compras confirmados y resta ventas; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra, el hueco se resuelve con confirmación del cliente y reembolso.
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
 - Anticheat limitado: el cliente declara posición y estadísticas con topes.
-- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos) y Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas). Faltan escucha humana, ratón físico real, un cliente de red con ventana y dos PCs distintas; las pruebas de red usan dos procesos locales.
-- El build de GitHub Actions aún no se ha ejecutado en GitHub.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 16/16: anfitrión visible, diálogo, misión, compra y venta validados). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
+- El build de Windows/Linux se genera con normalidad en GitHub Actions, pero no se ha descargado ni ejecutado el artefacto resultante.
 
 ## No implementado
 - Cuentas, guardado persistente, base de datos y servidor dedicado.
