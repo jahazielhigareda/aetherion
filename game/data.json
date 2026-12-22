@@ -126,5 +126,35 @@
     {"id": "orco_1", "kind": "orco", "wait": 0.0, "points": [[8, 32], [20.5, 32.5], [21.5, 38], [9, 36.5]]},
     {"id": "trol_1", "kind": "trol", "wait": 1.5, "points": [[-20, 62], [-12, 67], [-2, 64], [-1, 59], [-9, 60.5]]},
     {"id": "jefe_1", "kind": "jefe", "wait": 2.5, "points": [[12, 62], [22, 63], [24, 67], [14, 67]]}
-  ]
+  ],
+  "npcs": {
+    "torvald": {
+      "name": "Torvald", "title": "Herrero de Aldea Alba", "sheet": "red",
+      "pos": [3.8, 2.8], "facing": 2, "shop": "herreria", "quest": "caza_grendar",
+      "greet": "Bienvenido a mi herrería, viajero. Si buscas una hoja mejor o quieres vender lo que arrancas a las bestias, aquí encontrarás buen precio.",
+      "lore": "Grendar es un orco viejo y astuto que manda en los Campos del Sur. Dicen que robó el estandarte de la guardia y que ahora reúne a otros de su clan. Su piel aguanta bien el acero: no vayas con una simple daga. A Brokhar, el trol del lago, no le importan los humanos mientras no pisen su orilla. Es lento, pero un golpe suyo parte un escudo."
+    },
+    "maren": {
+      "name": "Maren", "title": "Cronista de Aldea Alba", "sheet": "purple",
+      "pos": [3.4, 10.2], "facing": 6,
+      "greet": "Soy Maren, cronista de Aldea Alba. Guardo las historias que el pueblo prefiere no olvidar. ¿Cuál quieres escuchar?",
+      "grendar": "Grendar nació en las tierras rotas del este y llegó a los Campos del Sur hace dos inviernos. No es un bruto cualquiera: espera a que los viajeros se alejen de la muralla y entonces ataca. Los ancianos dicen que su colmillo de hierro es un trofeo de su antiguo clan. Quien lo derrote devolverá la calma a los campos... por un tiempo.",
+      "brokhar": "Brokhar vivía junto al lago mucho antes de que se alzara la muralla. Los niños dicen que es un monstruo; yo digo que es un guardián olvidado. Solo ataca a quien se acerca demasiado a sus orillas. Cuentan que en su juventud apartó una riada que iba a llevarse el molino. Nadie se lo agradeció, y desde entonces desconfía de la gente."
+    }
+  },
+  "quests": {
+    "caza_grendar": {
+      "title": "La amenaza de Grendar", "npc": "torvald", "kind": "orco", "need": 1, "reward_aureus": 60,
+      "offer": "Grendar, el orco que asalta los Campos del Sur, ha vuelto a atacar a los campesinos. Acaba con él y te pagaré 60 Aureus.",
+      "active": "Grendar patrulla los Campos del Sur, al este del Camino del Molino. Búscalo allí y acaba con él.",
+      "ready": "¿Has derrotado a Grendar? Dame la noticia y cobra tu recompensa.",
+      "claimed": "Los campos dormirán más tranquilos esta noche. Gracias, viajero."
+    }
+  },
+  "shops": {
+    "herreria": {
+      "name": "Herrería de Torvald",
+      "items": ["daga", "espada_hierro", "lanza", "espada_acero", "casco_cuero", "escudo_madera", "armadura_cuero", "hierba_silvestre"]
+    }
+  }
 }

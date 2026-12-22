@@ -329,6 +329,204 @@ func _initialize() -> void:
     scene.refresh(0.0)
     await process_frame
 
+    # ---------- 8. Fase 3: NPC, diálogos, misión y tienda ----------
+    var GameData = load("res://game_data.gd")
+    check(GameData.npcs().size() == 2 and scene.town.npcs_named.size() == 2, "2 NPC con nombre en la plaza")
+    check(scene.town.npcs_named.has("torvald") and scene.town.npcs_named.has("maren"), "Torvald y Maren registrados")
+    for npc_id in ["torvald", "maren"]:
+        var np: Vector3 = scene.town.npcs_named[npc_id]["pos"]
+        var gy_npc: float = scene.ground(np.x, np.z, 0.0)
+        check(not is_inf(gy_npc) and absf(gy_npc - np.y) < 0.01, "NPC %s sobre suelo firme (%s)" % [npc_id, str(np)])
+    var spots_free := true
+    for s in scene.world.spots:
+        var sp := Vector3(float(s[1]), 0.0, float(s[2]))
+        var sp_y: float = float(s[3])
+        var gy_sp: float = scene.ground(sp.x, sp.z, sp_y)
+        if is_inf(gy_sp) or scene.town.blocked(sp.x, sp.z):
+            spots_free = false
+        for r in scene.rim:
+            if scene.town.blocked(sp.x + r.x, sp.z + r.y) or is_inf(scene.ground(sp.x + r.x, sp.z + r.y, sp_y)):
+                spots_free = false
+    check(spots_free, "los puntos de aparición siguen libres con los NPC")
+    var tor: Vector3 = scene.town.npcs_named["torvald"]["pos"]
+    var tor_stand := Vector3(tor.x + 1.7, 0.0, tor.z + 0.4)
+    check(not scene.town.blocked(tor_stand.x, tor_stand.z) and not is_inf(scene.ground(tor_stand.x, tor_stand.z, 0.0)), "sitio libre junto a Torvald")
+    # sin nadie cerca
+    scene.warp_point(Vector3(0.0, 0.0, 22.0))
+    await process_frame
+    scene.refresh(0.0)
+    check(scene.hud.near_hint == "" and scene.nearest_npc() == "", "sin NPC cerca no hay aviso")
+    clear_msg(scene)
+    scene.interact_npc()
+    check(has_msg(scene, "No hay nadie cerca"), "interactuar sin NPC avisa")
+    # diálogo con Torvald
+    scene.warp_point(tor_stand)
+    await process_frame
+    scene.refresh(0.0)
+    check(scene.hud.near_hint.find("Torvald") >= 0, "HUD avisa de hablar con Torvald (%s)" % scene.hud.near_hint)
+    clear_msg(scene)
+    scene.interact_npc()
+    await process_frame
+    check(scene.npc_win.visible and scene.talk_npc_id == "torvald", "interactuar abre el diálogo de Torvald")
+    check(scene.hud.near_hint == "", "el aviso del HUD se oculta con el diálogo abierto")
+    check(scene.npc_win.npc_name == "Torvald" and scene.npc_win.body.find("herrería") >= 0, "diálogo con nombre y saludo")
+    var opt_ids: Array = []
+    for o in scene.npc_win.options:
+        opt_ids.append(str(o["id"]))
+    check(opt_ids.has("quest_offer") and opt_ids.has("shop") and opt_ids.has("lore") and opt_ids.has("bye"), "opciones de Torvald: misión, tienda, historia y adiós (%s)" % str(opt_ids))
+    check(scene.quests.status("caza_grendar") == "none", "misión sin aceptar al inicio")
+    scene.npc_win.on_press(scene.npc_win.option_rect(opt_ids.find("quest_offer")).get_center())
+    await process_frame
+    check(scene.npc_win.body.find("Grendar") >= 0 and str(scene.npc_win.options[0]["id"]) == "quest_accept", "la opción de misión muestra la oferta")
+    clear_msg(scene)
+    scene.npc_win.on_press(scene.npc_win.option_rect(0).get_center())
+    await process_frame
+    check(scene.quests.status("caza_grendar") == "active" and scene.quests.kills("caza_grendar") == 0, "aceptar la misión la deja activa")
+    check(has_msg(scene, "Misión aceptada"), "aviso de misión aceptada")
+    scene.dialogue_choose("bye")
+    await process_frame
+    # derrotar a Grendar completa el objetivo
+    clear_msg(scene)
+    var orco = life.creature_by_id["orco_1"]
+    if str(orco["state"]) == "DEAD" or not bool(orco["alive"]):
+        life._respawn_creature(orco)
+    var rok: Dictionary = life.hit_creature(orco["node"].position, 4.0, 9999.0, 1)
+    scene._after_hit(1, rok)
+    check(bool(rok.get("killed", false)) and scene.quests.kills("caza_grendar") == 1 and scene.quests.is_ready("caza_grendar"), "derrotar a Grendar completa el objetivo (1/1)")
+    check(has_msg(scene, "Misión: La amenaza de Grendar"), "aviso de progreso de misión")
+    # entregar la misión
+    scene.warp_point(tor_stand)
+    await process_frame
+    clear_msg(scene)
+    scene.interact_npc()
+    await process_frame
+    opt_ids.clear()
+    for o in scene.npc_win.options:
+        opt_ids.append(str(o["id"]))
+    check(opt_ids.has("quest_claim"), "Torvald ofrece entregar la misión (%s)" % str(opt_ids))
+    var aur0: int = scene.combat.aureus
+    scene.npc_win.on_press(scene.npc_win.option_rect(opt_ids.find("quest_claim")).get_center())
+    await process_frame
+    check(scene.quests.status("caza_grendar") == "done", "misión entregada (done)")
+    check(scene.combat.aureus == aur0 + 60, "recompensa de 60 Aureus (%d -> %d)" % [aur0, scene.combat.aureus])
+    check(has_msg(scene, "Misión completada"), "aviso de misión completada")
+    check(scene.npc_win.visible and scene.npc_win.body.find("dormirán") >= 0, "texto de cierre de la misión")
+    scene.npc_win.on_press(scene.npc_win.option_rect(0).get_center())
+    await process_frame
+    scene.dialogue_choose("lore")
+    await process_frame
+    check(scene.npc_win.body.find("Grendar") >= 0 and scene.npc_win.body.find("Brokhar") >= 0, "historia de Grendar y Brokhar con Torvald")
+    scene.dialogue_choose("bye")
+    check(not scene.npc_win.visible and scene.talk_npc_id == "", "Adiós cierra el diálogo")
+    # teclas Enter, X y Esc
+    var evk := InputEventKey.new()
+    evk.keycode = KEY_ENTER
+    evk.pressed = true
+    scene._unhandled_key_input(evk)
+    await process_frame
+    check(scene.npc_win.visible and scene.talk_npc_id == "torvald", "Enter abre el diálogo")
+    var evx := InputEventKey.new()
+    evx.keycode = KEY_X
+    evx.pressed = true
+    scene._unhandled_key_input(evx)
+    await process_frame
+    check(not scene.npc_win.visible, "X cierra el diálogo")
+    scene.interact_npc()
+    await process_frame
+    var eve := InputEventKey.new()
+    eve.keycode = KEY_ESCAPE
+    eve.pressed = true
+    scene._unhandled_key_input(eve)
+    await process_frame
+    check(not scene.npc_win.visible, "Esc cierra el diálogo")
+    # alejarse cierra el diálogo solo
+    scene.interact_npc()
+    await process_frame
+    scene.point = Vector3(0.0, scene.point.y, 22.0)
+    await wait(0.15)
+    check(not scene.npc_win.visible and not scene.shop_win.visible, "alejarse del NPC cierra el diálogo")
+    # clic sobre el NPC
+    scene.warp_point(tor_stand)
+    await process_frame
+    scene.refresh(0.0)
+    var scr_npc: Vector2 = scene.cam.unproject_position(tor + Vector3(0, 1.0, 0))
+    scene.try_click_npc(scr_npc)
+    await process_frame
+    check(scene.npc_win.visible and scene.talk_npc_id == "torvald", "clic sobre Torvald abre el diálogo")
+    scene.dialogue_choose("bye")
+    # Maren, la cronista: historias de Grendar y Brokhar
+    var mar: Vector3 = scene.town.npcs_named["maren"]["pos"]
+    scene.warp_point(Vector3(mar.x - 0.9, 0.0, mar.z + 0.5))
+    await process_frame
+    clear_msg(scene)
+    scene.interact_npc()
+    await process_frame
+    check(scene.talk_npc_id == "maren" and scene.npc_win.visible, "diálogo con Maren")
+    opt_ids.clear()
+    for o in scene.npc_win.options:
+        opt_ids.append(str(o["id"]))
+    check(opt_ids.has("story_grendar") and opt_ids.has("story_brokhar"), "Maren ofrece las dos historias")
+    scene.npc_win.on_press(scene.npc_win.option_rect(opt_ids.find("story_grendar")).get_center())
+    await process_frame
+    check(scene.npc_win.body.find("Grendar nació") >= 0, "historia de Grendar")
+    scene.dialogue_choose("back")
+    scene.dialogue_choose("story_brokhar")
+    await process_frame
+    check(scene.npc_win.body.find("Brokhar vivía") >= 0, "historia de Brokhar")
+    scene.dialogue_choose("bye")
+    # tienda de la herrería
+    scene.warp_point(tor_stand)
+    await process_frame
+    clear_msg(scene)
+    scene.interact_npc()
+    await process_frame
+    scene.dialogue_choose("shop")
+    await process_frame
+    check(scene.shop_win.visible and scene.shop_npc_id == "torvald" and not scene.npc_win.visible, "la opción de tienda abre la tienda")
+    check(scene.shop_win.stock_items().size() == 8 and str(scene.shop_win.stock_items()[0]) == "daga", "stock de la herrería (8 objetos)")
+    scene.combat.add_aureus(100, "test")
+    var au1: int = scene.combat.aureus
+    var daga0: int = scene.combat.stack_count("daga")
+    clear_msg(scene)
+    scene.shop_win.on_press(scene.shop_win.buy_row_rect(0).get_center())
+    await process_frame
+    check(scene.combat.aureus == au1 - 18 and scene.combat.stack_count("daga") == daga0 + 1, "clic en COMPRAR: daga por 18 Aureus (%d -> %d)" % [au1, scene.combat.aureus])
+    check(has_msg(scene, "Compras Daga de cazador"), "aviso de compra (%s)" % scene.combat.message)
+    check(scene.combat.inventory.size() == Combat.INVENTORY_CAPACITY, "mochila llena tras la compra (%d/%d)" % [scene.combat.inventory.size(), Combat.INVENTORY_CAPACITY])
+    clear_msg(scene)
+    var au_full: int = scene.combat.aureus
+    var buy_full: bool = scene.request_shop_buy("espada_hierro")
+    check(not buy_full and scene.combat.aureus == au_full and has_msg(scene, "Mochila llena"), "compra rechazada con la mochila llena")
+    var au2: int = scene.combat.aureus
+    var sell_list: Array = scene.shop_win.sell_items()
+    var daga_idx := -1
+    for i in sell_list.size():
+        if str(sell_list[i]["id"]) == "daga":
+            daga_idx = i
+            break
+    check(daga_idx >= 0, "la daga comprada aparece en VENDER (%d entradas)" % sell_list.size())
+    if daga_idx >= 0:
+        scene.shop_win.sell_page = int(daga_idx / 8)
+        clear_msg(scene)
+        scene.shop_win.on_press(scene.shop_win.sell_row_rect(daga_idx % 8).get_center())
+        await process_frame
+        check(scene.combat.aureus == au2 + 7 and scene.combat.stack_count("daga") == 0, "clic en VENDER: daga por 7 Aureus (%d -> %d)" % [au2, scene.combat.aureus])
+        check(has_msg(scene, "Vendes Daga de cazador"), "aviso de venta (%s)" % scene.combat.message)
+    scene.shop_win.sell_page = 0
+    check(scene.shop_win.sell_page_count() >= 2, "lista de venta con varias páginas (%d)" % scene.shop_win.sell_page_count())
+    scene.shop_win.on_press(scene.shop_win.sell_next_rect().get_center())
+    check(scene.shop_win.sell_page == 1, "botón > pasa a la página siguiente")
+    scene.shop_win.on_press(scene.shop_win.sell_prev_rect().get_center())
+    check(scene.shop_win.sell_page == 0, "botón < vuelve a la página anterior")
+    scene.combat.spend_aureus(scene.combat.aureus, "test")
+    clear_msg(scene)
+    var au3: int = scene.combat.aureus
+    var no_money: bool = scene.request_shop_buy("daga")
+    check(not no_money and scene.combat.aureus == au3 and has_msg(scene, "No tienes Aureus suficientes"), "compra rechazada sin Aureus suficientes")
+    scene.shop_win.on_press(scene.shop_win.close_rect().get_center())
+    await process_frame
+    check(not scene.shop_win.visible and scene.shop_npc_id == "", "botón CERRAR de la tienda cierra la ventana")
+
     print("== RESULTADO: %d comprobaciones, %d fallos ==" % [checks, fails])
     print("TESTS ", "PASS" if fails == 0 else "FAIL")
     quit(0 if fails == 0 else 1)

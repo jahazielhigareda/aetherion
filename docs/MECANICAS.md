@@ -12,7 +12,7 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 - **Motor**: Godot 4.8 (Forward+, Vulkan). Escena principal `game/preview.tscn` → `game/preview.gd`.
 - **Idioma**: toda la interfaz y los textos están en español.
 - **Red**: ENet integrado de Godot, puerto **7777**, modo anfitrión autoritativo (`--host`) y clientes (`--join IP`). Máximo 7 clientes (`create_server(7777, 7)`).
-- **Sin dependencias externas**: no hay base de datos, cuentas, guardado, chat, tiendas NPC ni misiones jugables. Todo el estado vive en memoria mientras el proceso está abierto. Los efectos de sonido son 13 WAV sintetizados incluidos en `game/assets/sfx/` (sin música).
+- **Sin dependencias externas**: no hay base de datos, cuentas, guardado ni chat. Incluye la Fase 3 en versión mínima: 2 NPC con diálogo, 1 misión y 1 tienda de NPC. Todo el estado (inventario, Aureus, misiones) vive en memoria mientras el proceso está abierto. Los efectos de sonido son 13 WAV sintetizados incluidos en `game/assets/sfx/` (sin música).
 - **Resolución base**: 1280×720, estirado con `canvas_items`.
 - **No se debe tocar** `game/world.json` ni regenerar el mapa (sobrescribe `preview.gd`).
 
@@ -20,16 +20,19 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 
 | Archivo | Líneas aprox. | Función |
 |---|---|---|
-| `game/preview.gd` | 1906 | Escena principal: héroe, cámara, entrada, combate, muerte/reaparición, botín, sonido, red y RPC. |
+| `game/preview.gd` | 2488 | Escena principal: héroe, cámara, entrada, combate, muerte/reaparición, botín, NPC/diálogos/misiones/tienda, sonido, red y RPC. |
 | `game/combat.gd` | 562 | Estadísticas, inventario, equipo, monedero Aureus, estados de muerte, compra/venta. |
 | `game/life.gd` | 1757 | Criaturas (IA, estados, animaciones, respawn), bolsas de botín, clima, tiempo, decoración. |
-| `game/town.gd` | 1808 | Relleno del pueblo y campos, texturas, aldeanos, animales, efectos de clima, colisiones de props. |
-| `game/hud.gd` | 224 | HUD: tarjeta de estado, panel de ambiente, aviso emergente, ayuda de teclas. |
+| `game/town.gd` | 1858 | Relleno del pueblo y campos, texturas, aldeanos, animales, efectos de clima, colisiones de props, NPC con nombre (`build_named_npcs`). |
+| `game/hud.gd` | 238 | HUD: tarjeta de estado, panel de ambiente, aviso emergente, aviso de interacción con NPC, ayuda de teclas. |
 | `game/char_window.gd` | 735 | Ventana de personaje: pestañas Equipo (muñeco + 8 ranuras + mochila) y Aspecto. |
 | `game/loot_window.gd` | 521 | Ventana BOTÍN: retrato, caducidad, valor de venta, rejilla de botín, mochila, TOMAR TODO, Cerrar. |
+| `game/npc_window.gd` | 213 | Ventana DIÁLOGO: retrato, nombre, título, texto envuelto y opciones clicables. |
+| `game/shop_window.gd` | 399 | Ventana TIENDA: COMPRAR (stock), VENDER · MOCHILA (paginada), Aureus, mochila, detalle, CERRAR. |
+| `game/quests.gd` | 85 | Estado de misiones (`none/active/done`), progreso por derrotas, entrega y serialización. |
 | `game/sfx.gd` | 56 | Efectos de sonido: carga los WAV de `assets/sfx/` y los reproduce con un pool de 10 reproductores. |
-| `game/game_data.gd` | 38 | Lector con caché de `game/data.json`. |
-| `game/data.json` | 130 | Tiempos, economía, criaturas, spawns, tablas de botín. |
+| `game/game_data.gd` | 57 | Lector con caché de `game/data.json` (incluye `npcs`, `quests`, `shops`). |
+| `game/data.json` | 160 | Tiempos, economía, criaturas, spawns, tablas de botín, NPC, misiones y tiendas. |
 | `game/hd2d_light.gd` | 114 | Ajustes de luz y profundidad de campo. |
 | `game/world.json`, `game/walk-data.json` | — | Mapa validado: suelos, sólidos, luces, 10 puntos de aparición. |
 | `game/shaders/*` | — | `pond.gdshader`, `puddle.gdshader`, `ground.gdshader`. |
@@ -59,11 +62,12 @@ Argumentos de usuario: `--host`, `--join <IP>`, `--name <texto>`. Sin nombre usa
 | Shift | Correr |
 | Botón derecho + arrastrar | Girar cámara (captura el ratón mientras se mantiene) |
 | Espacio o J | Atacar |
-| X | Abrir el botín más cercano / cerrar la ventana de botín |
-| Clic izquierdo | Clic en cadáver/bolsa de botín (a ≤ 54 px en pantalla) para abrirla |
+| X | Abrir el botín más cercano / cerrar la ventana de botín; también cierra diálogo y tienda |
+| Clic izquierdo | Clic en cadáver/bolsa de botín (a ≤ 54 px en pantalla) para abrirla, o en un NPC (≤ 54 px) para hablar |
+| Enter | Hablar con el NPC más cercano (a ≤ 3 m) |
 | E | Abrir/cerrar ventana de Personaje (pestaña Equipo) |
 | O | Abrir ventana de Aspecto si está cerrada; con la ventana abierta, cambia el conjunto |
-| Esc | Cerrar ventana de botín o de personaje |
+| Esc | Cerrar ventana de botín, de personaje, diálogo o tienda |
 | 1–8 | Con la ventana de personaje abierta: cambia el objeto de esa ranura |
 | 1–7 | Sin ventana de equipo abierta: 7 ajustes de luz (neutral, snow, forest, coast, overcast, lantern, cavern) |
 | C / V / Q / M / G | Cambio rápido: ropa, peinado, color de pelo, máscara, montura |
@@ -79,8 +83,9 @@ Argumentos de usuario: `--host`, `--join <IP>`, `--name <texto>`. Sin nombre usa
 
 - Con la ventana de personaje o de botín abierta, el clic izquierdo no abre botín (las ventanas tienen `mouse_filter = STOP` y consumen el evento).
 - Si el personaje no está `ALIVE` (muerto, moribundo o reapareciendo): no se mueve, no ataca, no abre ventanas ni botín, no cambia aspecto; solo Escape (cerrar) y H responden.
-- `E` y `O` llaman a `toggle_window`, que antes cierra el botín.
+- `E` y `O` llaman a `toggle_window`, que antes cierra el botín y el diálogo/tienda.
 - Los atajos de aspecto (`cycle_look`) no hacen nada si el personaje no puede actuar.
+- Con el diálogo o la tienda abiertos (`any_modal_open()`): el personaje no se mueve, no ataca, no abre botín ni personaje; las opciones se eligen con clic izquierdo; Esc o X cierran; también se cierran al alejarse más de 4 m del NPC (`TALK_REACH + 1.0`), al morir o al abrir otra ventana.
 
 ---
 
@@ -434,11 +439,58 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 - **Salida**: `spend_aureus` (requiere saldo suficiente).
 - **Recompensas por criatura**: rango `Aureus` en `data.json` (ver tabla de criaturas); se sortea al morir la criatura y se añade como entrada `aureus` en su bolsa; se recoge manualmente en la ventana de botín.
 - **Precios**: tabla `economy.prices` en `data.json` (ver catálogo). `price_of(id)` los lee; `sell_price(id) = floor(precio × 0.4)` (`sell_ratio`).
-- **Compra/venta preparadas** (sin tienda NPC ni interfaz todavía):
+- **Compra y venta en la tienda de NPC** (Herrería de Torvald, ver sección 9 bis):
   - `buy_item(id, qty)` valida: cantidad > 0, objeto existe, precio > 0, que quepa en el inventario (`can_receive_amount`) y que haya saldo; gasta, entrega y, si fallara la entrega, reembolsa.
-  - `sell_item(id, qty)` valida cantidad y existencia en el inventario (no vende lo equipado), quita el objeto y suma `sell_price × qty`.
+  - `sell_item(id, qty)` valida cantidad y existencia en el inventario (no vende lo equipado), quita el objeto y suma `sell_price × qty` (40 % del precio).
   - `can_afford(amount)`, `stack_count(id)`, `has_item(id)`, `can_receive_amount(id, qty)`.
-- **En red**: el anfitrión lleva un monedero por cliente (`peer_vitals[pid].wallet = {balance, earned, spent}`); al unirse un cliente se le envía saldo 0. Solo el botín modifica ese monedero en el código actual; no hay comercio entre jugadores ni tiendas.
+- **En red**: el anfitrión lleva un monedero por cliente (`peer_vitals[pid].wallet = {balance, earned, spent}`); al unirse un cliente se le envía saldo 0. El monedero cambia por el botín, las recompensas de misión y la tienda (el anfitrión envía `s2c_wallet` o el monedero dentro de `s2c_shop_buy`/`s2c_shop_sell`). No hay comercio entre jugadores.
+
+---
+
+## 9 bis. NPC, diálogos, misiones y tiendas (Fase 3)
+
+### NPC (`data.json → npcs`, `town.gd → build_named_npcs`)
+
+| id | Nombre | Título | Hoja | Posición | Papel |
+|---|---|---|---|---|---|
+| `torvald` | Torvald | Herrero de Aldea Alba | `villager_red` | `[3.8, 2.8]` (junto a la fuente) | Diálogo, misión `caza_grendar`, tienda `herreria` |
+| `maren` | Maren | Cronista de Aldea Alba | `villager_purple` | `[3.4, 10.2]` | Diálogo e historias de Grendar y Brokhar |
+
+- Son NPC fijos (no caminan ni tienen horario), con bloqueo circular de 0.42 m en `town.blocked()` y etiqueta `Label3D` sobre la cabeza con `Nombre · Herrero` / `Nombre · Cronista` (34 px, `pixel_size` 0.0062, y = 2.2).
+- `town.npcs_named[id] = {id, node, sprite, label, pos, def}`.
+- Alcance de conversación: `TALK_REACH = 3.0` m (el HUD muestra "Enter o clic: hablar con <Nombre>, <Título>" cuando `nearest_npc()` lo detecta). El clic sobre el NPC usa un radio de 54 px en pantalla (`try_click_npc`).
+
+### Diálogo (`game/npc_window.gd`, `preview.gd`)
+
+- Se abre con Enter (`interact_npc()`) o clic sobre el NPC (`try_click_npc`); `talk_npc_id` guarda el NPC activo. Suena `loot_open`.
+- Opciones según el NPC y el estado de la misión:
+  - Torvald: `quest_offer` ("Misión: La amenaza de Grendar") si está sin aceptar, `quest_active` (recordatorio) si está en curso, o `quest_claim` ("Entregar misión: La amenaza de Grendar (+60 Aureus)") si está lista; `lore` ("¿Qué sabes de Grendar y Brokhar?"); `shop` ("Comprar y vender"); `bye` ("Adiós").
+  - Maren: `story_grendar`, `story_brokhar`, `bye`; dentro de una historia, `back` ("Volver") y `bye`.
+- `show_dialogue_node(node)` rellena cuerpo y opciones (saludo, oferta, misión activa/lista/entregada, historia, tienda, adiós); `dialogue_choose(option_id)` ejecuta la opción; `close_talk()` cierra y limpia `talk_npc_id`/`shop_npc_id`.
+- Cierre: Esc, X, clic en Adiós, alejarse > 4 m, morir o abrir botín/personaje.
+
+### Misión "La amenaza de Grendar" (`game/quests.gd`, `data.json → quests`)
+
+- Definición: `title` "La amenaza de Grendar", `npc` `torvald`, `kind` `orco`, `need` 1, `reward_aureus` 60, textos `offer`, `active`, `ready`, `claimed`.
+- Estados: `none` → `active` (aceptar con Torvald) → `done` (entregar). `accept(id)`, `add_kill(kind)`, `kills(id)`, `need(id)`, `is_ready(id)`, `turn_in(id)`, `export_state()`, `apply_state(state)`.
+- Cada derrota de una criatura del tipo pedido (`_quest_kill`, llamada desde `_after_hit` y desde el golpe validado del anfitrión) suma 1 hasta `need` y avisa "Misión: La amenaza de Grendar (1/1). Vuelve con Torvald".
+- Entregar: `claim_quest(qid)` comprueba `is_ready`; en un jugador o anfitrión llama a `turn_in`, abona la recompensa con `combat.add_aureus(reward, "mision:<id>")` y avisa "Misión completada: … (+60 Aureus)" (suenan `take_all` y `aureus`). Si no está lista, suena `error` y avisa el progreso.
+- La misión no se puede repetir en la misma partida: al entregarla queda en `done`. No se guarda al cerrar.
+
+### Tienda "Herrería de Torvald" (`game/shop_window.gd`, `data.json → shops`)
+
+- `shops.herreria = {name: "Herrería de Torvald", items: [daga, espada_hierro, lanza, espada_acero, casco_cuero, escudo_madera, armadura_cuero, hierba_silvestre]}`.
+- Se abre desde la opción `shop` del diálogo (`open_shop_for(npc_id)`), que cierra el diálogo y abre la tienda con `shop_npc_id = npc_id`; suena `loot_open`. Aureus y mochila se muestran en la cabecera.
+- **COMPRAR**: 8 filas con icono, nombre y precio; clic = `request_shop_buy(item_id)` (1 unidad). Valida que el objeto esté en el stock, el precio, el saldo ("No tienes Aureus suficientes") y el hueco ("Mochila llena: no cabe …"); después `combat.buy_item(item_id, 1)`, aviso "Compras <objeto> por N Aureus (Total: T)" y sonido `aureus`.
+- **VENDER · MOCHILA**: lista `sell_items()` = entradas de `combat.bag_entries()` con `sell_price > 0` (excluye lo equipado; los objetos sin precio no aparecen); 8 filas por página con botones `<`/`>` y rueda del ratón; clic = `request_shop_sell(item_id)` (1 unidad): `combat.sell_item(item_id, 1)`, aviso "Vendes <objeto> por N Aureus (Total: T)", sonido `aureus`.
+- Detalle al pasar el cursor (pie de la ventana): nombre, bonus, descripción del objeto o "precio de venta" para materiales; CERRAR o Esc/X cierran. Si el jugador se aleja > 3.75 m (`TALK_REACH + 0.75`), se cierra con aviso "Estás demasiado lejos del mercader".
+
+### En red (anfitrión autoritativo)
+
+- Misiones: `quests_remote[pid]` guarda el estado de cada cliente. `c2s_quest(action, qid)` (`accept`/`claim`) valida remitente, estado `ALIVE`, cercanía al NPC de la misión (≤ 3.75 m) y estado actual; cambiar de estado o entregar envía `s2c_quest` (y `s2c_wallet` + `s2c_notify` al cobrar). El cliente aplica el estado con `quests.apply_state()`; aceptar es inmediato en local y se revierte si el anfitrión rechaza. `_quest_kill` en el anfitrión suma el progreso al cliente que dio el golpe letal y avisa con `s2c_notify`.
+- Compra: `c2s_shop_buy(item_id)` valida remitente, `ALIVE`, cercanía a un NPC con tienda (≤ 3.75 m), stock y saldo; cobra en `peer_vitals[pid].wallet`, reserva en `pending_buys[buy_seq]` y envía `s2c_shop_buy(seq, item_id, balance, earned, spent)`. El cliente fija el monedero, recibe el objeto y confirma con `c2s_shop_buy_result(seq, moved)`; si no cupo (`moved == 0`), el anfitrión reembolsa y avisa "Mochila llena: compra reembolsada".
+- Venta: `c2s_shop_sell(item_id)` valida remitente, `ALIVE`, cercanía a un NPC con tienda y precio de venta > 0; abona el 40 % en el monedero del cliente y envía `s2c_shop_sell(item_id, gain, balance, earned, spent)`; el cliente quita el objeto de la mochila al recibirlo.
+- Limitaciones de red: el anfitrión no rastrea el inventario de los clientes, así que la venta remota no comprueba que el cliente posea el objeto; al desconectarse un cliente se borran `quests_remote[pid]` y sus `pending_buys`.
 
 ---
 
@@ -449,7 +501,8 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 - **Tarjeta de estado** (arriba izquierda, 356×140): nombre del conjunto (titular), estado si no está vivo (`DERRIBADO`, `MUERTO · x.x s`, `REAPARECIENDO`) o `PROTEGIDO x.x s`; corazón + barra de PV con “actual / máximo”; ataque, defensa y saldo de Aureus con icono.
 - **Panel de ambiente** (arriba derecha, 372 px de ancho): título “Aldea Alba · <preset de luz>”; estado del mundo (“Dia N · HH:MM (dia/noche) · Clima · auto/manual · tiempo normal/rápido/muy rápido”); “Red: <estado>”; aspecto actual (conjunto, ropa, peinado, color, máscara, montura, Aureus); línea de depuración (altura, enfoque).
 - **Aviso emergente** (abajo centro): último mensaje con color y tiempo; se desvanece en los últimos 0.6 s. Fondo de marco 9-slice.
-- **Ayuda de teclas** (abajo izquierda): 3 líneas con todos los controles.
+- **Aviso de interacción** (`near_hint`, encima del aviso emergente): "Enter o clic: hablar con <Nombre>, <Título>" cuando hay un NPC a ≤ 3 m; lo dibuja `draw_hint()`.
+- **Ayuda de teclas** (abajo izquierda): 3 líneas con todos los controles (incluye Enter para hablar con NPC y clic en cadáver/bolsa/NPC).
 - `H` oculta/muestra todo el HUD (no las ventanas).
 - Marcos e iconos: `assets/ui/frame.png`, `ribbon.png`, `bar_bg.png`, `bar_fill.png`, iconos `icon_*.png` (92 archivos en `assets/ui/`), generados por `tools/make_ui.py`.
 
@@ -464,6 +517,17 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 ### Ventana de personaje
 
 Ver sección 5. Colores y marcos compartidos con el HUD.
+
+### Ventana de diálogo (`npc_window.gd`)
+
+- Ventana centrada de 720 px de ancho con cinta "DIÁLOGO", retrato del NPC (primer fotograma de su hoja), nombre, título, texto envuelto (`body_lines`) y opciones en filas clicables (`options` = `[{id, text}]`).
+- `show_node(npc_id, node)` (llamado desde `preview.show_dialogue_node`) arma el contenido; `option_rect(i)` devuelve el rectángulo de la opción i; `on_press(local_pos)` avisa a `preview.dialogue_choose(option_id)`; `close()` oculta la ventana. Pie: "Elige una opción · Esc para cerrar".
+
+### Ventana de tienda (`shop_window.gd`)
+
+- Ventana centrada de 800×524 px con cinta "TIENDA", título de la tienda y tendero, y cabecera con Aureus y mochila (`bag_entries().size() / 35`).
+- Columna izquierda COMPRAR (hasta 8 filas `buy_row_rect(i)`), columna derecha VENDER · MOCHILA (8 filas por página `sell_row_rect(i)`, botones `<`/`>` `sell_prev_rect()`/`sell_next_rect()`, rueda del ratón, `sell_page_count()`); pie con detalle del objeto bajo el cursor ("Mochila vacía" si no hay nada vendible) y botón CERRAR (`close_rect()`).
+- `open(npc_id, shop_id)`, `close()`, `is_open()`, `stock_items()`, `sell_items()`, `hovered_item_id()`, `on_press(local_pos)`; clic en COMPRAR/VENDER llama a `preview.request_shop_buy`/`request_shop_sell`; CERRAR llama a `preview.close_talk()`.
 
 ---
 
@@ -500,6 +564,13 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 | `c2s_loot_result(pickup_id, moved)` | cliente | anfitrión | unidades guardadas | Confirma reserva; devuelve el resto a la bolsa. |
 | `s2c_loot_denied()` | anfitrión | cliente | — | Marca la petición como rechazada en `loot_batch`. |
 | `s2c_wallet(balance, earned, spent)` | anfitrión | clientes | monedero | `set_wallet`; si sube el saldo, aviso de Aureus obtenidos (o suma al lote de TOMAR TODO). |
+| `s2c_quest(state)` | anfitrión | cliente afectado | estado de misiones del cliente | `quests.apply_state(state)`; si el diálogo está abierto, lo refresca. |
+| `c2s_quest(action, qid)` | cliente | anfitrión | `"accept"` o `"claim"` y misión | Valida estado `ALIVE`, cercanía al NPC (≤ 3.75 m) y estado; en `claim` abona la recompensa; responde `s2c_quest` (y `s2c_notify`/`s2c_wallet`). |
+| `c2s_shop_buy(item_id)` | cliente | anfitrión | objeto | Valida cercanía a tienda, stock y saldo; cobra, reserva en `pending_buys` y envía `s2c_shop_buy`. |
+| `s2c_shop_buy(seq, item_id, balance, earned, spent)` | anfitrión | cliente | compra reservada | Fija el monedero, entrega 1 objeto y confirma con `c2s_shop_buy_result`. |
+| `c2s_shop_buy_result(seq, moved)` | cliente | anfitrión | confirmación (1 o 0) | Cierra la reserva; si `moved == 0`, reembolsa y avisa "Mochila llena: compra reembolsada". |
+| `c2s_shop_sell(item_id)` | cliente | anfitrión | objeto | Valida cercanía a tienda y precio de venta; abona el 40 % y envía `s2c_shop_sell`. |
+| `s2c_shop_sell(item_id, gain, balance, earned, spent)` | anfitrión | cliente | venta validada | Quita 1 objeto de la mochila, fija el monedero y avisa "Vendes …". |
 | `s2c_notify(text, color, seconds)` | anfitrión | clientes | aviso | Muestra el aviso en cola. |
 
 ### Validaciones del anfitrión
@@ -508,8 +579,10 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Daño a jugadores: solo a `ALIVE` sin protección; defensa restada; mínimo 1; el anfitrión decide muerte y reaparición.
 - Botín: estado `ALIVE`, propiedad (`can_take`), distancia ≤ 4.2 m, objeto existe; reserva con confirmación o rollback.
 - Monedero: el anfitrión es la única fuente de `s2c_wallet` (los clientes no pueden fijar su saldo).
+- Misiones: remitente válido, estado `ALIVE`, misión existente, cercanía al NPC de la misión (≤ 3.75 m) y transición válida (`none → active`, `active → done` solo con `kills >= need`); la recompensa se abona una sola vez.
+- Tienda: remitente válido, estado `ALIVE`, cercanía a un NPC con tienda (≤ 3.75 m), objeto en el stock (`c2s_shop_buy`), saldo suficiente, precio > 0 y reserva confirmada; en la venta, precio de venta > 0. El anfitrión ignora el inventario declarado por el cliente.
 - Tiempo/clima: solo el anfitrión aplica cambios; los clientes lo piden con `c2s_world_ctl`.
-- Sin validación: la **posición** que envía el cliente es la que usa el anfitrión para rango de ataque y de botín (no hay anticheat de movimiento); las **estadísticas** las declara el cliente (con topes); el cliente puede abrir el botín que quiera dentro de su distancia declarada.
+- Sin validación: la **posición** que envía el cliente es la que usa el anfitrión para rango de ataque, botín, NPC y tienda (no hay anticheat de movimiento); las **estadísticas** las declara el cliente (con topes); el cliente puede abrir el botín que quiera dentro de su distancia declarada; en la venta remota el anfitrión no comprueba que el cliente posea el objeto.
 
 ---
 
@@ -537,12 +610,15 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
     "prices": { /* 30 ids → entero */ }
   },
   "creatures": { /* lobo, goblin, orco, trol, jefe */ },
-  "spawns": [ /* 7 spawns */ ]
+  "spawns": [ /* 7 spawns */ ],
+  "npcs": { /* torvald (pos, facing, sheet, shop, quest, greet, lore), maren (pos, facing, sheet, greet, grendar, brokhar) */ },
+  "quests": { /* caza_grendar: title, npc, kind, need, reward_aureus, offer, active, ready, claimed */ },
+  "shops": { /* herreria: name, items[8] */ }
 }
 ```
 
-- `game/game_data.gd` lee el JSON con caché estático (`all`, `reload`, `timings`, `timing(key, fallback)`, `economy`, `creatures`, `spawns`, `share_participants`, `price(id)`).
-- Para añadir criaturas, spawns, objetos de botín, precios o tiempos se edita `data.json` (los objetos nuevos también deben existir en `combat.gd → ITEMS` para poder entrar al inventario).
+- `game/game_data.gd` lee el JSON con caché estático (`all`, `reload`, `timings`, `timing(key, fallback)`, `economy`, `creatures`, `spawns`, `share_participants`, `price(id)`, `npcs`, `npc(id)`, `quests`, `quest(id)`, `shops`, `shop(id)`).
+- Para añadir criaturas, spawns, objetos de botín, precios, tiempos, NPC, misiones o tiendas se edita `data.json` (los objetos nuevos también deben existir en `combat.gd → ITEMS` para poder entrar al inventario).
 
 ---
 
@@ -563,8 +639,9 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 14. Pruebas existentes
 
-- `tools/test_systems.gd`: 88 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas y datos. Resultado (22/12/2026, tras la Fase 2): **88/88 PASS**.
-- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 2): **host 30/30 PASS, cliente 59/59 PASS**, sin errores de script.
+- `tools/test_systems.gd`: 137 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas, datos y la sección 8 de Fase 3 (NPC, diálogo, misión, tienda e historias). Resultado (22/12/2026, tras la Fase 3): **137/137 PASS**.
+- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 3): **host 41/41 PASS, cliente 78/78 PASS**, sin errores de script; incluye la Fase G (misión con rechazo por lejanía, recompensa única, compra con saldo, venta, rechazo de compra sin saldo y limpieza al desconectar).
+- `tools/live_npc_check.gd`: verificación en vivo de la Fase 3 con ventana real (Vulkan/Forward+) y entrada inyectada (Enter, ratón, Espacio), muestreo de sonidos, pico del bus Master y capturas. Se copia a `game/_live_npc_check.gd` y se ejecuta sin `--headless` con `LIVE_OUT=<carpeta>`. Resultado (22/12/2026): **40/40 PASS**, 10 sonidos reproducidos (`loot_open`, `pickup`, `creature_attack`, `player_hurt`, `swing`, `hit`, `creature_hurt`, `creature_death`, `take_all`, `aureus`), pico del bus Master 0.6 dB; capturas revisadas a ojo.
 - Prueba ad-hoc de Fase 2 (temporal, no guardada en el repo): 34/34 PASS. Comprueba los 13 sonidos cargados y su reproducción, `attack_0`/`hurt_0` en las hojas, `attack_N` durante `ATTACK` y embestida a cero, `hurt_N` + destello en `HURT`, nube de polvo al caer, desvanecimiento del cadáver y de la etiqueta, reseteo en la reaparición, snapshot de 11 campos, `loot_value`/`takeable_count`, TOMAR TODO con mochila llena (solo recoge Aureus y avisa “Inventario lleno”) y animaciones/desvanecimiento replicados en un cliente de criaturas.
 - Para ejecutar los scripts de `tools/` hay que copiarlos a `game/` y lanzarlos con `--headless --path game --script res://<archivo>.gd`; después borrarlos.
 - `tools/shot_new.gd` y `tools/shot.gd`: capturas guiadas por variables de entorno (`SHOT_*`).
@@ -575,7 +652,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 15. Limitaciones y pendientes conocidos
 
-1. **Sin tiendas NPC, comercio entre jugadores ni misiones**: `buy_item`/`sell_item` y los precios existen en `combat.gd`/`data.json`, pero no hay interfaz ni NPC que los usen. Tampoco hay misiones ni recompensas.
+1. **Fase 3 mínima**: 2 NPC fijos sin horarios, 1 misión (`caza_grendar`, no repetible) y 1 tienda (`herreria`). Las misiones y el inventario no se guardan al cerrar. No hay comercio entre jugadores ni más misiones, NPC o tiendas. En red, el anfitrión no rastrea el inventario de los clientes: la venta remota no comprueba que el cliente posea el objeto (sí valida cercanía, stock y saldo en la compra, con reembolso si no cabe).
 2. **Sin cuentas, guardado ni chat**: al cerrar el proceso se pierde todo (inventario, Aureus, aspecto). No hay servidor dedicado sin ventana ni persistencia.
 3. **Sin música ni sonido ambiental**: solo hay 13 efectos de sonido sintetizados (WAV locales); no hay volumen configurable ni ajuste de audio en la interfaz.
 4. **Animaciones de criaturas provisionales**: las columnas de ataque (14–17) y golpe (18–19) se derivan de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento. El retrato del monstruo es el primer fotograma de su hoja. El jefe comparte hoja con el trol.
@@ -584,7 +661,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
 8. **Equipo no visible en otros jugadores**: los remotos solo muestran el aspecto (ropa/peinado/máscara/montura), no armadura, casco, escudo ni arma.
 9. **Detalles de inventario**: los objetos equipados ocupan espacio en el inventario pero no se muestran en la mochila; la ventana de botín y la de personaje muestran contadores distintos (`inventory.size()` vs `bag_entries().size()`). El botín de una criatura puede superar las 15 entradas visibles en la ventana (solo TOMAR TODO las recoge todas).
-10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos en el bus Master). Faltan escucha humana del volumen, un ratón físico real, la réplica visual en un cliente de red con ventana y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
+10. **Verificación en vivo parcial**: el 22/12/2026 se probó en ventana real con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39 PASS: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos) y Fase 3 (`tools/live_npc_check.gd`, 40/40 PASS: diálogo, misión, tienda, historias y 10 sonidos en el bus Master). Faltan escucha humana del volumen, un ratón físico real, la réplica visual en un cliente de red con ventana y dos PCs distintas; las pruebas de red son con 2 procesos en la misma máquina.
 11. **Semilla fija** (`rng.seed = 20261221`) en `life.gd`: el orden de botín/patrulla se repite igual en cada partida nueva.
 12. **No hay anti-duplicación de nombres** ni sala de espera; el primer cliente que se conecta es el anfitrión y los demás se unen con `--join`.
 
@@ -602,6 +679,8 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Cadáver de criatura: `corpse_time` s visible; se desvanece en los últimos `CORPSE_FADE` = 1.2 s (transparencia 0 → 1).
 - Inventario: 35 espacios; pilas de 99 (materiales) y 10 (reliquia_alba).
 - Venta: 40 % del precio de compra.
+- Misión `caza_grendar`: 1 derrota de `orco` → 60 Aureus (recompensa única por partida).
+- Conversación: alcance 3.0 m para abrir (`TALK_REACH`); se cierra a > 4.0 m (3.75 m en tienda); validación del anfitrión a ≤ 3.75 m; clic en pantalla a ≤ 54 px.
 - Red: puerto 7777, 7 clientes máximo, 10 Hz de estado, 2 Hz de mundo/botín, mundo autoritativo del anfitrión.
 
 ---
@@ -610,11 +689,16 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 - **`combat.gd`**: `ITEMS`, `SLOTS`, `SLOT_ACCEPTS`, `State`, `inventory`, `equipped`, `aureus`, `aureus_earned`, `aureus_spent`, `state`, `protect_t`, `hp`, `hp_max`, `atk`, `def`, `atk_cd_max`, `reach`; funciones `receive_item`, `remove_item`, `add_aureus`, `spend_aureus`, `set_wallet`, `price_of`, `sell_price`, `buy_item`, `sell_item`, `equip`, `unequip`, `can_equip`, `default_slot`, `slot_options`, `cycle_slot`, `bag_items`, `bag_entries`, `recalc`, `take_damage`, `revive`, `begin_death`, `start_protection`, `set_state`, `tick`, `state_code`, `state_from_code`; señales `wallet_changed`, `inventory_changed`, `state_changed`.
 - **`life.gd`**: señales `loot_created(bag)`, `loot_changed`, `loot_removed(bag_id, reason)`, `loot_expired(bag)`, `creature_attacked_peer(pid, atk, nombre)`, `creature_dust(pos, height)`; `creatures`, `creature_by_id`, `player_targets`, `player_names`, `local_pid`, `server_driven`, `sfx`, `remote`, `loot_bags`, `loot_order`, `ANIM_COLUMNS`, `CORPSE_FADE`; funciones `build_creatures`, `update_creatures`, `hit_creature(pos, reach, power, pid)`, `reset_aggro(pid)`, `creature_snapshot`, `apply_creature_snapshot`, `_create_loot`, `bag_by_id`, `bag_has_items`, `nearest_bag`, `can_take`, `bag_take`, `bag_put`, `remove_bag_if_empty`, `loot_snapshot`, `apply_loot_snapshot`, `apply_bag_removed`, `clear_loot`, `cycle_time_speed`, `cycle_weather`, `server_state`, `apply_server_state`, `status_text`.
-- **`preview.gd`**: `combat`, `life`, `town`, `hud`, `win`, `loot_win`; `net_mode` (`""`, `"host"`, `"join"`), `sfx`, `poof_frames`, `net_states`, `peer_vitals`, `pending_pickups`, `remote_actors`, `loot_open_id`, `loot_batch`; funciones `do_attack`, `start_player_death`, `_update_player_death`, `_begin_respawn`, `_sfx_play`, `poof_fx_frames`, `spawn_poof_fx`, `notify`, `_flush_notices`, `interact_loot`, `try_click_loot`, `open_loot`, `close_loot`, `request_loot_take`, `request_loot_take_all`, `_local_take`, `_notify_take_all_result`, `_host_validate_and_take`, `_update_peer_vitals`, `_host_damage_peer`, `net_tick`, `on_peer_joined`, `on_peer_left`, `upsert_remote`, `apply_remote_state`, `remove_remote`, `clear_remotes`, `rebuild_look`, `cycle_look`, `cycle_look_dir`, `toggle_window`, `player_can_act`.
+- **`preview.gd`**: `combat`, `life`, `town`, `hud`, `win`, `loot_win`, `npc_win`, `shop_win`, `quests`; `net_mode` (`""`, `"host"`, `"join"`), `sfx`, `poof_frames`, `net_states`, `peer_vitals`, `pending_pickups`, `remote_actors`, `loot_open_id`, `loot_batch`, `talk_npc_id`, `shop_npc_id`, `quests_remote`, `pending_buys`, `buy_seq`, `TALK_REACH`; funciones `do_attack`, `start_player_death`, `_update_player_death`, `_begin_respawn`, `_sfx_play`, `poof_fx_frames`, `spawn_poof_fx`, `notify`, `_flush_notices`, `interact_loot`, `try_click_loot`, `open_loot`, `close_loot`, `request_loot_take`, `request_loot_take_all`, `_local_take`, `_notify_take_all_result`, `_host_validate_and_take`, `_update_peer_vitals`, `_host_damage_peer`, `net_tick`, `on_peer_joined`, `on_peer_left`, `upsert_remote`, `apply_remote_state`, `remove_remote`, `clear_remotes`, `rebuild_look`, `cycle_look`, `cycle_look_dir`, `toggle_window`, `player_can_act`, `npc_pos`, `nearest_npc`, `any_npc_window_open`, `any_modal_open`, `close_talk`, `interact_npc`, `try_click_npc`, `show_dialogue_node`, `dialogue_choose`, `npc_name_for`, `accept_quest`, `claim_quest`, `_quest_kill`, `open_shop_for`, `request_shop_buy`, `request_shop_sell`, `_near_npc_pos`.
+- **`quests.gd`**: `states`, `status(id)`, `kills(id)`, `need(id)`, `is_ready(id)`, `can_accept(id)`, `accept(id)`, `add_kill(kind)`, `turn_in(id)`, `export_state()`, `apply_state(state)`.
+- **`npc_window.gd`**: `open(id)`, `show_node(npc_id, node)`, `close()`, `option_rect(i)`, `on_press(pos)`, campos `npc_id`, `npc_name`, `npc_title`, `body`, `options`, `hover_pos`.
+- **`shop_window.gd`**: `open(npc_id, shop_id)`, `close()`, `is_open()`, `shop_def()`, `stock_items()`, `sell_items()`, `sell_page_count()`, `hovered_item_id()`, `on_press(pos)`, `buy_row_rect(i)`, `sell_row_rect(i)`, `sell_prev_rect()`, `sell_next_rect()`, `close_rect()`, campo `sell_page`.
+- **`town.gd`**: `npcs_named` (id → `{id, node, sprite, label, pos, def}`), `build_named_npcs()`.
+- **`game_data.gd`**: `npcs()`, `npc(id)`, `quests()`, `quest(id)`, `shops()`, `shop(id)`.
 - **`loot_window.gd`**: `open(id)`, `close()`, `is_open()`, `get_bag()`, `loot_value(items)`, `takeable_count(items)`, `on_press(pos)`, `on_release(pos)`, rectángulos públicos `loot_slot_rect(i)`, `bag_cell_rect(i)`, `take_all_rect()`, `close_rect()`.
 - **`sfx.gd`**: `Sfx.new()`, `play(nombre, volume_db = 0.0, pitch_var = 0.06, min_gap = 0.035)`, `has(nombre)`, `stream(nombre)`, `muted`; pool de 10 `AudioStreamPlayer`.
 - **`char_window.gd`**: `open(tab)`, `close()`, `tab` (`"equipo"`, `"aspecto"`), `on_press`, `on_release`, `slot_at`, `bag_index_at`, `preview_layers`.
-- **`hud.gd`**: campos `combat`, `title`, `env_title`, `env_lines`, `look_lines`, `controls`, `debug_line`.
+- **`hud.gd`**: campos `combat`, `title`, `env_title`, `env_lines`, `look_lines`, `controls`, `debug_line`, `near_hint`; `draw_hint(W, H)`.
 
 ---
 
@@ -634,10 +718,10 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 | `player_hurt` | El jugador local recibe daño no letal | −2 dB |
 | `player_death` | Inicio de `DYING` (local o cliente) | −2 dB |
 | `respawn` | El jugador local vuelve a `ALIVE` | −2 dB |
-| `loot_open` | Se abre la ventana de botín con éxito | −4 dB |
-| `pickup` | Se recoge un objeto (local o cliente) | −2 dB |
-| `aureus` | Se recogen Aureus (local, cliente o `s2c_wallet` con subida) | −2 dB |
-| `take_all` | TOMAR TODO recoge algo | −2 dB |
-| `error` | Acción inválida: sin botín cerca, demasiado lejos, protegido, mochila llena o denegado en red | −4 a −5 dB |
+| `loot_open` | Se abre la ventana de botín, el diálogo con un NPC o la tienda | −4 dB |
+| `pickup` | Se recoge un objeto (local o cliente) o se acepta una misión | −2 dB (misión: −3 dB) |
+| `aureus` | Se recogen Aureus (local, cliente o `s2c_wallet` con subida), se compra o se vende | −2 a −4 dB |
+| `take_all` | TOMAR TODO recoge algo o se entrega una misión | −2 a −3 dB |
+| `error` | Acción inválida: sin botín cerca, demasiado lejos, protegido, mochila llena, denegado en red, sin saldo o misión no completada | −4 a −5 dB |
 
 - Todos los sonidos son locales (cada proceso reproduce los suyos); no viajan por la red.

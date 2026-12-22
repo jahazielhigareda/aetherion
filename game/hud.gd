@@ -23,6 +23,7 @@ var env_lines: Array = []
 var debug_line := ""
 var look_lines: Array = []
 var controls: Array = []
+var near_hint := ""
 
 var font: Font
 var sb_frame: StyleBoxTexture
@@ -120,6 +121,7 @@ func _draw() -> void:
     draw_status_card()
     draw_env_panel(W)
     draw_toast(W, H)
+    draw_hint(W, H)
     draw_footer(W, H)
 
 
@@ -210,6 +212,18 @@ func draw_toast(W: float, H: float) -> void:
     draw_style_box(sb_frame, r)
     var mcol: Color = combat.message_color if combat.get("message_color") != null else C_CREAM
     text_center(combat.message, W * 0.5, r.position.y + 15.0, tsize, Color(mcol.r, mcol.g, mcol.b, clampf(alpha * 1.6, 0.0, 1.0)), 4)
+
+
+# ---------- aviso de interacción con NPC (abajo al centro) ----------
+
+func draw_hint(W: float, H: float) -> void:
+    if near_hint == "":
+        return
+    var tsize := 14
+    var tw := font.get_string_size(near_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, tsize).x
+    var r := Rect2((W - tw - 56.0) * 0.5, H - 176.0, tw + 56.0, 48.0)
+    draw_style_box(sb_frame, r)
+    text_center(near_hint, W * 0.5, r.position.y + 15.0, tsize, C_GOLD_XL, 3)
 
 
 # ---------- ayuda de teclas (abajo izquierda) ----------

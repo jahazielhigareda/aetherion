@@ -7,6 +7,10 @@ const Combat = preload("res://combat.gd")
 const Hud = preload("res://hud.gd")
 const CharWindow = preload("res://char_window.gd")
 const LootWindow = preload("res://loot_window.gd")
+const NpcWindow = preload("res://npc_window.gd")
+const ShopWindow = preload("res://shop_window.gd")
+const Quests = preload("res://quests.gd")
+const TALK_REACH := 3.0
 const GameData = preload("res://game_data.gd")
 const Sfx = preload("res://sfx.gd")
 const HERO_CELL := 32
@@ -72,6 +76,14 @@ var equip_open := false
 var hud
 var win
 var loot_win
+var npc_win
+var shop_win
+var quests
+var talk_npc_id := ""
+var shop_npc_id := ""
+var quests_remote := {}
+var pending_buys := {}
+var buy_seq := 0
 var attack_t := 0.0
 var attack_dir := 0
 var swing_on := false
@@ -148,6 +160,7 @@ func _ready():
     add_child(actor)
     shadow = make_shadow()
     actor.add_child(shadow)
+    quests = Quests.new()
     combat = Combat.new()
     combat.recalc()
     apply_shoot_look()
@@ -184,6 +197,12 @@ func _ready():
     loot_win = LootWindow.new()
     loot_win.game = self
     layer.add_child(loot_win)
+    npc_win = NpcWindow.new()
+    npc_win.game = self
+    layer.add_child(npc_win)
+    shop_win = ShopWindow.new()
+    shop_win.game = self
+    layer.add_child(shop_win)
     fade_rect = ColorRect.new()
     fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
     fade_rect.size = Vector2(1280, 720)
@@ -551,8 +570,9 @@ func safe_spot_name() -> String:
 
 func _unhandled_input(event):
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-        if not equip_open and (win == null or not win.visible) and (loot_win == null or not loot_win.visible):
-            try_click_loot(event.position)
+        if not any_modal_open():
+            if not try_click_loot(event.position):
+                try_click_npc(event.position)
         return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
         orbiting = event.pressed
@@ -638,6 +658,7 @@ func _after_hit(attacker_pid: int, res: Dictionary) -> void:
             notify("Derrotas a %s. Su botín queda en el suelo" % nm, Color("ffd27a"), 3.2)
         else:
             notify("%s ha sido derrotado" % nm, Color("ffd27a"), 3.0)
+        _quest_kill(attacker_pid, res)
     elif mine:
         notify("Golpeas a %s (-%d)" % [nm, dmg], Color("f2e6c8"), 2.2)
 
@@ -731,6 +752,7 @@ func start_player_death() -> void:
         equip_open = false
     if life != null:
         life.reset_aggro()
+    close_talk()
     var wait_s := float(timings.get("player_dead_time", 2.5))
     combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(wait_s))
     combat.message_color = Color("ff8a72")
@@ -859,9 +881,9 @@ func interact_loot() -> void:
         return
     open_loot(str(bag["id"]))
 
-func try_click_loot(screen_pos: Vector2) -> void:
+func try_click_loot(screen_pos: Vector2) -> bool:
     if not player_can_act() or life == null or cam == null:
-        return
+        return false
     var best_id := ""
     var best_px := 54.0
     for bag_id in life.loot_order:
@@ -876,10 +898,13 @@ func try_click_loot(screen_pos: Vector2) -> void:
             best_id = str(bag_id)
     if best_id != "":
         open_loot(best_id)
+        return true
+    return false
 
 func open_loot(bag_id: String) -> void:
     if not player_can_act() or life == null or loot_win == null:
         return
+    close_talk()
     var bag: Dictionary = life.bag_by_id(bag_id)
     if bag.is_empty():
         return
@@ -1059,12 +1084,382 @@ func request_loot_take_all(bag_id: String) -> void:
     _notify_take_all_result(got, aureus_got, left)
     life.remove_bag_if_empty(bag_id, "empty")
 
+# ---------- NPC, diálogos, misiones y tiendas (Fase 3) ----------
+
+func npc_pos(npc_id: String) -> Vector3:
+    if town != null and town.npcs_named.has(npc_id):
+        return town.npcs_named[npc_id]["pos"]
+    return Vector3.ZERO
+
+
+func nearest_npc(reach: float = TALK_REACH) -> String:
+    if town == null or town.npcs_named.is_empty():
+        return ""
+    var best := ""
+    var best_d := reach
+    for id in town.npcs_named.keys():
+        var p: Vector3 = town.npcs_named[id]["pos"]
+        var d := Vector2(p.x - point.x, p.z - point.z).length()
+        if d <= best_d:
+            best_d = d
+            best = str(id)
+    return best
+
+
+func any_npc_window_open() -> bool:
+    return (npc_win != null and npc_win.visible) or (shop_win != null and shop_win.visible)
+
+
+func any_modal_open() -> bool:
+    return equip_open or (win != null and win.visible) or (loot_win != null and loot_win.visible) or any_npc_window_open()
+
+
+func close_talk() -> void:
+    talk_npc_id = ""
+    shop_npc_id = ""
+    if npc_win != null and npc_win.visible:
+        npc_win.close()
+    if shop_win != null and shop_win.visible:
+        shop_win.close()
+
+
+func interact_npc(force_id: String = "") -> void:
+    if not player_can_act() or town == null or any_npc_window_open():
+        return
+    var id: String = force_id if force_id != "" else nearest_npc()
+    if id == "" or not town.npcs_named.has(id):
+        _sfx_play("error", -5.0)
+        notify("No hay nadie cerca para hablar", Color("b8ae94"), 1.8)
+        return
+    var p: Vector3 = npc_pos(id)
+    if Vector2(p.x - point.x, p.z - point.z).length() > TALK_REACH + 0.75:
+        _sfx_play("error", -5.0)
+        notify("Estás demasiado lejos para hablar con %s" % str(GameData.npc(id).get("name", "")), Color("b8ae94"), 2.2)
+        return
+    if win != null and win.visible:
+        win.close()
+        equip_open = false
+    close_loot()
+    talk_npc_id = id
+    _sfx_play("loot_open", -5.0)
+    show_dialogue_node("greet")
+    refresh(0.0)
+
+
+func try_click_npc(screen_pos: Vector2) -> void:
+    if not player_can_act() or town == null or cam == null or town.npcs_named.is_empty():
+        return
+    var best_id := ""
+    var best_px := 52.0
+    for id in town.npcs_named.keys():
+        var p: Vector3 = town.npcs_named[id]["pos"]
+        var sp := cam.unproject_position(p + Vector3(0, 1.0, 0))
+        var d := sp.distance_to(screen_pos)
+        if d < best_px:
+            best_px = d
+            best_id = str(id)
+    if best_id == "":
+        return
+    var p2 := npc_pos(best_id)
+    if Vector2(p2.x - point.x, p2.z - point.z).length() > TALK_REACH + 0.75:
+        _sfx_play("error", -5.0)
+        notify("Estás demasiado lejos para hablar con %s" % str(GameData.npc(best_id).get("name", "")), Color("b8ae94"), 2.2)
+        return
+    interact_npc(best_id)
+
+
+func show_dialogue_node(node: String) -> void:
+    if talk_npc_id == "" or npc_win == null:
+        return
+    var ndef: Dictionary = GameData.npc(talk_npc_id)
+    var qid: String = str(ndef.get("quest", ""))
+    var qdef: Dictionary = GameData.quest(qid) if qid != "" else {}
+    var text := str(ndef.get("greet", "..."))
+    var opts: Array = []
+    match node:
+        "quest_offer":
+            text = str(qdef.get("offer", ""))
+            opts = [{"id": "quest_accept", "label": "Aceptar la misión"}, {"id": "back", "label": "Todavía no"}]
+        "quest_accepted":
+            text = "Misión aceptada: %s. %s" % [str(qdef.get("title", "")), str(qdef.get("active", ""))]
+            opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": "Adiós"}]
+        "quest_info":
+            text = str(qdef.get("active", ""))
+            if qid != "":
+                text += " (%d/%d)" % [quests.kills(qid), quests.need(qid)]
+            opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": "Adiós"}]
+        "quest_claimed":
+            text = str(qdef.get("claimed", ""))
+            opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": "Adiós"}]
+        "lore":
+            text = str(ndef.get("lore", ""))
+            opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": "Adiós"}]
+        "story_grendar":
+            text = str(ndef.get("grendar", ""))
+            opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": "Adiós"}]
+        "story_brokhar":
+            text = str(ndef.get("brokhar", ""))
+            opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": "Adiós"}]
+        _:
+            text = str(ndef.get("greet", "..."))
+            if qid != "":
+                var st: String = quests.status(qid)
+                var qtitle: String = str(qdef.get("title", qid))
+                if st == "none":
+                    opts.append({"id": "quest_offer", "label": "Misión: %s" % qtitle})
+                elif st == "active" and quests.is_ready(qid):
+                    opts.append({"id": "quest_claim", "label": "Entregar misión: %s (+%d Aureus)" % [qtitle, int(qdef.get("reward_aureus", 0))]})
+                elif st == "active":
+                    opts.append({"id": "quest_info", "label": "Misión en curso: %s (%d/%d)" % [qtitle, quests.kills(qid), quests.need(qid)]})
+            if str(ndef.get("lore", "")) != "":
+                opts.append({"id": "lore", "label": "¿Qué sabes de Grendar y Brokhar?"})
+            if str(ndef.get("grendar", "")) != "":
+                opts.append({"id": "story_grendar", "label": "Historia de Grendar"})
+            if str(ndef.get("brokhar", "")) != "":
+                opts.append({"id": "story_brokhar", "label": "Historia de Brokhar"})
+            if str(ndef.get("shop", "")) != "":
+                opts.append({"id": "shop", "label": "Comprar y vender"})
+            opts.append({"id": "bye", "label": "Adiós"})
+    npc_win.show_node(talk_npc_id, str(ndef.get("name", "")), str(ndef.get("title", "")), "res://assets/villager_%s.png" % str(ndef.get("sheet", "blue")), text, opts)
+    refresh(0.0)
+
+
+func dialogue_choose(option_id: String) -> void:
+    if talk_npc_id == "" or not player_can_act():
+        close_talk()
+        refresh(0.0)
+        return
+    var ndef: Dictionary = GameData.npc(talk_npc_id)
+    var qid: String = str(ndef.get("quest", ""))
+    match option_id:
+        "bye":
+            close_talk()
+        "shop":
+            open_shop_for(talk_npc_id)
+        "quest_offer":
+            show_dialogue_node("quest_offer")
+        "quest_accept":
+            if accept_quest(qid):
+                show_dialogue_node("quest_accepted")
+            else:
+                show_dialogue_node("greet")
+        "quest_claim":
+            if claim_quest(qid):
+                if net_mode == "join":
+                    close_talk()
+                else:
+                    show_dialogue_node("quest_claimed")
+            else:
+                show_dialogue_node("greet")
+        "quest_info":
+            show_dialogue_node("quest_info")
+        "lore":
+            show_dialogue_node("lore")
+        "story_grendar":
+            show_dialogue_node("story_grendar")
+        "story_brokhar":
+            show_dialogue_node("story_brokhar")
+        "back":
+            show_dialogue_node("greet")
+        _:
+            show_dialogue_node("greet")
+    refresh(0.0)
+
+
+func npc_name_for(qid: String) -> String:
+    var def: Dictionary = GameData.quest(qid)
+    var ndef: Dictionary = GameData.npc(str(def.get("npc", "")))
+    return str(ndef.get("name", "el mercader"))
+
+
+func accept_quest(qid: String) -> bool:
+    if not player_can_act() or quests == null or not GameData.quests().has(qid):
+        return false
+    if not quests.accept(qid):
+        return false
+    var def: Dictionary = GameData.quest(qid)
+    _sfx_play("pickup", -3.0)
+    notify("Misión aceptada: %s" % str(def.get("title", qid)), Color("ffd27a"), 3.0)
+    if net_mode == "join":
+        rpc_id(1, "c2s_quest", "accept", qid)
+    return true
+
+
+func claim_quest(qid: String) -> bool:
+    if not player_can_act() or quests == null or not GameData.quests().has(qid):
+        return false
+    if not quests.is_ready(qid):
+        var def0: Dictionary = GameData.quest(qid)
+        _sfx_play("error", -5.0)
+        notify("Aún no completas: %s (%d/%d)" % [str(def0.get("title", qid)), quests.kills(qid), quests.need(qid)], Color("ffb35c"), 2.8)
+        return false
+    if net_mode == "join":
+        rpc_id(1, "c2s_quest", "claim", qid)
+        return true
+    var reward: int = quests.turn_in(qid)
+    if reward <= 0:
+        return false
+    var def: Dictionary = GameData.quest(qid)
+    combat.add_aureus(reward, "mision:" + qid)
+    _sfx_play("take_all", -3.0)
+    _sfx_play("aureus", -3.0)
+    notify("Misión completada: %s (+%d Aureus)" % [str(def.get("title", qid)), reward], Color("ffd27a"), 3.4)
+    return true
+
+
+func _quest_kill(attacker_pid: int, res: Dictionary) -> void:
+    if life == null or quests == null or not bool(res.get("killed", false)):
+        return
+    var uid := str(res.get("id", ""))
+    if not life.creature_by_id.has(uid):
+        return
+    var kind := str(life.creature_by_id[uid].get("kind", ""))
+    if kind == "":
+        return
+    if attacker_pid == 1 or net_mode == "":
+        var adv: Array = quests.add_kill(kind)
+        for qid in adv:
+            var def: Dictionary = GameData.quest(qid)
+            var title := str(def.get("title", qid))
+            if quests.is_ready(qid):
+                notify("Misión: %s (%d/%d). Vuelve con %s" % [title, quests.kills(qid), quests.need(qid), npc_name_for(qid)], Color("ffd27a"), 3.6)
+            else:
+                notify("Misión: %s (%d/%d)" % [title, quests.kills(qid), quests.need(qid)], Color("ffd27a"), 2.8)
+        return
+    if net_mode != "host" or not peer_vitals.has(attacker_pid):
+        return
+    var q: Dictionary = quests_remote.get(attacker_pid, {})
+    var advanced := false
+    for qid2 in GameData.quests().keys():
+        var def2: Dictionary = GameData.quest(qid2)
+        if str(def2.get("kind", "")) != kind:
+            continue
+        var cur: Dictionary = q.get(qid2, {"status": "none", "kills": 0})
+        if str(cur.get("status", "none")) != "active":
+            continue
+        var before := int(cur.get("kills", 0))
+        var need_v := maxi(1, int(def2.get("need", 1)))
+        cur["kills"] = mini(need_v, before + 1)
+        q[qid2] = cur
+        if int(cur["kills"]) > before:
+            advanced = true
+            var title2 := str(def2.get("title", qid2))
+            var extra := ". Vuelve con %s" % npc_name_for(qid2) if int(cur["kills"]) >= need_v else ""
+            rpc_id(attacker_pid, "s2c_notify", "Misión: %s (%d/%d)%s" % [title2, int(cur["kills"]), need_v, extra], Color("ffd27a"), 3.2)
+    if advanced:
+        quests_remote[attacker_pid] = q
+        rpc_id(attacker_pid, "s2c_quest", q)
+
+
+# ---------- tienda ----------
+
+func open_shop_for(npc_id: String) -> void:
+    var ndef: Dictionary = GameData.npc(npc_id)
+    var shop_id: String = str(ndef.get("shop", ""))
+    if shop_id == "" or not GameData.shops().has(shop_id) or shop_win == null:
+        return
+    close_talk()
+    talk_npc_id = npc_id
+    shop_npc_id = npc_id
+    shop_win.open(npc_id, shop_id)
+    _sfx_play("loot_open", -4.0)
+    refresh(0.0)
+
+
+func _refresh_shop() -> void:
+    if shop_win != null and shop_win.visible:
+        shop_win.queue_redraw()
+
+
+func _shop_has(shop_id: String, item_id: String) -> bool:
+    if not Combat.ITEMS.has(item_id):
+        return false
+    return (GameData.shop(shop_id).get("items", []) as Array).has(item_id)
+
+
+func _shop_id_near(pos: Vector3) -> String:
+    for id in GameData.npcs().keys():
+        var def: Dictionary = GameData.npc(str(id))
+        if str(def.get("shop", "")) == "":
+            continue
+        var p: Array = def.get("pos", [0, 0])
+        if Vector2(float(p[0]) - pos.x, float(p[1]) - pos.z).length() <= TALK_REACH + 0.75:
+            return str(def["shop"])
+    return ""
+
+
+func _shop_too_far() -> bool:
+    var sp := npc_pos(shop_npc_id)
+    if shop_npc_id == "" or Vector2(sp.x - point.x, sp.z - point.z).length() > TALK_REACH + 0.75:
+        close_talk()
+        _sfx_play("error", -5.0)
+        notify("Estás demasiado lejos del mercader", Color("b8ae94"), 2.2)
+        return true
+    return false
+
+
+func request_shop_buy(item_id: String) -> bool:
+    if not player_can_act() or combat == null or shop_npc_id == "":
+        return false
+    var ndef: Dictionary = GameData.npc(shop_npc_id)
+    if not _shop_has(str(ndef.get("shop", "")), item_id):
+        return false
+    if _shop_too_far():
+        return false
+    var price: int = combat.price_of(item_id)
+    if price <= 0:
+        return false
+    if not combat.can_afford(price):
+        _sfx_play("error", -5.0)
+        notify("No tienes Aureus suficientes (precio %d)" % price, Color("ff8a72"), 2.4)
+        return false
+    if combat.can_receive_amount(item_id, 1) < 1:
+        _sfx_play("error", -5.0)
+        notify("Mochila llena: no cabe %s" % combat.item_name(item_id), Color("ff8a72"), 2.6)
+        return false
+    if net_mode == "join":
+        rpc_id(1, "c2s_shop_buy", item_id)
+        return true
+    if not combat.buy_item(item_id, 1):
+        _sfx_play("error", -5.0)
+        notify("No se pudo comprar %s" % combat.item_name(item_id), Color("ff8a72"), 2.4)
+        return false
+    _sfx_play("aureus", -4.0)
+    notify("Compras %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), price, combat.aureus], Color("ffd27a"), 2.8)
+    _refresh_shop()
+    return true
+
+
+func request_shop_sell(item_id: String) -> bool:
+    if not player_can_act() or combat == null or shop_npc_id == "":
+        return false
+    if not Combat.ITEMS.has(item_id):
+        return false
+    if _shop_too_far():
+        return false
+    var gain: int = combat.sell_price(item_id)
+    if gain <= 0 or not combat.bag_items().has(item_id):
+        return false
+    if net_mode == "join":
+        rpc_id(1, "c2s_shop_sell", item_id)
+        return true
+    if not combat.sell_item(item_id, 1):
+        _sfx_play("error", -5.0)
+        notify("No se pudo vender %s" % combat.item_name(item_id), Color("ff8a72"), 2.4)
+        return false
+    _sfx_play("aureus", -4.0)
+    notify("Vendes %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), gain, combat.aureus], Color("ffd27a"), 2.8)
+    _refresh_shop()
+    return true
+
+
 # ---------- ventanas e input ----------
 
 func toggle_window(tab_name: String) -> void:
     if win == null or not player_can_act():
         return
     close_loot()
+    close_talk()
     if win.visible and win.tab == tab_name:
         win.close()
     else:
@@ -1075,6 +1470,10 @@ func toggle_window(tab_name: String) -> void:
 func _unhandled_key_input(event):
     if not event.pressed or event.echo: return
     if event.keycode == KEY_ESCAPE:
+        if any_npc_window_open():
+            close_talk()
+            refresh(0.)
+            return
         if loot_win != null and loot_win.visible:
             close_loot()
             refresh(0.)
@@ -1085,10 +1484,17 @@ func _unhandled_key_input(event):
             refresh(0.)
             return
     if event.keycode == KEY_X:
-        if loot_win != null and loot_win.visible:
+        if any_npc_window_open():
+            close_talk()
+        elif loot_win != null and loot_win.visible:
             close_loot()
         else:
             interact_loot()
+        refresh(0.)
+        return
+    if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+        if not any_npc_window_open():
+            interact_npc()
         refresh(0.)
         return
     if event.keycode == KEY_E:
@@ -1167,6 +1573,10 @@ func _physics_process(delta):
         var distance: float = delta*(run_speed if running else walk_speed)
         var n := ceili(distance/minf(.055,radius*.5))
         for i in n: walk(world_dir*distance/n)
+    if any_npc_window_open():
+        var tp := npc_pos(talk_npc_id)
+        if talk_npc_id == "" or Vector2(tp.x - point.x, tp.z - point.z).length() > TALK_REACH + 1.0:
+            close_talk()
     swing = maxf(0.0, swing - delta)
     if cam_shake > 0.0:
         cam_shake = maxf(0.0, cam_shake - delta * 0.9)
@@ -1303,8 +1713,14 @@ func refresh(delta: float):
         hud.controls = [
             "WASD/flechas: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
             "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   1-7: ambiente   ·   Esc: cerrar",
-            "C/V/Q/M/G: aspecto rápido   ·   Clic en el cadáver o en la bolsa de botín: abrir",
+            "C/V/Q/M/G: aspecto rápido   ·   Enter: hablar con NPC   ·   Clic en cadáver, bolsa o NPC: interactuar",
         ]
+        hud.near_hint = ""
+        if player_can_act() and not any_modal_open():
+            var hint_npc := nearest_npc()
+            if hint_npc != "":
+                var hint_def: Dictionary = GameData.npc(hint_npc)
+                hud.near_hint = "Enter o clic: hablar con %s, %s" % [str(hint_def.get("name", "")), str(hint_def.get("title", ""))]
         hud.queue_redraw()
 
 # ---------- red multijugador ----------
@@ -1382,6 +1798,10 @@ func on_peer_joined(id: int) -> void:
 func on_peer_left(id: int) -> void:
     net_states.erase(id)
     peer_vitals.erase(id)
+    quests_remote.erase(id)
+    for pb_id in pending_buys.keys():
+        if int(pending_buys[pb_id]["pid"]) == id:
+            pending_buys.erase(pb_id)
     # devolver al botín lo que el cliente tenía reservado
     var changed := false
     for pickup_id in pending_pickups.keys():
@@ -1731,6 +2151,7 @@ func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3,
                 combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(float(timings.get("player_dead_time", 2.5))))
                 combat.message_color = Color("ff8a72")
                 combat.message_time = 3.4
+                close_talk()
                 _sfx_play("player_death", -2.0)
             combat.state = Combat.State.DYING
             combat.state_t = state_t
@@ -1740,6 +2161,167 @@ func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3,
             combat.hp = 0.0
         return
     apply_remote_state(pid, state_code, pname, pos)
+
+# ---------- RPC de NPC, misiones y tienda (Fase 3) ----------
+
+func _near_npc_pos(pos: Vector3, npc_id: String) -> bool:
+    var def: Dictionary = GameData.npc(npc_id)
+    if def.is_empty():
+        return false
+    var p: Array = def.get("pos", [0, 0])
+    return Vector2(float(p[0]) - pos.x, float(p[1]) - pos.z).length() <= TALK_REACH + 0.75
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_quest(state: Dictionary) -> void:
+    if net_mode != "join" or quests == null:
+        return
+    quests.apply_state(state)
+    if npc_win != null and npc_win.visible and talk_npc_id != "":
+        show_dialogue_node("greet")
+
+
+# El anfitrión valida aceptar/entregar misiones, el progreso por derrotas y la recompensa.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_quest(action: String, qid: String) -> void:
+    if net_mode != "host" or life == null or not GameData.quests().has(qid):
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    var v: Dictionary = peer_vitals[sender]
+    if str(v["state"]) != "ALIVE":
+        return
+    var def: Dictionary = GameData.quest(qid)
+    var npc_id: String = str(def.get("npc", ""))
+    var st: Dictionary = net_states.get(sender, {})
+    var q: Dictionary = quests_remote.get(sender, {})
+    if st.is_empty() or not _near_npc_pos(st["pos"], npc_id):
+        rpc_id(sender, "s2c_notify", "Estás demasiado lejos de %s" % npc_name_for(qid), Color("b8ae94"), 2.4)
+        rpc_id(sender, "s2c_quest", q)
+        return
+    var cur: Dictionary = q.get(qid, {"status": "none", "kills": 0})
+    if action == "accept":
+        if str(cur.get("status", "none")) == "none":
+            q[qid] = {"status": "active", "kills": 0}
+            rpc_id(sender, "s2c_notify", "Misión aceptada: %s" % str(def.get("title", qid)), Color("ffd27a"), 3.0)
+    elif action == "claim":
+        var need_v := maxi(1, int(def.get("need", 1)))
+        if str(cur.get("status", "none")) == "active" and int(cur.get("kills", 0)) >= need_v:
+            cur["status"] = "done"
+            q[qid] = cur
+            var reward := maxi(0, int(def.get("reward_aureus", 0)))
+            var w: Dictionary = v["wallet"]
+            w["balance"] = int(w["balance"]) + reward
+            w["earned"] = int(w["earned"]) + reward
+            rpc_id(sender, "s2c_wallet", int(w["balance"]), int(w["earned"]), int(w["spent"]))
+            rpc_id(sender, "s2c_notify", "Misión completada: %s (+%d Aureus)" % [str(def.get("title", qid)), reward], Color("ffd27a"), 3.4)
+    quests_remote[sender] = q
+    rpc_id(sender, "s2c_quest", q)
+
+
+# Compra: el anfitrión cobra del monedero validado, reserva la compra y el cliente confirma
+# cuántos objetos cupieron; si no cupo ninguno, se reembolsa.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_shop_buy(item_id: String) -> void:
+    if net_mode != "host" or not Combat.ITEMS.has(item_id):
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    var v: Dictionary = peer_vitals[sender]
+    if str(v["state"]) != "ALIVE":
+        return
+    var st: Dictionary = net_states.get(sender, {})
+    var shop_key: String = _shop_id_near(st.get("pos", Vector3.ZERO)) if not st.is_empty() else ""
+    if shop_key == "":
+        rpc_id(sender, "s2c_notify", "Estás demasiado lejos del mercader", Color("b8ae94"), 2.2)
+        return
+    if not _shop_has(shop_key, item_id):
+        rpc_id(sender, "s2c_notify", "Ese objeto no está en venta", Color("b8ae94"), 2.2)
+        return
+    var price: int = GameData.price(item_id)
+    var w: Dictionary = v["wallet"]
+    if price <= 0 or int(w["balance"]) < price:
+        rpc_id(sender, "s2c_notify", "No tienes Aureus suficientes", Color("ff8a72"), 2.4)
+        return
+    w["balance"] = int(w["balance"]) - price
+    w["spent"] = int(w["spent"]) + price
+    buy_seq += 1
+    pending_buys[buy_seq] = {"pid": sender, "item_id": item_id, "price": price}
+    rpc_id(sender, "s2c_shop_buy", buy_seq, item_id, int(w["balance"]), int(w["earned"]), int(w["spent"]))
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_shop_buy(seq: int, item_id: String, balance: int, earned: int, spent: int) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    var prev: int = combat.aureus
+    combat.set_wallet(balance, earned, spent)
+    var moved: int = combat.receive_item(item_id, 1)
+    if moved >= 1:
+        _sfx_play("aureus", -4.0)
+        notify("Compras %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), maxi(0, prev - balance), balance], Color("ffd27a"), 2.8)
+    rpc_id(1, "c2s_shop_buy_result", seq, moved)
+    _refresh_shop()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_shop_buy_result(seq: int, moved: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not pending_buys.has(seq):
+        return
+    var pb: Dictionary = pending_buys[seq]
+    if int(pb["pid"]) != sender:
+        return
+    pending_buys.erase(seq)
+    if moved >= 1 or not peer_vitals.has(sender):
+        return
+    var w: Dictionary = peer_vitals[sender]["wallet"]
+    w["balance"] = int(w["balance"]) + int(pb["price"])
+    w["spent"] = maxi(0, int(w["spent"]) - int(pb["price"]))
+    rpc_id(sender, "s2c_notify", "Mochila llena: compra reembolsada", Color("ff8a72"), 2.8)
+    rpc_id(sender, "s2c_wallet", int(w["balance"]), int(w["earned"]), int(w["spent"]))
+
+
+# Venta: el anfitrión valida la cercanía y el precio de venta (40 % de data.json) y abona
+# el Aureus; el cliente quita el objeto de su mochila al recibir s2c_shop_sell.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_shop_sell(item_id: String) -> void:
+    if net_mode != "host" or not Combat.ITEMS.has(item_id):
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    var v: Dictionary = peer_vitals[sender]
+    if str(v["state"]) != "ALIVE":
+        return
+    var st: Dictionary = net_states.get(sender, {})
+    if st.is_empty() or _shop_id_near(st.get("pos", Vector3.ZERO)) == "":
+        return
+    var price: int = GameData.price(item_id)
+    var gain: int = int(floor(float(price) * float(GameData.economy().get("sell_ratio", 0.4))))
+    if price <= 0 or gain <= 0:
+        return
+    var w: Dictionary = v["wallet"]
+    w["balance"] = int(w["balance"]) + gain
+    w["earned"] = int(w["earned"]) + gain
+    rpc_id(sender, "s2c_shop_sell", item_id, gain, int(w["balance"]), int(w["earned"]), int(w["spent"]))
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_shop_sell(item_id: String, gain: int, balance: int, earned: int, spent: int) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    var removed: bool = combat.remove_item(item_id, 1)
+    combat.set_wallet(balance, earned, spent)
+    if removed:
+        _sfx_play("aureus", -4.0)
+        notify("Vendes %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), gain, balance], Color("ffd27a"), 2.8)
+    _refresh_shop()
+
 
 # ---------- estado autoritativo de los clientes en el anfitrión ----------
 

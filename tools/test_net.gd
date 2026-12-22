@@ -2,7 +2,8 @@ extends SceneTree
 # Prueba multijugador de 2 procesos (anfitrion + cliente):
 # propiedad del botin, rechazo de peticiones protegidas, recogida validada por el servidor,
 # sin duplicados, Aureus por ledger, rollback con mochila llena, TOMAR TODO, muerte y
-# reaparicion validadas por el servidor, muerte del anfitrion visible y sincronizacion final.
+# reaparicion validadas por el servidor, muerte del anfitrion visible, sincronizacion final
+# y Fase 3 (misiones, recompensa y tienda de NPC validadas por el anfitrion).
 # Ejecutar (copiar antes a game/_test_net.gd):
 #   TEST_ROLE=host   Godot --headless --path game --script res://_test_net.gd -- --host --name Host
 #   TEST_ROLE=client Godot --headless --path game --script res://_test_net.gd -- --join 127.0.0.1 --name Cliente
@@ -47,6 +48,9 @@ func clear_msg() -> void:
     scene.combat.message = ""
     scene.combat.message_time = 0.0
     scene.notice_queue.clear()
+
+func hwal(cp: int) -> Dictionary:
+    return scene.peer_vitals.get(cp, {}).get("wallet", {})
 
 func _initialize() -> void:
     scene = load("res://preview.tscn").instantiate()
@@ -204,6 +208,29 @@ func run_host() -> bool:
     check(await wait_for(func(): return combat.state == Combat.State.ALIVE, 6.5), "H: anfitrion reaparece")
     await create_timer(0.3).timeout
     check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x, scene.net_states[cp]["pos"].z).distance_to(Vector2(0, 22)) > 0.45, 7.0), "H: movimiento final del cliente sincronizado (%s)" % str(scene.net_states.get(cp, {}).get("pos", Vector3.ZERO)))
+
+    # --- FASE G: NPC, mision y tienda (Fase 3) ---
+    var tor: Vector3 = scene.npc_pos("torvald")
+    var w0: int = int(scene.peer_vitals[cp]["wallet"]["balance"])
+    var e0: int = int(scene.peer_vitals[cp]["wallet"]["earned"])
+    var s0: int = int(scene.peer_vitals[cp]["wallet"]["spent"])
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() < 4.0, 9.0), "H: cliente junto a Torvald")
+    check(await wait_for(func(): return scene.quests_remote.has(cp) and str(scene.quests_remote[cp].get("caza_grendar", {}).get("status", "")) == "active", 5.0), "H: mision aceptada registrada para el cliente")
+    check(int(scene.peer_vitals[cp]["wallet"]["balance"]) == w0, "H: aceptar la mision no cambia el monedero")
+    var oc = life.creature_by_id["orco_1"]
+    if not bool(oc["alive"]) or str(oc["state"]) == "DEAD":
+        life._respawn_creature(oc)
+    await create_timer(0.25).timeout
+    var og: Dictionary = life.hit_creature(oc["node"].position, 4.0, 9999.0, cp)
+    scene._after_hit(cp, og)
+    check(bool(og.get("killed", false)), "H: Grendar derrotado con credito del cliente")
+    check(await wait_for(func(): return int(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("kills", 0)) == 1, 2.0), "H: progreso de mision del cliente registrado (1/1)")
+    check(await wait_for(func(): return str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", 6.0), "H: mision entregada por el cliente")
+    check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 60 and int(hwal(cp).get("earned", -1)) == e0 + 60, 3.0), "H: recompensa de 60 Aureus abonada al cliente (%d -> %d)" % [w0, int(hwal(cp).get("balance", -1))])
+    check(await wait_for(func(): return int(hwal(cp).get("spent", -1)) == s0 + 18 and int(hwal(cp).get("balance", -1)) in [w0 + 42, w0 + 49] and scene.pending_buys.is_empty(), 6.0), "H: compra del cliente cobrada (18 Aureus, saldo %d)" % int(hwal(cp).get("balance", -1)))
+    check(await wait_for(func(): return int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("earned", -1)) == e0 + 67, 6.0), "H: venta del cliente abonada (+7 Aureus, saldo %d)" % int(hwal(cp).get("balance", -1)))
+    check(await wait_for(func(): return scene.net_states.has(cp) and Vector2(scene.net_states[cp]["pos"].x - tor.x, scene.net_states[cp]["pos"].z - tor.z).length() > 6.0, 9.0), "H: el cliente termina sus comprobaciones y se aleja")
+    check(int(hwal(cp).get("balance", -1)) == w0 + 49 and int(hwal(cp).get("spent", -1)) == s0 + 18 and scene.pending_buys.is_empty() and str(scene.quests_remote.get(cp, {}).get("caza_grendar", {}).get("status", "")) == "done", "H: rechaza compra sin saldo y no duplica la recompensa (saldo %d)" % int(hwal(cp).get("balance", -1)))
     return fails == 0
 
 # ======================= CLIENTE =======================
@@ -427,4 +454,72 @@ func run_client() -> bool:
     scene.motion = "walk"
     await create_timer(0.7).timeout
     check(Vector2(scene.point.x, scene.point.z).distance_to(Vector2(0, 22)) > 0.45, "C: movimiento final aplicado (%s)" % str(scene.point))
+
+    # --- FASE G: NPC, mision y tienda (Fase 3) ---
+    var cw0: int = combat.aureus
+    var tor: Vector3 = scene.npc_pos("torvald")
+    var stand := Vector3(tor.x + 1.7, 0.0, tor.z + 0.4)
+    check(scene.quests.status("caza_grendar") == "none", "C: mision sin aceptar al inicio")
+    clear_msg()
+    scene.accept_quest("caza_grendar")
+    check(scene.quests.status("caza_grendar") == "active", "C: aceptar es inmediato en local mientras responde el anfitrion")
+    check(await wait_for(func(): return scene.quests.status("caza_grendar") == "none" and has_msg("demasiado lejos"), 4.0), "C: el anfitrion rechaza la mision si el cliente esta lejos")
+    check(combat.aureus == cw0, "C: el rechazo no cambia el monedero")
+    clear_msg()
+    scene.point = stand
+    scene.overview = false
+    scene.refresh(0.0)
+    await create_timer(0.6).timeout
+    scene.accept_quest("caza_grendar")
+    check(has_msg("Misión aceptada"), "C: aviso de mision aceptada")
+    check(await wait_for(func(): return scene.quests.is_ready("caza_grendar"), 14.0), "C: progreso de mision sincronizado por el anfitrion (1/1)")
+    clear_msg()
+    scene.claim_quest("caza_grendar")
+    check(await wait_for(func(): return scene.quests.status("caza_grendar") == "done" and combat.aureus == cw0 + 60, 4.0), "C: mision entregada y +60 Aureus abonados por el anfitrion (%d -> %d)" % [cw0, combat.aureus])
+    check(has_msg("Misión completada") and has_msg("Aureus"), "C: avisos de mision completada y Aureus")
+    # tienda desde el dialogo
+    clear_msg()
+    while combat.can_receive_amount("daga", 1) < 1 and combat.stack_count("espada_hierro") > 0:
+        combat.remove_item("espada_hierro", 1)
+    check(combat.can_receive_amount("daga", 1) >= 1, "C: hueco libre para comprar")
+    scene.interact_npc()
+    await process_frame
+    check(scene.npc_win.visible and scene.talk_npc_id == "torvald", "C: dialogo con Torvald abierto")
+    scene.dialogue_choose("shop")
+    await process_frame
+    check(scene.shop_win.visible, "C: tienda abierta desde el dialogo")
+    var daga0: int = combat.stack_count("daga")
+    scene.shop_win.on_press(scene.shop_win.buy_row_rect(0).get_center())
+    check(await wait_for(func(): return combat.stack_count("daga") == daga0 + 1 and combat.aureus == cw0 + 42, 4.0), "C: compra validada: daga entregada y 18 Aureus cobrados por el anfitrion (saldo %d)" % combat.aureus)
+    check(has_msg("Compras"), "C: aviso de compra")
+    var sell_list: Array = scene.shop_win.sell_items()
+    var daga_idx := -1
+    for i in sell_list.size():
+        if str(sell_list[i]["id"]) == "daga":
+            daga_idx = i
+            break
+    check(daga_idx >= 0, "C: la daga aparece en VENDER")
+    if daga_idx >= 0:
+        scene.shop_win.sell_page = int(daga_idx / 8)
+        clear_msg()
+        scene.shop_win.on_press(scene.shop_win.sell_row_rect(daga_idx % 8).get_center())
+        check(await wait_for(func(): return combat.stack_count("daga") == daga0 and combat.aureus == cw0 + 49, 4.0), "C: venta validada: daga vendida y +7 Aureus abonados por el anfitrion (saldo %d)" % combat.aureus)
+        check(has_msg("Vendes"), "C: aviso de venta")
+    # el servidor rechaza una compra sin saldo aunque el cliente la pida directamente
+    clear_msg()
+    scene.rpc_id(1, "c2s_shop_buy", "espada_acero")
+    check(await wait_for(func(): return has_msg("No tienes Aureus suficientes"), 3.0), "C: el anfitrion rechaza una compra sin saldo")
+    check(combat.aureus == cw0 + 49 and combat.stack_count("espada_acero") == 0, "C: saldo y mochila intactos tras el rechazo")
+    # el servidor ignora una segunda entrega de la misma mision
+    clear_msg()
+    scene.rpc_id(1, "c2s_quest", "claim", "caza_grendar")
+    await create_timer(0.9).timeout
+    check(combat.aureus == cw0 + 49 and scene.quests.status("caza_grendar") == "done", "C: no se duplica la recompensa de la mision")
+    scene.close_talk()
+    scene.point = Vector3(0.0, 0.0, 22.0)
+    scene.overview = false
+    scene.refresh(0.0)
+    await create_timer(0.4).timeout
+    # margen para que el anfitrion termine sus comprobaciones antes de desconectar
+    await create_timer(6.0).timeout
     return fails == 0

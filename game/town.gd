@@ -2,6 +2,8 @@ extends Node3D
 ## Mejoras visuales del mapa: texturas y colores, detalle de casas, puestos y props,
 ## estanque con agua animada, aldeanos, animales y particulas ambientales.
 
+const GameData = preload("res://game_data.gd")
+
 const POND_CENTER := Vector2(6.0, 47.5)
 const POND_RX := 4.6
 const POND_RZ := 3.4
@@ -109,6 +111,7 @@ var snow_cover := 0.0
 var pollen: GPUParticles3D
 var leaves: GPUParticles3D
 var villager_frames: Array = []
+var npcs_named := {}
 
 func setup(p_world: Dictionary, p_geometry: Node3D, p_life) -> void:
 	world = p_world
@@ -1499,6 +1502,53 @@ func build_villagers() -> void:
 	spawn_villager(0, 1.3, [Vector2(0.0, 42.5), Vector2(11.8, 43.5), Vector2(11.8, 54.2), Vector2(0.0, 54.2)], 4.0)
 	spawn_villager(2, 0.9, [Vector2(-1.0, -17.2), Vector2(5.0, -17.0), Vector2(5.5, -14.0), Vector2(0.0, -13.8), Vector2(-5.0, -14.0), Vector2(-5.0, -17.0)], 0.5)
 	spawn_villager(1, 1.15, [Vector2(-7.0, -7.5), Vector2(-7.0, -1.0), Vector2(0.0, -8.0), Vector2(7.0, -7.5), Vector2(7.0, -1.0)], 2.5)
+	build_named_npcs()
+
+# NPC con nombre y conversación (Fase 3): quietos en su sitio, con etiqueta y bloqueo.
+# Las definiciones (posición, hoja, título, tienda y misión) están en data.json -> npcs.
+func build_named_npcs() -> void:
+	npcs_named.clear()
+	var defs: Dictionary = GameData.npcs()
+	var sheets := ["blue", "red", "purple", "cream", "gray"]
+	for id in defs.keys():
+		var def: Dictionary = defs[id]
+		var pos: Array = def.get("pos", [0, 0])
+		var x := float(pos[0])
+		var z := float(pos[1])
+		var node := Node3D.new()
+		node.name = "NPC_" + str(id)
+		add_child(node)
+		var sprite := AnimatedSprite3D.new()
+		var si: int = maxi(0, sheets.find(str(def.get("sheet", "blue"))))
+		sprite.sprite_frames = villager_frames[si % villager_frames.size()]
+		sprite.pixel_size = 0.062
+		sprite.offset = Vector2(0, 15)
+		sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		sprite.shaded = true
+		sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(sprite)
+		node.add_child(make_shadow(0.95))
+		node.position = Vector3(x, floor_y(x, z), z)
+		var dir: int = posmod(int(def.get("facing", 0)), 8)
+		sprite.play("idle_%d" % dir)
+		var label := Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 34
+		label.pixel_size = 0.0062
+		label.outline_size = 11
+		label.modulate = Color("fff0c4")
+		label.outline_modulate = Color("182030")
+		label.position = Vector3(0, 2.2, 0)
+		var title_s := str(def.get("title", ""))
+		var short_title := title_s.split(" ")[0] if title_s != "" else ""
+		label.text = str(def.get("name", "NPC")) + ((" · " + short_title) if short_title != "" else "")
+		node.add_child(label)
+		npcs_named[str(id)] = {"id": str(id), "node": node, "sprite": sprite, "label": label, "pos": node.position, "def": def}
+		# el jugador no atraviesa al NPC
+		if not blocked(x, z):
+			block_circle(x, z, 0.42)
 
 func update_villagers(delta: float, night: float) -> void:
 	for c in npcs:

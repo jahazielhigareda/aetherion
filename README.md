@@ -4,9 +4,9 @@ MMORPG cooperativo HD-2D en **Godot 4.8** (GDScript), con interfaz en español. 
 
 ## Estado
 
-**Implementado**: mundo HD-2D con día/noche y clima, héroe de 8 direcciones con aspecto y equipo visible, combate, muerte y reaparición, criaturas con IA y animaciones (reposo, caminar, correr, ataque, golpe y muerte), cadáveres con desvanecimiento y polvo, botín temporal con ventana propia, Aureus, efectos de sonido, multijugador ENet autoritativo y build automático. El detalle está en [`docs/MECANICAS.md`](docs/MECANICAS.md) y la lista completa por fases en la sección 28 ("Estado de implementación") de [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md).
+**Implementado**: mundo HD-2D con día/noche y clima, héroe de 8 direcciones con aspecto y equipo visible, combate, muerte y reaparición, criaturas con IA y animaciones (reposo, caminar, correr, ataque, golpe y muerte), cadáveres con desvanecimiento y polvo, botín temporal con ventana propia, Aureus, efectos de sonido, **Fase 3 (versión mínima)**: 2 NPC con diálogo (Torvald y Maren), misión de caza "La amenaza de Grendar" con recompensa de 60 Aureus, tienda de herrero (compra y venta) e historias de Grendar y Brokhar, multijugador ENet autoritativo y build automático. El detalle está en [`docs/MECANICAS.md`](docs/MECANICAS.md) y la lista completa por fases en la sección 28 ("Estado de implementación") de [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md).
 
-**Pendiente**: cuentas y guardado, chat, NPC con diálogos y misiones, tiendas, progresión (experiencia, niveles, clases), mazmorras y nuevas regiones.
+**Pendiente**: cuentas y guardado (también de misiones), chat, más NPC, misiones y tiendas, progresión (experiencia, niveles, clases), mazmorras y nuevas regiones.
 
 ## Documentación
 
@@ -30,7 +30,7 @@ tools/Godot_v4.8-stable_win64_console.exe --path game -- --host --name Ana
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto
 ```
 
-Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, X botín, E personaje/equipo, O aspecto, H ocultar HUD. La lista completa está en `docs/MECANICAS.md`.
+Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter o clic sobre un NPC para hablar, X botín, E personaje/equipo, O aspecto, Esc cerrar ventanas, H ocultar HUD. La lista completa está en `docs/MECANICAS.md`.
 
 ## Contenido
 
@@ -44,7 +44,7 @@ Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, X botín, E person
 
 ## Pruebas
 
-`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
+`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. `tools/live_npc_check.gd` se ejecuta con ventana real (sin `--headless`) para probar la Fase 3 en vivo con teclado y ratón inyectados y capturas. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
 
 ## Arte
 

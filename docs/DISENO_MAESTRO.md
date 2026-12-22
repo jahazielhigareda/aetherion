@@ -976,8 +976,9 @@ Antes de modificar cualquier archivo:
 
 La documentación registra:
 
-- 88/88 comprobaciones de sistemas individuales.
-- Pruebas de anfitrión y cliente.
+- 137/137 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3).
+- Pruebas de anfitrión y cliente (41 y 78 comprobaciones, con misiones y tienda validadas por el anfitrión).
+- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40).
 - Comprobaciones de muerte.
 - Reaparición.
 - Protección.
@@ -1091,6 +1092,8 @@ Estado: aplicada el 22 de diciembre de 2026 (ver `HANDOFF.md` y la sección 28).
 - Recompensas.
 - Historias de Grendar y Brokhar.
 
+Estado: aplicada en versión mínima el 22 de diciembre de 2026 (ver `HANDOFF.md` y la sección 28).
+
 ## Fase 4 — Progresión y economía
 
 - Experiencia.
@@ -1197,20 +1200,30 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Bolsas de botín temporal con caducidad, aviso, propiedad temporal y botín compartido entre participantes.
 - Ventana de botín con retrato, nombre, caducidad, propiedad, valor de venta, 15 huecos de botín, mochila 7×5, monedero, tooltip, TOMAR TODO (con contador de lo que cabe) y Cerrar.
 - Recogida con clic, arrastrar y soltar, y TOMAR TODO; el anfitrión valida las recogidas en red.
-- Moneda Aureus en monedero separado; recompensas de criaturas; compra y venta preparadas en código.
+- Moneda Aureus en monedero separado; recompensas de criaturas; compra y venta en la tienda de NPC.
+
+### Vida en Valdoria (Fase 3, versión mínima)
+- 2 NPC fijos en la plaza: Torvald (herrero, junto a la fuente) y Maren (cronista); etiqueta sobre la cabeza (`Nombre · Herrero/Cronista`) y aviso en el HUD al acercarse.
+- Diálogo con retrato, nombre, título, texto y opciones clicables; se abre con Enter o clic sobre el NPC (≤ 3 m) y se cierra con Esc/X, Adiós, al alejarse > 4 m, al morir o al abrir otra ventana.
+- Misión "La amenaza de Grendar" (tipo `orco`, 1 derrota, 60 Aureus): estados `none/active/done`, progreso al derrotar a Grendar, entrega con Torvald y recompensa; sin duplicados.
+- Tienda "Herrería de Torvald": 8 objetos en venta (daga, espada de hierro, lanza, espada de acero, casco de cuero, escudo de madera, armadura de cuero, hierba silvestre) y venta de lo que lleve la mochila (sin lo equipado) al 40 % del precio.
+- Historias de Grendar y Brokhar contadas por Maren.
+- En red, el anfitrión valida misiones (cercanía, estado, recompensa), compras (cercanía, stock, saldo, reserva y reembolso si no cabe) y ventas (cercanía y precio).
 
 ### Interfaz y sonido
-- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, estado, protección, ambiente, red y ayuda de teclas; `H` oculta el HUD.
+- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, estado, protección, ambiente, red y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
 - Ventana de personaje (Equipo y Aspecto) con muñeco, 8 ranuras, mochila 7×5 y detalle del objeto.
+- Ventana DIÁLOGO y ventana TIENDA (COMPRAR, VENDER · MOCHILA paginada, Aureus, mochila, detalle al pasar el cursor).
 - Notificaciones en cola, mensajes de daño, muerte, reaparición, botín y error.
 - 13 efectos de sonido sintetizados (ataque, impacto, criatura herida/muerta/ataque, jugador herido/muerto, reaparición, recoger, Aureus, abrir botín, TOMAR TODO y error).
 
 ### Multijugador
 - ENet en el puerto 7777, hasta 7 clientes, anfitrión autoritativo.
 - Sincronización a 10 Hz de jugadores y criaturas; 2 Hz de mundo y botín.
-- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, y monedero.
+- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones y tienda.
 - Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
-- Pruebas automáticas: `tools/test_systems.gd` (88 comprobaciones) y `tools/test_net.gd` (anfitrión 30 + cliente 59).
+- Misiones por cliente (`quests_remote`, `c2s_quest`/`s2c_quest`), compras (`c2s_shop_buy` → `s2c_shop_buy` → `c2s_shop_buy_result` con reembolso) y ventas (`c2s_shop_sell` → `s2c_shop_sell`).
+- Pruebas automáticas: `tools/test_systems.gd` (137 comprobaciones) y `tools/test_net.gd` (anfitrión 41 + cliente 78).
 
 ### Herramientas y proyecto
 - Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
@@ -1220,16 +1233,17 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 ## Parcial o provisional
 - Animaciones de ataque y golpe de criaturas: derivadas de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento.
 - Sin música ni sonido ambiental; solo efectos de sonido.
-- Compra y venta preparadas en `combat.gd` sin tiendas ni NPC que las usen.
+- Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión repetible y 1 tienda; las misiones y el inventario no se guardan al cerrar.
+- En red, el anfitrión no rastrea el inventario de los clientes: la venta remota no comprueba que el cliente posea el objeto; en la compra, el hueco se resuelve con confirmación del cliente y reembolso.
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
 - Anticheat limitado: el cliente declara posición y estadísticas con topes.
-- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados (`tools/live_check.gd`, 39/39): animaciones, polvo, cadáver, ventana de botín y los 13 sonidos con señal en el bus Master (pico próximo a 0 dB). Faltan escucha humana, ratón físico real, un cliente de red con ventana y dos PCs distintas; las pruebas de red usan dos procesos locales.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos) y Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas). Faltan escucha humana, ratón físico real, un cliente de red con ventana y dos PCs distintas; las pruebas de red usan dos procesos locales.
 - El build de GitHub Actions aún no se ha ejecutado en GitHub.
 
 ## No implementado
 - Cuentas, guardado persistente, base de datos y servidor dedicado.
 - Chat, amigos, grupos, comercio entre jugadores y reconexión.
-- NPC interactivos, diálogos, misiones, recompensas e historia de Grendar y Brokhar.
+- Más NPC, tiendas y misiones (secundarias, cooperativas, dinámicas), misiones persistentes y horarios de NPC.
 - Experiencia, niveles, clases, profesiones, fabricación, reputación y facciones.
 - Historia de Kaelen, Vaelor y Zareth; los siete Vínculos; mazmorras, santuarios, jefes de región y las demás regiones.

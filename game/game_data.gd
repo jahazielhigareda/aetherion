@@ -36,3 +36,22 @@ static func share_participants() -> bool:
 static func price(id: String) -> int:
     var p: Dictionary = economy().get("prices", {})
     return int(p.get(id, 0))
+
+# Fase 3: NPC, misiones y tiendas configurados en data.json.
+static func npcs() -> Dictionary:
+    return all().get("npcs", {})
+
+static func npc(id: String) -> Dictionary:
+    return npcs().get(id, {})
+
+static func quests() -> Dictionary:
+    return all().get("quests", {})
+
+static func quest(id: String) -> Dictionary:
+    return quests().get(id, {})
+
+static func shops() -> Dictionary:
+    return all().get("shops", {})
+
+static func shop(id: String) -> Dictionary:
+    return shops().get(id, {})

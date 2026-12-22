@@ -3,10 +3,23 @@
 ## Estado actual
 
 Fase completada: **mapa ampliado con zona de campo**, **héroe pixel-art con 8 direcciones** y **multijugador mínimo** (anfitrión/cliente por red local o IP).
-Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aureus, multijugador autoritativo, efectos de sonido y animaciones propias de ataque y golpe en criaturas. Las Fases 1 y 2 del documento maestro están aplicadas. Todavía no hay cuentas, guardado, chat, tiendas NPC ni misiones.
+Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aureus, multijugador autoritativo, efectos de sonido y animaciones propias de ataque y golpe en criaturas. Las Fases 1, 2 y 3 (versión mínima) del documento maestro están aplicadas: 2 NPC con diálogo (Torvald y Maren), 1 misión de caza con recompensa en Aureus, 1 tienda (Herrería de Torvald) e historias de Grendar y Brokhar. Todavía no hay cuentas, guardado ni chat; las misiones y el inventario viven solo en memoria.
 
 ## Última sesión (retomar aquí)
 
+- Hecho (22/12/2026): **Fase 3 — Vida en Valdoria (versión mínima)** (documento maestro, sección 25).
+  - Datos (`game/data.json`, 160 líneas): claves nuevas `npcs` (Torvald, herrero en `[3.8, 2.8]` junto a la fuente, con tienda `herreria` y misión `caza_grendar`; Maren, cronista en `[3.4, 10.2]`, con historias de Grendar y Brokhar), `quests` (`caza_grendar`: "La amenaza de Grendar", tipo `orco`, 1 derrota, 60 Aureus) y `shops` (`herreria`: daga, espada_hierro, lanza, espada_acero, casco_cuero, escudo_madera, armadura_cuero, hierba_silvestre). `game/game_data.gd`: `npcs()`, `npc(id)`, `quests()`, `quest(id)`, `shops()`, `shop(id)`.
+  - `game/quests.gd` (nuevo): estados `none/active/done`, `accept`, `add_kill(kind)`, `is_ready`, `turn_in`, `export_state`, `apply_state`.
+  - `game/npc_window.gd` (nuevo): ventana DIÁLOGO con retrato, nombre, título, texto envuelto y opciones clicables (`show_node`, `option_rect`, `on_press`, `close`).
+  - `game/shop_window.gd` (nuevo): ventana TIENDA con COMPRAR (8 filas del stock), VENDER · MOCHILA (paginada de 8 en 8 con `<`/`>` y rueda; solo objetos de `bag_entries()` con precio de venta > 0), Aureus y mochila en la cabecera, detalle al pasar el cursor y CERRAR.
+  - `game/town.gd`: `build_named_npcs()` crea los 2 NPC fijos (hoja `villager_red`/`villager_purple`, etiqueta `Nombre · Herrero/Cronista`, bloqueo circular 0.42) y los guarda en `npcs_named`.
+  - `game/hud.gd`: `near_hint` y `draw_hint()` (aviso "Enter o clic: hablar con …" encima del aviso emergente).
+  - `game/preview.gd`: `TALK_REACH = 3.0`; Enter o clic sobre el NPC (≤ 54 px en pantalla) abre el diálogo; Esc/X/clic en Adiós/Distancia > 4 m/muerte/abrir otra ventana lo cierran. Funciones `npc_pos`, `nearest_npc`, `interact_npc`, `try_click_npc`, `show_dialogue_node`, `dialogue_choose`, `accept_quest`, `claim_quest`, `_quest_kill` (en `_after_hit`), `open_shop_for`, `request_shop_buy`, `request_shop_sell`. En red, el anfitrión guarda `quests_remote[pid]` y `pending_buys`, valida cercanía y saldo, y responde con `s2c_quest`, `s2c_shop_buy`, `s2c_shop_sell`; el cliente confirma la compra con `c2s_shop_buy_result` (reembolso si no cupo).
+  - Pruebas: `tools/test_systems.gd` 137/137 PASS (sección 8 nueva); `tools/test_net.gd` anfitrión **41/41** + cliente **78/78** PASS (Fase G nueva; el cliente espera 6 s antes de desconectar y el anfitrión comprueba el saldo final para evitar carreras); `tools/live_npc_check.gd` (nuevo) **40/40 PASS** en ventana real con teclado y ratón inyectados, 10 sonidos reproducidos (`loot_open, pickup, creature_attack, player_hurt, swing, hit, creature_hurt, creature_death, take_all, aureus`) y pico del bus Master 0.6 dB. Capturas revisadas a ojo (diálogo, oferta, entrega, tienda con hover/compra/venta, historias); se borraron tras revisarlas.
+  - Correcciones tras la revisión visual: Torvald se movió de `[-7.6, 1.4]` (tapado por el puesto de la Tienda) a `[3.8, 2.8]` (junto a la fuente, libre y visible); las etiquetas de los NPC se acortaron a "Torvald · Herrero" / "Maren · Cronista" y se agrandaron (34 px, 0.0062, y = 2.2) para leerse mejor con la profundidad de campo.
+  - Limitaciones: 1 misión repetible sin guardado persistente; 1 tienda y 2 NPC fijos sin horarios; en red el anfitrión no rastrea el inventario de los clientes (la venta remota no comprueba que el cliente posea el objeto); el anfitrión no verifica que el cliente tenga hueco (se resuelve con confirmación y reembolso).
+  - No verificado en vivo: escucha humana, ratón físico real, cliente de red con ventana ni dos PCs distintas; el build de GitHub Actions sigue sin ejecutarse en GitHub.
+  - Documentación: `HANDOFF.md`, `docs/DISENO_MAESTRO.md` (secciones 23, 25 y 28), `docs/MECANICAS.md` (secciones 1, 2, 9–12 y 14–18), `README.md`.
 - Hecho (22/12/2026): **revisión de lo pendiente en vivo de la Fase 2 y verificación en ventana real**.
   - Herramienta nueva `tools/live_check.gd`: se copia a `game/_live_check.gd` y se ejecuta sin `--headless` (`LIVE_OUT=<carpeta> tools/Godot_v4.8-stable_win64_console.exe --path game --script res://_live_check.gd`). Abre el juego real (Vulkan/Forward+), inyecta teclado y ratón por `Input.parse_input_event`, muestrea los sonidos que suenan, mide el pico del bus Master y guarda capturas en `LIVE_OUT` (`game/_live_out/` está ignorada en Git).
   - Resultado: **39/39 PASS**. Espacio golpea a Grendar (46→30 PV, estado HURT, `hurt_0` y destello rojo), Grendar pasa a ATTACK con embestida (`attack_0`), muere con 2 Espacios más (DYING→DEAD), nube de polvo y bolsa, X abre la ventana de botín, hover sobre el hueco, clic al Aureus (+17 al monedero), clic a un objeto, arrastre a la mochila, TOMAR TODO y resumen (“Recoges 4 objetos.”), X sin botín (“No hay botín cerca”), cadáver y etiqueta con `transparency` 0,25 y luego ocultos, reaparición limpia y muerte/reaparición del jugador (3,7 s). **13/13 sonidos reproducidos**; driver WASAPI, pico del bus Master próximo a 0 dB (−0,4 y 0,3 dB en dos ejecuciones).
@@ -76,7 +89,8 @@ Ahora incluye muerte de jugador y monstruos, loot manual temporal, economía Aur
   - `hd2d_light.gd` — 7 ajustes de luz y profundidad de campo de la skill.
   - `life.gd` — vida del mundo: decoración (flores, hierba, arbustos, setas, barriles, cajas, bancos, gavillas, vallas, espantapájaros, faroles, cultivos), criaturas (Grendar y Brokhar, claves internas `orco` y `trol`, que patrullan los Campos del Sur) y sistema de tiempo y clima (día/noche, sol/luna, soleado/nublado/neblina/lluvia/tormenta con relámpagos/nieve, luciérnagas de noche). En red, el anfitrión manda la hora, el día, el clima y la velocidad del tiempo a los clientes (`s2c_world`); un cliente que pulsa T o L envía una petición al anfitrión (`c2s_world_ctl`).
   - `assets/orc_sheet.png`, `assets/troll_sheet.png` — hojas 320x256 con el mismo formato que el héroe (10 columnas x 8 direcciones).
-  - `hud.gd` — HUD temático (marcos 9-slice de `assets/ui/` con bordes ornamentados, barra de PV, iconos, panel de equipo). `assets/ui/*.png` los genera `tools/make_ui.py`.
+  - `hud.gd` — HUD temático (marcos 9-slice de `assets/ui/` con bordes ornamentados, barra de PV, iconos, panel de equipo y aviso de interacción con NPC). `assets/ui/*.png` los genera `tools/make_ui.py`.
+  - `npc_window.gd` — ventana DIÁLOGO (retrato, nombre, título, texto y opciones clicables). `shop_window.gd` — ventana TIENDA (COMPRAR stock de 8, VENDER mochila paginada, Aureus, detalle y CERRAR). `quests.gd` — estado de misiones (`none/active/done`), progreso por derrotas y entrega. Los textos y datos están en `data.json → npcs/quests/shops`.
   - `assets/tex/*.png` — texturas pixel-art 64x64 (cobble, dirt, grass, plaster, roof, slate, wood, bark, needles, rock, stone) generadas por `tools/make_textures.py`.
   - `assets/villager_{blue,red,purple,cream,gray}.png` — aldeanos (héroe con la paleta de ropa y pelo cambiada), generados por `tools/make_villagers.py`.
   - `town.gd` — mejoras visuales: aplica texturas y colores al mapa (`material_override` por nombre de nodo), detalle de casas (puertas, ventanas con brillo nocturno, carteles con Label3D, toldos de rayas, chimeneas con humo, estandartes, jardineras, macetas), puestos de mercado, carro, ropa tendida, guirnaldas de farolillos, estanque con agua animada y colisión, aldeanos (8, patrullan y descansan de noche), gallinas, mariposas, pájaros, polen y hojas.
@@ -142,8 +156,9 @@ Capturas reales en Godot (Vulkan): héroe en el juego (`docs/shot_hero.png`) y c
 ## Cómo jugar
 
 Doble clic en `tools/Godot_v4.8-stable_win64.exe`, importar `game/project.godot` y pulsar F5 (un jugador).
-Teclas: WASD/flechas mover, Shift correr, botón derecho + arrastrar girar cámara, T velocidad del tiempo (normal / rápido / muy rápido), L clima (auto / soleado / nublado / lluvia), N siguiente sitio, R inicio, B vista general, F enfoque, H ocultar HUD, 1–7 ajustes de luz.
-El tiempo avanza solo: un día dura 1 hora real a velocidad normal (rápido = 8x, muy rápido = 40x). El clima cambia solo cada 8–20 min en modo auto. El tiempo y el clima los decide el anfitrión y se sincronizan con los clientes. Las criaturas no se sincronizan por red y no hay combate: son ambientación.
+Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter hablar con el NPC más cercano (o clic sobre él), X botín, E personaje/equipo, O aspecto, botón derecho + arrastrar girar cámara, T velocidad del tiempo, L clima, N siguiente sitio, R inicio, B vista general, F enfoque, H ocultar HUD, 1–7 ajustes de luz, 1–8 ranuras con la ventana de personaje abierta.
+El tiempo avanza solo: un día dura 1 hora real a velocidad normal (rápido = 8x, muy rápido = 40x). El clima cambia solo cada 8–20 min en modo auto. El tiempo, el clima, las criaturas, el botín, las misiones y la tienda los decide el anfitrión y se sincronizan con los clientes.
+NPC y tienda: Torvald (herrero, junto a la fuente) da la misión "La amenaza de Grendar" (derrota 1 orco en los Campos del Sur y cobra 60 Aureus) y vende en su tienda (compra y venta al 40 % del precio); Maren (cronista, al norte de la plaza) cuenta las historias de Grendar y Brokhar.
 
 **Multijugador** (desde terminal, una instancia por jugador):
 ```sh
@@ -158,9 +173,9 @@ El HUD muestra el estado de la red. Cada jugador ve al otro con su héroe y su n
 ## Pendiente (en orden para el MMORPG abierto)
 
 1. Interpolación/validación en servidor: hoy el cliente decide su posición (sin anticheat); servidor dedicado sin ventana.
-2. Cuentas, guardado de personaje, chat.
+2. Cuentas, guardado de personaje (incluidas misiones), chat.
 3. Modelos detallados y texturas del entorno (casas, campanario, molino, puente); vegetación y faroles en pixel art.
-4. Combate, inventario, misiones, base de datos.
+4. Más NPC, tiendas y misiones; progresión (experiencia, niveles, clases) y base de datos.
 
 ## Bloqueos / notas
 
