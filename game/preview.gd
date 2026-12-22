@@ -87,6 +87,7 @@ var loot_reach := 3.2
 var respawn_pos := Vector3.ZERO
 var respawn_protect := 6.0
 var respawn_mid_done := false
+var respawn_hp := 0.0
 var fade_rect: ColorRect
 var loot_open_id := ""
 var notice_queue: Array = []
@@ -687,9 +688,16 @@ func start_player_death() -> void:
         broadcast_own_state("DYING")
     refresh(0.0)
 
+# Vida al reaparecer: player_respawn_hp_ratio de data.json (0.05-1.0 del maximo).
+func respawn_hp_for(hp_max: float) -> float:
+    var top := maxf(hp_max, 1.0)
+    var ratio := clampf(float(timings.get("player_respawn_hp_ratio", 1.0)), 0.05, 1.0)
+    return clampf(top * ratio, 1.0, top)
+
 func _begin_respawn(pos: Vector3, protection: float) -> void:
     respawn_pos = pos
     respawn_protect = protection
+    respawn_hp = respawn_hp_for(combat.hp_max)
     respawn_mid_done = false
     combat.set_state(Combat.State.RESPAWNING, respawn_transition)
 
@@ -720,17 +728,18 @@ func _update_player_death(delta: float) -> void:
         Combat.State.RESPAWNING:
             combat.state_t -= delta
             var p := 1.0 - clampf(combat.state_t / trans_t, 0.0, 1.0)
+            var hp_new := respawn_hp if respawn_hp > 0.0 else respawn_hp_for(combat.hp_max)
             if p >= 0.5 and not respawn_mid_done:
                 respawn_mid_done = true
                 warp_point(respawn_pos)
-                combat.hp = combat.hp_max
+                combat.hp = hp_new
                 combat.hurt_cd = 0.0
                 if life != null:
                     life.reset_aggro()
             if combat.state_t <= 0.0:
                 respawn_mid_done = false
                 combat.set_state(Combat.State.ALIVE, 0.0)
-                combat.hp = combat.hp_max
+                combat.hp = hp_new
                 combat.hurt_cd = 0.0
                 combat.start_protection(respawn_protect)
                 combat.message = "Has reaparecido en %s. Protección: %d s" % [safe_spot_name(), int(round(respawn_protect))]
@@ -1166,7 +1175,10 @@ func refresh(delta: float):
         var trans_t := maxf(respawn_transition, 0.01)
         match combat.state:
             Combat.State.DEAD:
-                fa = 0.16
+                # Entrada suave del atenuado durante el tiempo en el suelo.
+                var dead_total := maxf(float(timings.get("player_dead_time", 2.5)), 0.01)
+                var dead_elapsed := clampf(dead_total - combat.state_t, 0.0, dead_total)
+                fa = lerpf(0.0, 0.16, clampf(dead_elapsed / 0.25, 0.0, 1.0))
             Combat.State.RESPAWNING:
                 var pr := 1.0 - clampf(combat.state_t / trans_t, 0.0, 1.0)
                 if pr < 0.5:
@@ -1179,6 +1191,8 @@ func refresh(delta: float):
         var root: Node3D = r["sprite"]
         var w := 1.0 - exp(-12.0*delta) if delta>0. else 1.0
         root.position = root.position.lerp(r["pos"], w)
+        # Durante RESPAWNING el jugador remoto se oculta (su fundido es local).
+        root.visible = str(r.get("state", "ALIVE")) != "RESPAWNING"
         apply_look_anim(root, r["anim"], r["dir"])
     var aspect := get_viewport().get_visible_rect().size.aspect()
     var dist := extent*3.05/minf(aspect,1.) if overview else 26.5*body_height/1.8
@@ -1358,15 +1372,18 @@ func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", st
         v["reach"] = clampf(float(stats.get("reach", v["reach"])), 1.0, 3.6)
         v["atk_cd_max"] = clampf(float(stats.get("atk_cd_max", v["atk_cd_max"])), 0.15, 3.0)
     if tag != "":
-        v["name"] = tag
+        v["name"] = tag.strip_edges().substr(0, 16)
     if life != null:
         life.player_names[sender] = str(v["name"])
     var state_code: String = str(v["state"])
-    net_states[sender] = {"pos": pos, "dir": dir, "anim": anim, "name": tag, "look": code, "state": state_code, "stats": stats}
-    upsert_remote(sender, pos, dir, anim, tag, code, state_code)
+    var safe_anim: String = anim if HERO_ANIMS.has(anim) else "idle"
+    var safe_dir: int = posmod(dir, 8)
+    var safe_name: String = str(v["name"])
+    net_states[sender] = {"pos": pos, "dir": safe_dir, "anim": safe_anim, "name": safe_name, "look": code, "state": state_code, "stats": stats}
+    upsert_remote(sender, pos, safe_dir, safe_anim, safe_name, code, state_code)
     for pid in multiplayer.get_peers():
         if pid != sender:
-            rpc_id(pid, "s2c_state", sender, pos, dir, anim, tag, code, state_code)
+            rpc_id(pid, "s2c_state", sender, pos, safe_dir, safe_anim, safe_name, code, state_code)
 
 @rpc("authority", "call_remote", "reliable")
 func s2c_state(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE") -> void:
@@ -1591,13 +1608,14 @@ func c2s_loot_result(pickup_id: int, moved: int) -> void:
 func s2c_respawn(pos: Vector3, hp_restore: float, protect: float) -> void:
     if net_mode != "join" or combat == null:
         return
+    combat.hp_max = maxf(combat.hp_max, 1.0)
     respawn_pos = pos
     respawn_protect = protect
+    respawn_hp = clampf(hp_restore, 1.0, combat.hp_max)
     respawn_mid_done = false
     combat.hp = 0.0
     combat.set_state(Combat.State.RESPAWNING, respawn_transition)
     combat.state_t = respawn_transition
-    combat.hp_max = maxf(combat.hp_max, 1.0)
 
 @rpc("authority", "call_remote", "reliable")
 func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3, hp: float, hp_max: float, protect: float, state_t: float, dmg: int = 0) -> void:
@@ -1660,22 +1678,37 @@ func _update_peer_vitals(delta: float) -> void:
         elif st == "DEAD":
             v["state_t"] = float(v["state_t"]) - delta
             if float(v["state_t"]) <= 0.0:
+                # Misma secuencia que el jugador local: DEAD -> RESPAWNING -> ALIVE.
                 var pos := respawn_spot_pos()
-                var hmax: float = float(v["hp_max"])
-                v["state"] = "ALIVE"
-                v["hp"] = hmax
+                var hmax: float = maxf(float(v["hp_max"]), 1.0)
+                var hp_new: float = respawn_hp_for(hmax)
+                v["state"] = "RESPAWNING"
+                v["state_t"] = respawn_transition
                 v["protect_t"] = protect_max + respawn_transition
-                v["state_t"] = 0.0
-                rpc_id(int(pid), "s2c_respawn", pos, hmax, protect_max)
-                rpc("s2c_player_state", int(pid), "ALIVE", str(v["name"]), pos, hmax, hmax, protect_max, 0.0)
+                rpc_id(int(pid), "s2c_respawn", pos, hp_new, protect_max)
+                rpc("s2c_player_state", int(pid), "RESPAWNING", str(v["name"]), Vector3.ZERO, 0.0, hmax, 0.0, respawn_transition)
                 if net_states.has(pid):
-                    net_states[pid]["pos"] = pos
+                    net_states[pid]["state"] = "RESPAWNING"
+                apply_remote_state(int(pid), "RESPAWNING", "", Vector3.ZERO)
+        elif st == "RESPAWNING":
+            v["state_t"] = float(v["state_t"]) - delta
+            if float(v["state_t"]) <= 0.0:
+                var rpos := respawn_spot_pos()
+                var rhmax: float = maxf(float(v["hp_max"]), 1.0)
+                var rhp: float = respawn_hp_for(rhmax)
+                v["state"] = "ALIVE"
+                v["hp"] = rhp
+                v["state_t"] = 0.0
+                rpc("s2c_player_state", int(pid), "ALIVE", str(v["name"]), rpos, rhp, rhmax, protect_max, 0.0)
+                if net_states.has(pid):
+                    net_states[pid]["pos"] = rpos
                     net_states[pid]["state"] = "ALIVE"
                 if remote_actors.has(pid):
                     var r: Dictionary = remote_actors[pid]
+                    r["state"] = "ALIVE"
                     r["dead"] = false
-                    r["pos"] = pos
-                    r["sprite"].position = pos
+                    r["pos"] = rpos
+                    r["sprite"].position = rpos
                     r["anim"] = "idle"
                     _refresh_remote_label(r)
 

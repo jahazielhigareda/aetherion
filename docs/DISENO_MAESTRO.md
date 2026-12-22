@@ -463,7 +463,7 @@ El sistema ya dispone de estados:
 | Tiempo en el suelo | 2,5 s |
 | Transición de respawn | 0,7 s |
 | Protección tras reaparecer | 6 s |
-| Vida al reaparecer | 100 % actualmente |
+| Vida al reaparecer | configurable con `player_respawn_hp_ratio` (100 % por defecto) |
 
 ## Mejoras requeridas
 
@@ -473,7 +473,6 @@ El sistema ya dispone de estados:
 - Añadir efectos visuales y sonoros.
 - Mejorar las etiquetas de estado.
 - Revisar la transición para jugadores remotos.
-- Utilizar el parámetro de porcentaje de vida de reaparición que ya existe en configuración, pero que actualmente no se aplica.
 
 No se debe eliminar el sistema actual para crear otro desde cero.
 
@@ -1068,6 +1067,8 @@ Tipos:
 - Revisar animaciones.
 - Mejorar las transiciones de muerte.
 - Revisar sincronización de jugadores y monstruos.
+
+Estado: aplicada el 22 de diciembre de 2026 (ver `HANDOFF.md`).
 
 ## Fase 2 — Experiencia de combate y botín
 

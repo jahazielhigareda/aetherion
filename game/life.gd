@@ -470,12 +470,14 @@ func build_crops(decor: Node3D) -> void:
 
 # ---------- criaturas (MonsterManager / RespawnManager) ----------
 # Estados: IDLE, WALK, ATTACK, HURT, DYING, DEAD. Animaciones reales de las hojas:
-# idle (columnas 0-1), walk (2-5), run (6-9) y death (10-13). Las hojas actuales no traen
-# animaciones propias de ataque ni de herida: el estado ATTACK usa reposo + embestida y
-# el estado HURT usa destello + retroceso. Si en el futuro se anaden columnas nuevas,
-# basta ampliar ANIM_COLUMNS y _play_creature_anim.
+# idle (columnas 0-1), walk (2-5), run (6-9), usada al perseguir, y death (10-13).
+# Las hojas actuales no traen animaciones propias de ataque ni de herida: el estado
+# ATTACK usa reposo + embestida y el estado HURT usa destello + pausa. Si en el futuro
+# se anaden columnas nuevas, basta ampliar ANIM_COLUMNS y _play_creature_anim.
 
-const ANIM_COLUMNS := {"idle": [0, 2, 3.0, true], "walk": [2, 4, 8.5, true], "death": [10, 4, 9.0, false]}
+const ANIM_COLUMNS := {"idle": [0, 2, 3.0, true], "walk": [2, 4, 8.5, true], "run": [6, 4, 12.0, true], "death": [10, 4, 9.0, false]}
+const ATTACK_TIME := 0.35      # duracion del estado ATTACK (embestida provisional)
+const HURT_TIME := 0.22        # duracion del estado HURT (destello + pausa)
 const LOOT_TEX := "res://assets/fx/loot_bag.png"
 
 var creature_frames_cache := {}
@@ -502,7 +504,7 @@ func build_creature_frames(sheet_path: String) -> SpriteFrames:
         var count: int = spec[1]
         var speed: float = spec[2]
         var looping: bool = spec[3]
-        if anim_name == "death" and cols < start + count:
+        if cols < start + count:
             continue
         for row in 8:
             var anim := "%s_%d" % [anim_name, row]
@@ -665,7 +667,7 @@ func _creature_anim_for(c: Dictionary) -> String:
     if st == "DYING" or st == "DEAD":
         return "death"
     if st == "WALK":
-        return "walk"
+        return "run" if bool(c["aggro"]) else "walk"
     return "idle"
 
 
@@ -868,12 +870,13 @@ func hit_creature(pos: Vector3, reach: float, power: float, attacker_pid: int = 
     else:
         # HERIDO: cancela ataque/persecucion un instante.
         best["state"] = "HURT"
-        best["state_t"] = 0.22
+        best["state_t"] = HURT_TIME
         best["anim"] = "idle"
         best["lunge"] = 0.0
         var sp2: AnimatedSprite3D = best["sprite"]
         sp2.position = Vector3.ZERO
-        _play_creature_anim(best, "idle", int(best["dir"]))
+        sp2.modulate = Color(1.0, 0.55, 0.55)
+        _play_creature_anim(best, "idle", int(best["dir"]), true)
         _refresh_creature_label(best)
     return result
 
@@ -917,11 +920,13 @@ func update_creatures(delta: float) -> void:
             continue
         if st == "ATTACK":
             c["state_t"] = maxf(0.0, float(c["state_t"]) - delta)
-            c["lunge"] = maxf(0.0, float(c["lunge"]) - delta * 2.6)
+            c["lunge"] = clampf(float(c["state_t"]) / ATTACK_TIME, 0.0, 1.0)
             _play_creature_anim(c, "idle", int(c["dir"]))
             _apply_creature_lunge(c)
             if float(c["state_t"]) <= 0.0:
                 c["state"] = "IDLE"
+                c["lunge"] = 0.0
+                sprite.position = Vector3.ZERO
             continue
         # IDLE / WALK: buscar objetivo, perseguir, atacar o patrullar
         var pos := node.position
@@ -971,7 +976,7 @@ func update_creatures(delta: float) -> void:
             if float(c["attack_cd"]) <= 0.0:
                 c["attack_cd"] = float(c["attack_cd_max"])
                 c["state"] = "ATTACK"
-                c["state_t"] = 0.35
+                c["state_t"] = ATTACK_TIME
                 c["anim"] = "idle"
                 c["lunge"] = 1.0
                 _creature_attack(c, tpid)
@@ -985,12 +990,12 @@ func update_creatures(delta: float) -> void:
             continue
         var chase := to_t.normalized()
         c["state"] = "WALK"
-        c["anim"] = "walk"
+        c["anim"] = "run"
         var chase_step: float = float(c["speed"]) * float(c["chase_mult"]) * delta
         if chase_step > to_t.length():
             chase_step = to_t.length()
         node.position = _step_creature(node.position, chase.x * chase_step, chase.y * chase_step)
-        _play_creature_anim(c, "walk", int(c["dir"]))
+        _play_creature_anim(c, "run", int(c["dir"]))
 
 
 # ---------- criaturas en clientes (estado enviado por el anfitrion) ----------
@@ -1000,7 +1005,7 @@ func creature_snapshot() -> Array:
     for c in creatures:
         var node: Node3D = c["node"]
         out.append([str(c["id"]), node.position, int(c["dir"]), str(c["state"]), float(c["hp"]),
-            bool(c["aggro"]), str(c["anim"]), node.visible, _creature_label_text(c)])
+            bool(c["aggro"]), str(c["anim"]), node.visible, _creature_label_text(c), float(c["state_t"])])
     return out
 
 
@@ -1019,6 +1024,8 @@ func apply_creature_snapshot(list: Array) -> void:
         c["aggro"] = bool(entry[5])
         c["anim"] = str(entry[6])
         c["net_visible"] = bool(entry[7])
+        if entry.size() > 9:
+            c["state_t"] = float(entry[9])
         var tag: Label3D = c["label"]
         tag.text = str(entry[8]) if entry.size() > 8 else _creature_label_text(c)
         if str(entry[3]) == "DYING":
@@ -1042,13 +1049,24 @@ func update_creatures_remote(delta: float) -> void:
         var st: String = str(c["state"])
         var sprite: AnimatedSprite3D = c["sprite"]
         var dir: int = int(c["dir"])
+        c["state_t"] = maxf(0.0, float(c.get("state_t", 0.0)) - delta)
         if st == "DYING" or st == "DEAD":
             _play_creature_anim(c, "death", dir)
             c["anim"] = "death"
+            c["lunge"] = 0.0
+            sprite.position = Vector3.ZERO
+            sprite.modulate = Color.WHITE
         else:
-            var an: String = str(c["anim"]) if str(c["anim"]) in ["idle", "walk"] else "idle"
+            var an: String = str(c["anim"]) if str(c["anim"]) in ["idle", "walk", "run"] else "idle"
             _play_creature_anim(c, an, dir)
-        sprite.position = Vector3.ZERO
+            # Mismos efectos que en el anfitrion: embestida en ATTACK y destello en HURT.
+            if st == "ATTACK":
+                c["lunge"] = clampf(float(c["state_t"]) / ATTACK_TIME, 0.0, 1.0)
+                _apply_creature_lunge(c)
+            else:
+                c["lunge"] = 0.0
+                sprite.position = Vector3.ZERO
+            sprite.modulate = Color(1.0, 0.55, 0.55) if (st == "HURT" and float(c["state_t"]) > 0.0) else Color.WHITE
 
 
 # ---------- tiempo y clima (restaurado; estaba entre las criaturas y los controles) ----------

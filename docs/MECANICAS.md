@@ -239,9 +239,9 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 ### Secuencia (anfitrión / un jugador), tiempos en `data.json → timings`
 
 1. **ALIVE → DYING** (`begin_death`, 0.75 s): solo si está `ALIVE` (evita secuencias dobles). HP a 0, se cancelan enfriamientos y protección. Se cierra el botín y la ventana de personaje, se cancela el ataque y se limpia la agresión de las criaturas que atacaban a ese jugador (`life.reset_aggro(pid)`). Aviso directo: “Has caído. Reaparecerás en 3 s”. Animación de muerte de 4 fotogramas (columnas 10–13 de la hoja, 9 fps, sin bucle, se queda en el último fotograma).
-2. **DYING → DEAD** (2.5 s): el personaje sigue en el suelo; el fundido se queda en alfa 0.16; el HUD muestra “MUERTO · x.x s”.
-3. **DEAD → RESPAWNING** (0.7 s): se elige el punto seguro (`player_respawn_spot = 0`, Puerta Sur). Fundido de negro: sube a opaco en la primera mitad; al 50 % se teletransporta al punto seguro, se restaura HP al máximo, se limpia la gracia y se limpia la agresión; en la segunda mitad el fundido baja a transparente. El sprite se oculta durante `RESPAWNING`.
-4. **RESPAWNING → ALIVE**: HP al máximo (`player_respawn_hp_ratio` existe en `data.json` con valor 1.0 pero el código no lo usa: siempre se restaura el 100 %), gracia 0, **protección 6.0 s** (`player_spawn_protection`). Aviso directo: “Has reaparecido en Puerta Sur. Protección: 6 s”.
+2. **DYING → DEAD** (2.5 s): el personaje sigue en el suelo; el fundido sube suavemente de 0 a alfa 0.16 en 0.25 s; el HUD muestra “MUERTO · x.x s”.
+3. **DEAD → RESPAWNING** (0.7 s): se elige el punto seguro (`player_respawn_spot = 0`, Puerta Sur). Fundido de negro: sube a opaco en la primera mitad; al 50 % se teletransporta al punto seguro, se restaura la vida de reaparición, se limpia la gracia y se limpia la agresión; en la segunda mitad el fundido baja a transparente. El sprite se oculta durante `RESPAWNING`.
+4. **RESPAWNING → ALIVE**: HP = `hp_max × player_respawn_hp_ratio` (límite 0.05–1.0; por defecto 1.0 = 100 %), gracia 0, **protección 6.0 s** (`player_spawn_protection`). Aviso directo: “Has reaparecido en Puerta Sur. Protección: 6 s”.
 
 ### Protección
 
@@ -257,8 +257,8 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 
 ### En red
 
-- **Cliente**: no decide su muerte. Recibe `s2c_player_state(pid, "DYING", ..., state_t)` → `begin_death` local + `state_t` del anfitrión; “DEAD” → estado `DEAD` con el `state_t` del anfitrión. El cliente solo descuenta `state_t` para la UI. Cuando el anfitrión lo decide, envía `s2c_respawn(pos, hp_restore, protect)` → el cliente ejecuta `RESPAWNING` con la transición local (teletransporte al 50 %, fundido) y al terminar pasa a `ALIVE` con protección. Después el anfitrión envía `s2c_player_state(..., "ALIVE", pos, hp, hp_max, protect)`.
-- **Anfitrión**: `_update_peer_vitals(delta)` lleva los estados `DYING → DEAD → ALIVE` de cada cliente; al reaparecer fija `protect_t = protect_max + respawn_transition` en su copia y envía `s2c_respawn` + `s2c_player_state("ALIVE")`. Los clientes ven al jugador remoto con la etiqueta “(muerto)” o “(reapareciendo)” y la animación de muerte.
+- **Cliente**: no decide su muerte. Recibe `s2c_player_state(pid, "DYING", ..., state_t)` → `begin_death` local + `state_t` del anfitrión; “DEAD” → estado `DEAD` con el `state_t` del anfitrión. El cliente solo descuenta `state_t` para la UI. Cuando el anfitrión lo decide, envía `s2c_respawn(pos, hp_restore, protect)` → el cliente ejecuta `RESPAWNING` con la transición local (teletransporte al 50 %, fundido) y usa `hp_restore` como vida al terminar; después pasa a `ALIVE` con protección. El anfitrión además envía `s2c_player_state(..., "ALIVE", pos, hp, hp_max, protect)`.
+- **Anfitrión**: `_update_peer_vitals(delta)` lleva los estados `DYING → DEAD → RESPAWNING → ALIVE` de cada cliente (la misma secuencia que el jugador local). Al entrar en `RESPAWNING` fija `protect_t = protect_max + respawn_transition`, envía `s2c_respawn` y `s2c_player_state(..., "RESPAWNING", ...)`; al terminar envía `s2c_player_state(..., "ALIVE", pos, hp, hp_max, protect)` con la posición segura y la vida de reaparición. En todos los jugadores remotos: en `DYING`/`DEAD` se muestra la animación de muerte con la etiqueta “(muerto)”; en `RESPAWNING` el actor se oculta y la etiqueta dice “(reapareciendo)”; en `ALIVE` vuelve a mostrarse en la posición segura.
 - El propio anfitrión usa la misma secuencia local y avisa a los clientes con `s2c_player_state` (`broadcast_own_state`).
 - Daño a clientes: `_host_damage_peer(pid, raw_atk)` aplica `max(1, atk − defensa del cliente)`, ignora si no está `ALIVE` o está protegido; si HP ≤ 0 pasa a `DYING` (con `state_t = 0.75`) y transmite el estado; si no, transmite `ALIVE` con el daño (`dmg`) para que el cliente muestre “Recibes N de daño”, fije gracia y reinicie regeneración.
 
@@ -269,8 +269,8 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 ### Datos y estados
 
 - Configuradas en `data.json → creatures`; los puntos de patrulla en `spawns`.
-- Estados internos: `IDLE`, `WALK`, `ATTACK` (0.35 s, embestida), `HURT` (0.22 s, destello rojo 0.22 s), `DYING` (`monster_death_anim` 0.55 s), `DEAD`.
-- Animaciones reales de las hojas: `idle` (columnas 0–1), `walk` (2–5), `run` (6–9, no usada por la IA), `death` (10–13, sin bucle). **No existen** animaciones propias de ataque ni de golpe: `ATTACK` usa reposo + embestida del sprite y `HURT` usa destello rojo + pausa con animación de reposo.
+- Estados internos: `IDLE`, `WALK`, `ATTACK` (`ATTACK_TIME` 0.35 s, embestida), `HURT` (`HURT_TIME` 0.22 s, destello rojo + pausa), `DYING` (`monster_death_anim` 0.55 s), `DEAD`.
+- Animaciones reales de las hojas: `idle` (columnas 0–1), `walk` (2–5), `run` (6–9, usada al perseguir), `death` (10–13, sin bucle). **No existen** animaciones propias de ataque ni de golpe: `ATTACK` usa reposo + embestida del sprite (la embestida baja de 1 a 0 durante `ATTACK_TIME` y vuelve a cero al terminar) y `HURT` usa destello rojo + pausa con animación de reposo reiniciada.
 - Etiqueta flotante sobre la criatura: `JEFE · Nombre hp/hp_max` (+ ` ATACA` si está en agresión) · en muerte `Nombre (derrotado)` · cadáver `Nombre (cadáver)` o `Nombre (cadáver · X: botín)`.
 
 ### IA (solo anfitrión o un jugador; `update_creatures`)
@@ -279,7 +279,7 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 2. **Sin objetivo**: patrulla entre los puntos de su spawn. Espera (`wait`) en cada punto (0.8–1.8 s en el punto inicial, 1.8–4.2 s en los demás) y camina a `speed` m/s con animación `walk`. Si pierde la agresión, borra el objetivo y se actualiza la etiqueta.
 3. **Con objetivo**:
    - Se orienta hacia el objetivo; si está a menos de `attack_range`, ataca cuando `attack_cd <= 0`: fija `attack_cd = attack_cd`, estado `ATTACK` 0.35 s, embestida y **aplica el ataque en ese instante** (no hay retraso ni comprobación de distancia posterior).
-   - Si está más lejos, persigue a `speed × chase_mult` m/s sin colisiones con el escenario (`_step_creature` solo ajusta la altura al suelo).
+   - Si está más lejos, persigue a `speed × chase_mult` m/s con animación `run`, sin colisiones con el escenario (`_step_creature` solo ajusta la altura al suelo).
    - La criatura no se aleja más allá de la persecución: si el jugador se aleja más de 7.5 m o muere o queda protegido, pierde la agresión.
 4. **Al recibir daño**: `hit_creature(pos, reach, power, attacker_pid)` golpea a la criatura viva más cercana dentro del alcance (otra vez sin importar la dirección). Daño `max(1, power − def)`. Registra el daño por atacante (`damage_by[pid]`), marca `last_attacker`, activa agresión y, si estaba sin objetivo, le asigna ese atacante. Si no muere pasa a `HURT` 0.22 s (interrumpe persecución/ataque).
 5. **Muerte** (`_kill_creature`): HP 0, agresión off, estado `DYING` 0.55 s con animación `death`; `respawn_t = respawn_time`; `alive = false`. Al terminar `DYING` → `DEAD` y se crea el botín (`_create_loot`). El cadáver se ve `corpse_time` s y luego se oculta; la bolsa de botín sigue su propio temporizador.
@@ -328,8 +328,8 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 
 ### Sincronización de criaturas
 
-- El anfitrión envía `s2c_creatures` a 10 Hz con `[id, pos, dir, state, hp, aggro, anim, visible, etiqueta]` por criatura.
-- Los clientes (`server_driven = true`) no ejecutan IA: interpolan la posición (`lerp` con factor 14), reproducen `idle`/`walk`/`death` según el estado recibido y muestran la etiqueta enviada. `hit_creature` devuelve `{hit:false}` en clientes.
+- El anfitrión envía `s2c_creatures` a 10 Hz con `[id, pos, dir, state, hp, aggro, anim, visible, etiqueta, state_t]` por criatura.
+- Los clientes (`server_driven = true`) no ejecutan IA: interpolan la posición (`lerp` con factor 14), reproducen `idle`/`walk`/`run`/`death` según el estado recibido, muestran la etiqueta enviada y replican los efectos provisionales: embestida durante `ATTACK` (según `state_t`) y destello rojo durante `HURT`. `hit_creature` devuelve `{hit:false}` en clientes.
 - Al conectarse un cliente, el anfitrión le envía estado del mundo, criaturas, botín y jugadores.
 
 ---
@@ -473,7 +473,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - **Tick**: `NET_TICK = 0.1 s` (10 Hz). El anfitrión envía en cada tick `s2c_state` (propio) y `s2c_creatures`; cada 5 ticks (2 Hz) `s2c_world` y `s2c_loot_sync`. El cliente envía `c2s_state` en cada tick.
 - Al unirse un peer (`on_peer_joined`): el anfitrión crea sus vitales base, le envía `s2c_wallet(0,0,0)`, `s2c_world`, `s2c_creatures`, `s2c_loot_sync`, su propio `s2c_state` y el de todos los clientes ya presentes.
 - Al salir (`on_peer_left`): borra estado, vitales y reservas pendientes (rollback a la bolsa), elimina al jugador remoto y avisa `s2c_gone`.
-- Los jugadores remotos se dibujan con su aspecto (`look_code`), nombre sobre la cabeza (Label3D), animación (`idle/walk/run/death`), sombra y posición interpolada (`1 − exp(−12·delta)`). No muestran equipo ni arma.
+- Los jugadores remotos se dibujan con su aspecto (`look_code`), nombre sobre la cabeza (Label3D), animación (`idle/walk/run/death`), sombra y posición interpolada (`1 − exp(−12·delta)`). Durante `RESPAWNING` el actor remoto se oculta y reaparece en `ALIVE`. No muestran equipo ni arma.
 - La cámara y el mundo son locales; cada cliente ve el mundo con la misma hora/clima.
 
 ### Lista de RPC (`preview.gd`)
@@ -520,7 +520,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
     "player_respawn_transition": 0.7,   // fundido + teletransporte
     "player_spawn_protection": 6.0,     // protección tras reaparecer (s)
     "player_respawn_spot": 0,           // índice del punto seguro (0 = Puerta Sur)
-    "player_respawn_hp_ratio": 1.0,     // presente pero NO usado por el código
+    "player_respawn_hp_ratio": 1.0,     // fracción de vida al reaparecer (0.05-1.0; 1.0 = 100 %)
     "monster_death_anim": 0.55,         // duración de DYING antes del cadáver/botín
     "loot_lifetime": 120.0,             // caducidad de la bolsa (s)
     "loot_warning": 20.0,               // umbral de aviso naranja (s)
@@ -559,8 +559,8 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 ## 14. Pruebas existentes
 
-- `tools/test_systems.gd`: 88 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas y datos. Resultado registrado: **88/88 PASS**.
-- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado registrado: **host 30/30 PASS, cliente 59/59 PASS**, sin errores de script.
+- `tools/test_systems.gd`: 88 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas y datos. Resultado (22/12/2026, tras la Fase 1): **88/88 PASS**.
+- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 1): **host 30/30 PASS, cliente 59/59 PASS**, sin errores de script.
 - Para ejecutar los scripts de `tools/` hay que copiarlos a `game/` y lanzarlos con `--headless --path game --script res://<archivo>.gd`; después borrarlos.
 - `tools/shot_new.gd` y `tools/shot.gd`: capturas guiadas por variables de entorno (`SHOT_*`).
 - Capturas de evidencia: `docs/shot_loot.png` (ventana de botín del jefe), `docs/shot_char_window.png` (personaje, mochila con pilas y Aureus), `docs/shot_world_loot.png` (cadáver del jefe en el mundo), `docs/shot_death.png` (HUD con “DERRIBADO” y personaje caído).
@@ -578,10 +578,9 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
 8. **Equipo no visible en otros jugadores**: los remotos solo muestran el aspecto (ropa/peinado/máscara/montura), no armadura, casco, escudo ni arma.
 9. **Detalles de inventario**: los objetos equipados ocupan espacio en el inventario pero no se muestran en la mochila; la ventana de botín y la de personaje muestran contadores distintos (`inventory.size()` vs `bag_entries().size()`). El botín de una criatura puede superar las 15 entradas visibles en la ventana (solo TOMAR TODO las recoge todas).
-10. **`player_respawn_hp_ratio` no se usa**: siempre se reaparece con el 100 % de los PV.
-11. **Sin verificación en vivo con ratón real ni en dos PCs distintas**: las pruebas de red son con 2 procesos en la misma máquina.
-12. **Semilla fija** (`rng.seed = 20261221`) en `life.gd`: el orden de botín/patrulla se repite igual en cada partida nueva.
-13. **No hay anti-duplicación de nombres** ni sala de espera; el primer cliente que se conecta es el anfitrión y los demás se unen con `--join`.
+10. **Sin verificación en vivo con ratón real ni en dos PCs distintas**: las pruebas de red son con 2 procesos en la misma máquina.
+11. **Semilla fija** (`rng.seed = 20261221`) en `life.gd`: el orden de botín/patrulla se repite igual en cada partida nueva.
+12. **No hay anti-duplicación de nombres** ni sala de espera; el primer cliente que se conecta es el anfitrión y los demás se unen con `--join`.
 
 ---
 
