@@ -5,6 +5,7 @@ Salida: game/assets/troll_sheet.png, game/assets/orc_sheet.png y docs/monsters_x
 """
 from PIL import Image
 from death_frames import add_death_columns
+from combat_frames import add_combat_columns
 
 CELL = 32
 DIRS = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"]
@@ -728,7 +729,7 @@ def build_sheet(render):
             for y in range(CELL):
                 for x in range(CELL):
                     sheet.putpixel((col * CELL + x, row * CELL + y), cell.get(x, y))
-    return add_death_columns(sheet, CELL)
+    return add_combat_columns(add_death_columns(sheet, CELL), CELL)
 
 
 def upscale(sheet, scale=4, bg=(52, 66, 58, 255)):

@@ -2,6 +2,12 @@
 
 MMORPG cooperativo HD-2D en **Godot 4.8** (GDScript), con interfaz en español. Escenario 3D con luces, clima y ciclo día/noche; personajes pixel-art de 8 direcciones; combate, equipo, inventario, botín, criaturas, economía en Aureus y multijugador por ENet (puerto 7777).
 
+## Estado
+
+**Implementado**: mundo HD-2D con día/noche y clima, héroe de 8 direcciones con aspecto y equipo visible, combate, muerte y reaparición, criaturas con IA y animaciones (reposo, caminar, correr, ataque, golpe y muerte), cadáveres con desvanecimiento y polvo, botín temporal con ventana propia, Aureus, efectos de sonido, multijugador ENet autoritativo y build automático. El detalle está en [`docs/MECANICAS.md`](docs/MECANICAS.md) y la lista completa por fases en la sección 28 ("Estado de implementación") de [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md).
+
+**Pendiente**: cuentas y guardado, chat, NPC con diálogos y misiones, tiendas, progresión (experiencia, niveles, clases), mazmorras y nuevas regiones.
+
 ## Documentación
 
 - [`docs/MECANICAS.md`](docs/MECANICAS.md) — todas las mecánicas, fórmulas, datos y API interna.

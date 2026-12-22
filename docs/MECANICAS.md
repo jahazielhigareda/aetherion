@@ -12,7 +12,7 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 - **Motor**: Godot 4.8 (Forward+, Vulkan). Escena principal `game/preview.tscn` → `game/preview.gd`.
 - **Idioma**: toda la interfaz y los textos están en español.
 - **Red**: ENet integrado de Godot, puerto **7777**, modo anfitrión autoritativo (`--host`) y clientes (`--join IP`). Máximo 7 clientes (`create_server(7777, 7)`).
-- **Sin dependencias externas**: no hay base de datos, cuentas, guardado, chat, sonido, tiendas NPC ni misiones jugables. Todo el estado vive en memoria mientras el proceso está abierto.
+- **Sin dependencias externas**: no hay base de datos, cuentas, guardado, chat, tiendas NPC ni misiones jugables. Todo el estado vive en memoria mientras el proceso está abierto. Los efectos de sonido son 13 WAV sintetizados incluidos en `game/assets/sfx/` (sin música).
 - **Resolución base**: 1280×720, estirado con `canvas_items`.
 - **No se debe tocar** `game/world.json` ni regenerar el mapa (sobrescribe `preview.gd`).
 
@@ -20,13 +20,14 @@ Describe solo lo que existe en el proyecto a la fecha (22/12/2026). Lo que está
 
 | Archivo | Líneas aprox. | Función |
 |---|---|---|
-| `game/preview.gd` | 1790 | Escena principal: héroe, cámara, entrada, combate, muerte/reaparición, botín, red y RPC. |
+| `game/preview.gd` | 1906 | Escena principal: héroe, cámara, entrada, combate, muerte/reaparición, botín, sonido, red y RPC. |
 | `game/combat.gd` | 562 | Estadísticas, inventario, equipo, monedero Aureus, estados de muerte, compra/venta. |
-| `game/life.gd` | 1702 | Criaturas (IA, estados, respawn), bolsas de botín, clima, tiempo, decoración. |
+| `game/life.gd` | 1757 | Criaturas (IA, estados, animaciones, respawn), bolsas de botín, clima, tiempo, decoración. |
 | `game/town.gd` | 1808 | Relleno del pueblo y campos, texturas, aldeanos, animales, efectos de clima, colisiones de props. |
 | `game/hud.gd` | 224 | HUD: tarjeta de estado, panel de ambiente, aviso emergente, ayuda de teclas. |
 | `game/char_window.gd` | 735 | Ventana de personaje: pestañas Equipo (muñeco + 8 ranuras + mochila) y Aspecto. |
-| `game/loot_window.gd` | 486 | Ventana BOTÍN: retrato, caducidad, rejilla de botín, mochila, TOMAR TODO, Cerrar. |
+| `game/loot_window.gd` | 521 | Ventana BOTÍN: retrato, caducidad, valor de venta, rejilla de botín, mochila, TOMAR TODO, Cerrar. |
+| `game/sfx.gd` | 56 | Efectos de sonido: carga los WAV de `assets/sfx/` y los reproduce con un pool de 10 reproductores. |
 | `game/game_data.gd` | 38 | Lector con caché de `game/data.json`. |
 | `game/data.json` | 130 | Tiempos, economía, criaturas, spawns, tablas de botín. |
 | `game/hd2d_light.gd` | 114 | Ajustes de luz y profundidad de campo. |
@@ -269,8 +270,8 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 ### Datos y estados
 
 - Configuradas en `data.json → creatures`; los puntos de patrulla en `spawns`.
-- Estados internos: `IDLE`, `WALK`, `ATTACK` (`ATTACK_TIME` 0.35 s, embestida), `HURT` (`HURT_TIME` 0.22 s, destello rojo + pausa), `DYING` (`monster_death_anim` 0.55 s), `DEAD`.
-- Animaciones reales de las hojas: `idle` (columnas 0–1), `walk` (2–5), `run` (6–9, usada al perseguir), `death` (10–13, sin bucle). **No existen** animaciones propias de ataque ni de golpe: `ATTACK` usa reposo + embestida del sprite (la embestida baja de 1 a 0 durante `ATTACK_TIME` y vuelve a cero al terminar) y `HURT` usa destello rojo + pausa con animación de reposo reiniciada.
+- Estados internos: `IDLE`, `WALK`, `ATTACK` (`ATTACK_TIME` 0.35 s, animación `attack` + embestida), `HURT` (`HURT_TIME` 0.22 s, animación `hurt` + destello rojo), `DYING` (`monster_death_anim` 0.55 s), `DEAD`.
+- Animaciones de las hojas (20 columnas × 32 px): `idle` (0–1, bucle), `walk` (2–5, bucle), `run` (6–9, bucle, al perseguir), `death` (10–13, sin bucle), `attack` (14–17, sin bucle, 12 fps) y `hurt` (18–19, sin bucle, 9 fps). Las columnas 14–19 las genera `tools/combat_frames.py` a partir de la pose de reposo (desplazamiento y escala en la dirección de cada fila). `ATTACK` suma la embestida del sprite (baja de 1 a 0 durante `ATTACK_TIME` y vuelve a cero al terminar) y suena `creature_attack` al iniciar; `HURT` suma el destello rojo. Si una hoja no trae esas columnas, se usa la animación de reposo.
 - Etiqueta flotante sobre la criatura: `JEFE · Nombre hp/hp_max` (+ ` ATACA` si está en agresión) · en muerte `Nombre (derrotado)` · cadáver `Nombre (cadáver)` o `Nombre (cadáver · X: botín)`.
 
 ### IA (solo anfitrión o un jugador; `update_creatures`)
@@ -281,9 +282,9 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
    - Se orienta hacia el objetivo; si está a menos de `attack_range`, ataca cuando `attack_cd <= 0`: fija `attack_cd = attack_cd`, estado `ATTACK` 0.35 s, embestida y **aplica el ataque en ese instante** (no hay retraso ni comprobación de distancia posterior).
    - Si está más lejos, persigue a `speed × chase_mult` m/s con animación `run`, sin colisiones con el escenario (`_step_creature` solo ajusta la altura al suelo).
    - La criatura no se aleja más allá de la persecución: si el jugador se aleja más de 7.5 m o muere o queda protegido, pierde la agresión.
-4. **Al recibir daño**: `hit_creature(pos, reach, power, attacker_pid)` golpea a la criatura viva más cercana dentro del alcance (otra vez sin importar la dirección). Daño `max(1, power − def)`. Registra el daño por atacante (`damage_by[pid]`), marca `last_attacker`, activa agresión y, si estaba sin objetivo, le asigna ese atacante. Si no muere pasa a `HURT` 0.22 s (interrumpe persecución/ataque).
-5. **Muerte** (`_kill_creature`): HP 0, agresión off, estado `DYING` 0.55 s con animación `death`; `respawn_t = respawn_time`; `alive = false`. Al terminar `DYING` → `DEAD` y se crea el botín (`_create_loot`). El cadáver se ve `corpse_time` s y luego se oculta; la bolsa de botín sigue su propio temporizador.
-6. **Reaparición** (`_respawn_creature`): al agotarse `respawn_t`, si el número de criaturas vivas de esa especie (`_alive_count(kind)`) es menor que `max_alive`, reaparece en **el primer punto de su spawn** (`points[0]`), con HP lleno, `IDLE`, espera aleatoria 0.8–1.6 s, sin agresión, sin botín asociado y con la etiqueta restablecida. Si ya se alcanzó `max_alive`, reintenta en 1 s (evita duplicados).
+4. **Al recibir daño**: `hit_creature(pos, reach, power, attacker_pid)` golpea a la criatura viva más cercana dentro del alcance (otra vez sin importar la dirección). Daño `max(1, power − def)`. Registra el daño por atacante (`damage_by[pid]`), marca `last_attacker`, activa agresión y, si estaba sin objetivo, le asigna ese atacante. Si no muere pasa a `HURT` 0.22 s con la animación `hurt` (interrumpe persecución/ataque).
+5. **Muerte** (`_kill_creature`): HP 0, agresión off, estado `DYING` 0.55 s con animación `death`; `respawn_t = respawn_time`; `alive = false`. Al terminar `DYING` → `DEAD` se emite la señal `creature_dust(pos, height)` (nube de polvo `assets/fx/poof.png`) y se crea el botín (`_create_loot`). El cadáver se ve `corpse_time` s; en sus últimos `CORPSE_FADE` = 1.2 s se desvanece (`transparency` del sprite y de la etiqueta) y luego se oculta; la bolsa de botín sigue su propio temporizador.
+6. **Reaparición** (`_respawn_creature`): al agotarse `respawn_t`, si el número de criaturas vivas de esa especie (`_alive_count(kind)`) es menor que `max_alive`, reaparece en **el primer punto de su spawn** (`points[0]`), con HP lleno, `IDLE`, espera aleatoria 0.8–1.6 s, sin agresión, sin botín asociado, sin transparencia pendiente y con la etiqueta restablecida. Si ya se alcanzó `max_alive`, reintenta en 1 s (evita duplicados).
 - Nota: el primer punto del spawn es a la vez el punto de aparición y el primer punto de patrulla.
 - La IA de las criaturas no usa navegación ni colisiones: pueden atravesar props o el estanque al perseguir.
 
@@ -299,7 +300,7 @@ Precio = precio de compra en Aureus (`data.json`). Venta = `floor(precio × 0.4)
 
 - Nombres visibles: **Grendar** (clave interna `orco`) y **Brokhar** (clave interna `trol`); las claves internas no cambiaron.
 - Tamaño visual (`pixel_size`): lobo 0.06, goblin 0.052, orco 0.068, trol 0.082, jefe 0.105. Color de etiqueta: lobo `d6dcea`, goblin `c8e890`, orco `bfe08a`, trol `d8c19a`, jefe `ffcf6a`.
-- Hojas: `assets/lobo_sheet.png`, `assets/goblin_sheet.png`, `assets/orc_sheet.png`, `assets/troll_sheet.png` (el jefe reutiliza la hoja del trol a mayor escala y con otra etiqueta/color). Todas 448×256 (14 columnas × 8 filas de 32 px).
+- Hojas: `assets/lobo_sheet.png`, `assets/goblin_sheet.png`, `assets/orc_sheet.png`, `assets/troll_sheet.png` (el jefe reutiliza la hoja del trol a mayor escala y con otra etiqueta/color). Todas 640×256 (20 columnas × 8 filas de 32 px): 14 columnas base + 4 de ataque (14–17) + 2 de golpe (18–19).
 - El rango `boss` solo cambia: prefijo “JEFE · ” en la etiqueta y en la ventana de botín, y los valores propios de la tabla (más PV, daño, botín y respawn). No hay habilidades especiales, fases ni ataques en área.
 
 ### Spawns (`data.json → spawns`)
@@ -328,8 +329,8 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 
 ### Sincronización de criaturas
 
-- El anfitrión envía `s2c_creatures` a 10 Hz con `[id, pos, dir, state, hp, aggro, anim, visible, etiqueta, state_t]` por criatura.
-- Los clientes (`server_driven = true`) no ejecutan IA: interpolan la posición (`lerp` con factor 14), reproducen `idle`/`walk`/`run`/`death` según el estado recibido, muestran la etiqueta enviada y replican los efectos provisionales: embestida durante `ATTACK` (según `state_t`) y destello rojo durante `HURT`. `hit_creature` devuelve `{hit:false}` en clientes.
+- El anfitrión envía `s2c_creatures` a 10 Hz con `[id, pos, dir, state, hp, aggro, anim, visible, etiqueta, state_t, transparency]` por criatura.
+- Los clientes (`server_driven = true`) no ejecutan IA: interpolan la posición (`lerp` con factor 14), reproducen `idle`/`walk`/`run`/`attack`/`hurt`/`death` según el estado recibido, muestran la etiqueta enviada y replican los efectos: embestida durante `ATTACK` (según `state_t`), destello rojo durante `HURT`, sonido `creature_attack` al entrar en `ATTACK`, desvanecimiento del cadáver (`transparency`) y nube de polvo al pasar de `DYING` a `DEAD`. `hit_creature` devuelve `{hit:false}` en clientes.
 - Al conectarse un cliente, el anfitrión le envía estado del mundo, criaturas, botín y jugadores.
 
 ---
@@ -372,11 +373,13 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
   - “Protegido para <dueño> · N s” + candado + “PROTEGIDO” si el jugador local no puede tomarlo.
   - “Prioridad de <dueño> · N s” si hay ventana de prioridad y el jugador puede tomarlo.
   - “Libre para todos” cuando expiró la propiedad.
+- **Valor de venta**: línea “Valor de venta: N Aureus” (`loot_value` = suma de `sell_price × cantidad` de cada entrada; los Aureus no suman).
 - **Rejilla de botín**: 5 columnas × 3 filas (15 slots) con icono, cantidad `xN`, número de atajo 1–15 en la esquina y estado bloqueado (oscurecido + candado) si está protegido. Contador “OBJETOS n / 15”. Si la bolsa tiene más de 15 entradas, las extra no se dibujan ni se pueden pulsar individualmente (sí las recoge TOMAR TODO).
 - **Mochila** (derecha): rejilla 7×5 con iconos y cantidades de `combat.bag_entries()` (sin objetos equipados). Contador “MOCHILA n / 35” con `inventory.size()`.
 - **Monedero**: icono de Aureus + saldo del jugador.
-- **Tooltip** al pasar el cursor o mientras se arrastra: nombre (con `xN` si cantidad > 1), tipo (Arma, Escudo, Cabeza, Amuleto, Armadura, Anillo, Botas, Material, Tesoro o Moneda), bonus (`+N ataque`, `+N defensa`, `+N PV`, `0.55 s`, `alcance 2.2 m`), descripción, precio de compra en Aureus. Para Aureus: “Moneda oficial de Aetherion. Se guarda en el monedero.”
-- **Botones**: “TOMAR TODO” (activo solo si hay objetos y no está protegido) y “CERRAR”. Textos de ayuda: “Clic: recoger objeto” y “Arrastra un objeto a la mochila”.
+- **Hover**: al pasar el cursor por una casilla se marca más su fondo; al pasar por TOMAR TODO el botón se ilumina.
+- **Tooltip** al pasar el cursor o mientras se arrastra: nombre (con `xN` si cantidad > 1), tipo (Arma, Escudo, Cabeza, Amuleto, Armadura, Anillo, Botas, Material, Tesoro o Moneda), bonus (`+N ataque`, `+N defensa`, `+N PV`, `0.55 s`, `alcance 2.2 m`), descripción, precio de compra en Aureus y “(venta N)” con el precio de venta. Para Aureus: “Moneda oficial de Aetherion. Se guarda en el monedero.”
+- **Botones**: “TOMAR TODO” (activo solo si hay objetos y no está protegido; muestra “(N)” con las entradas que se pueden recoger (`takeable_count`: los Aureus siempre cuentan, los objetos solo si caben en la mochila) o “MOCHILA LLENA” si N = 0) y “CERRAR”. Textos de ayuda: “Clic: recoger objeto” y “Arrastra un objeto a la mochila”.
 - **Interacción**:
   - Clic simple en un slot → `request_loot_take(bag_id, índice)`: recoge esa entrada completa (toda la pila).
   - Arrastrar un slot y soltarlo sobre el área de la mochila → recoge esa entrada (solo si se suelta dentro; soltar fuera no hace nada). El resaltado de la mochila se ilumina al arrastrar encima.
@@ -400,7 +403,7 @@ Cada objeto se sortea de forma independiente (aleatorio con semilla fija `rng.se
 - Copia la lista de entradas y recorre todas:
   - Aureus → pasa íntegro al monedero (cuenta como 1 objeto recogido).
   - Objeto → `receive_item`; si entra todo, se retira de la bolsa y cuenta como 1; si entra solo parte, se retira lo que entró y cuenta como 1 recogido + 1 “restante”; si no entra nada, queda en la bolsa y cuenta como restante.
-- Aviso agregado: “Recoges X objetos y N Aureus. Inventario lleno: Y quedan en el botín” / “Recoges X objeto(s).” / “Inventario lleno: no cabe nada más en la mochila”.
+- Aviso agregado (`_notify_take_all_result`; el Aureus no se cuenta como objeto): “Recoges X objeto(s) y N Aureus.” / “Recoges X objeto(s).” / “Recoges N Aureus.”; si queda algo: “Inventario lleno: queda 1 objeto en el botín” o “Inventario lleno: quedan Y objetos en el botín”; si no cabe nada: “Inventario lleno: no cabe nada más en la mochila”.
 - No hay auto-botín: todo se recoge manualmente desde esta ventana.
 
 ### Botín en red (anfitrión autoritativo)
@@ -548,19 +551,21 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - **Héroe y aspecto** (`assets/wardrobe/`, 362 archivos): hojas de 32 px con **14 columnas × 8 filas** (448×256): columnas 0–1 reposo, 2–5 caminar, 6–9 correr, **10–13 muerte**; filas S, SE, E, NE, N, NW, W, SW. Capas a pie: `body`, `clothes_*`, `hair_*`, `mask_*`, `outfit_*`, `equip_*`, `swing_*` (barrido de 4 columnas). Montado: celdas de 48 px (672×384), capas `mount_<montura>_<clave>`, `ride_<clave>`, `ride<equipo>`, `mounthead_*`, `ridehair_*`, `ridemask_*`, `rideswing_*`.
 - **Armas visibles**: `espada_hierro`, `espada_acero`, `hacha_guerra`, `daga`, `lanza`, `mazo`, `baston_arcano` (a pie y montado) + `swing_*`.
 - **Equipo visible**: armaduras, cascos, escudos, botas, amuletos, anillos (iconos).
-- **Criaturas**: `assets/hero_sheet.png`, `orc_sheet.png`, `troll_sheet.png`, `goblin_sheet.png`, `lobo_sheet.png` (448×256, mismo formato de 14 columnas; sin columnas propias de ataque/golpe).
-- **Efectos**: `assets/fx/hit.png` (4 fotogramas de 32 px), `assets/fx/loot_bag.png` (bolsa de botín).
+- **Criaturas**: `assets/hero_sheet.png`, `orc_sheet.png`, `troll_sheet.png`, `goblin_sheet.png`, `lobo_sheet.png` (640×256; 14 columnas base + ataque 14–17 + golpe 18–19; `docs/creatures_combat_preview.png` muestra las columnas nuevas del orco).
+- **Efectos**: `assets/fx/hit.png` (4 fotogramas de 32 px), `assets/fx/poof.png` (nube de polvo de 4 fotogramas de 32 px), `assets/fx/loot_bag.png` (bolsa de botín).
+- **Sonido**: `assets/sfx/*.wav` (13 efectos, 22050 Hz, mono, 16 bits): `swing`, `hit`, `creature_hurt`, `creature_death`, `creature_attack`, `player_hurt`, `player_death`, `respawn`, `pickup`, `aureus`, `loot_open`, `take_all`, `error`.
 - **UI**: `assets/ui/` (92 archivos): marcos `frame.png`, `ribbon.png`, `bar_bg.png`, `bar_fill.png`, iconos `icon_<id>.png` de los 30 objetos, `icon_aureus`, `icon_loot` (provisional), `icon_none`, `icon_sword`, `icon_shield`, `icon_heart`, `icon_clock`, etc.
-- **Generadores** (`tools/`): `death_frames.py` (añade las 4 columnas de muerte), `make_hero.py`, `make_monsters.py` (orco, trol, goblin, lobo, jefe), `make_wardrobe.py`, `make_equipment.py`, `make_mounts.py`, `make_textures.py`, `make_ui.py`, `make_villagers.py`.
+- **Generadores** (`tools/`): `death_frames.py` (añade las 4 columnas de muerte), `combat_frames.py` (añade ataque y golpe), `make_sounds.py` (13 WAV), `make_poof.py` (nube de polvo), `make_hero.py`, `make_monsters.py` (orco, trol, goblin, lobo, jefe; aplica también `add_combat_columns`), `make_wardrobe.py`, `make_equipment.py`, `make_mounts.py`, `make_textures.py`, `make_ui.py`, `make_villagers.py`.
 - Tras regenerar arte: `tools/Godot_v4.8-stable_win64_console.exe --headless --import --path game`.
-- Vistas previas en `docs/`: `creatures_preview.png`, `monsters_x4.png`, `hero_sheet_x4.png`, `wardrobe_preview.png`, `wardrobe_mounts.png`, `equipment_preview.png`, `ui_preview.png`, y capturas `shot_*.png` (combate, loot, char_window, death, world_loot, gear, etc.).
+- Vistas previas en `docs/`: `creatures_preview.png`, `creatures_combat_preview.png`, `monsters_x4.png`, `hero_sheet_x4.png`, `wardrobe_preview.png`, `wardrobe_mounts.png`, `equipment_preview.png`, `ui_preview.png`, y capturas `shot_*.png` (combate, loot, char_window, death, world_loot, gear, etc.).
 
 ---
 
 ## 14. Pruebas existentes
 
-- `tools/test_systems.gd`: 88 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas y datos. Resultado (22/12/2026, tras la Fase 1): **88/88 PASS**.
-- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 1): **host 30/30 PASS, cliente 59/59 PASS**, sin errores de script.
+- `tools/test_systems.gd`: 88 comprobaciones automáticas (en un jugador). Cubre estados de muerte, tiempos, reaparición y protección, criaturas (estados, daño, muerte, cadáver, respawn, jefe), botín (creación, caducidad, propiedad, recogida, inventario lleno, TOMAR TODO), Aureus (monedero, compra/venta), HUD/ventanas y datos. Resultado (22/12/2026, tras la Fase 2): **88/88 PASS**.
+- `tools/test_net.gd`: prueba con 2 procesos (anfitrión + cliente). Resultado (22/12/2026, tras la Fase 2): **host 30/30 PASS, cliente 59/59 PASS**, sin errores de script.
+- Prueba ad-hoc de Fase 2 (temporal, no guardada en el repo): 34/34 PASS. Comprueba los 13 sonidos cargados y su reproducción, `attack_0`/`hurt_0` en las hojas, `attack_N` durante `ATTACK` y embestida a cero, `hurt_N` + destello en `HURT`, nube de polvo al caer, desvanecimiento del cadáver y de la etiqueta, reseteo en la reaparición, snapshot de 11 campos, `loot_value`/`takeable_count`, TOMAR TODO con mochila llena (solo recoge Aureus y avisa “Inventario lleno”) y animaciones/desvanecimiento replicados en un cliente de criaturas.
 - Para ejecutar los scripts de `tools/` hay que copiarlos a `game/` y lanzarlos con `--headless --path game --script res://<archivo>.gd`; después borrarlos.
 - `tools/shot_new.gd` y `tools/shot.gd`: capturas guiadas por variables de entorno (`SHOT_*`).
 - Capturas de evidencia: `docs/shot_loot.png` (ventana de botín del jefe), `docs/shot_char_window.png` (personaje, mochila con pilas y Aureus), `docs/shot_world_loot.png` (cadáver del jefe en el mundo), `docs/shot_death.png` (HUD con “DERRIBADO” y personaje caído).
@@ -571,8 +576,8 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 
 1. **Sin tiendas NPC, comercio entre jugadores ni misiones**: `buy_item`/`sell_item` y los precios existen en `combat.gd`/`data.json`, pero no hay interfaz ni NPC que los usen. Tampoco hay misiones ni recompensas.
 2. **Sin cuentas, guardado ni chat**: al cerrar el proceso se pierde todo (inventario, Aureus, aspecto). No hay servidor dedicado sin ventana ni persistencia.
-3. **Sin sonido**.
-4. **Animaciones de criaturas incompletas**: no hay hojas propias de ataque ni de golpe (`ATTACK` = reposo + embestida; `HURT` = destello + pausa). El retrato del monstruo es el primer fotograma de su hoja. El jefe comparte hoja con el trol.
+3. **Sin música ni sonido ambiental**: solo hay 13 efectos de sonido sintetizados (WAV locales); no hay volumen configurable ni ajuste de audio en la interfaz.
+4. **Animaciones de criaturas provisionales**: las columnas de ataque (14–17) y golpe (18–19) se derivan de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento. El retrato del monstruo es el primer fotograma de su hoja. El jefe comparte hoja con el trol.
 5. **Ataque sin dirección**: el golpe del jugador (y el de `hit_creature`) impacta a la criatura viva más cercana dentro del alcance, mire hacia donde mire.
 6. **IA sin colisiones ni navegación**: las criaturas pueden cruzar props o el estanque al perseguir. No hay ataques a distancia ni habilidades.
 7. **Anticheat limitado**: el cliente declara su posición y sus estadísticas (con topes); el anfitrión no valida la posición ni la velocidad de movimiento. Los clientes podrían pedir botín dentro de la distancia que declaren.
@@ -593,6 +598,7 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Base: 100 PV, 10 atk, 0 def.
 - Muerte del jugador: 0.75 s (derribo) + 2.5 s (suelo) + 0.7 s (fundido) → 3.95 s hasta reaparecer, más 6 s de protección.
 - Botín: 120 s de vida, aviso a los 20 s restantes, propiedad 30 s (dueño + participantes si `loot_share_participants`), alcance 3.2 m (apertura hasta 3.95 m; validación del anfitrión 4.2 m).
+- Cadáver de criatura: `corpse_time` s visible; se desvanece en los últimos `CORPSE_FADE` = 1.2 s (transparencia 0 → 1).
 - Inventario: 35 espacios; pilas de 99 (materiales) y 10 (reliquia_alba).
 - Venta: 40 % del precio de compra.
 - Red: puerto 7777, 7 clientes máximo, 10 Hz de estado, 2 Hz de mundo/botín, mundo autoritativo del anfitrión.
@@ -602,8 +608,35 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 ## 17. API interna útil para análisis (por archivo)
 
 - **`combat.gd`**: `ITEMS`, `SLOTS`, `SLOT_ACCEPTS`, `State`, `inventory`, `equipped`, `aureus`, `aureus_earned`, `aureus_spent`, `state`, `protect_t`, `hp`, `hp_max`, `atk`, `def`, `atk_cd_max`, `reach`; funciones `receive_item`, `remove_item`, `add_aureus`, `spend_aureus`, `set_wallet`, `price_of`, `sell_price`, `buy_item`, `sell_item`, `equip`, `unequip`, `can_equip`, `default_slot`, `slot_options`, `cycle_slot`, `bag_items`, `bag_entries`, `recalc`, `take_damage`, `revive`, `begin_death`, `start_protection`, `set_state`, `tick`, `state_code`, `state_from_code`; señales `wallet_changed`, `inventory_changed`, `state_changed`.
-- **`life.gd`**: señales `loot_created(bag)`, `loot_changed`, `loot_removed(bag_id, reason)`, `loot_expired(bag)`, `creature_attacked_peer(pid, atk, nombre)`; `creatures`, `creature_by_id`, `player_targets`, `player_names`, `local_pid`, `server_driven`, `remote`, `loot_bags`, `loot_order`; funciones `build_creatures`, `update_creatures`, `hit_creature(pos, reach, power, pid)`, `reset_aggro(pid)`, `creature_snapshot`, `apply_creature_snapshot`, `_create_loot`, `bag_by_id`, `bag_has_items`, `nearest_bag`, `can_take`, `bag_take`, `bag_put`, `remove_bag_if_empty`, `loot_snapshot`, `apply_loot_snapshot`, `apply_bag_removed`, `clear_loot`, `cycle_time_speed`, `cycle_weather`, `server_state`, `apply_server_state`, `status_text`.
-- **`preview.gd`**: `combat`, `life`, `town`, `hud`, `win`, `loot_win`; `net_mode` (`""`, `"host"`, `"join"`), `net_states`, `peer_vitals`, `pending_pickups`, `remote_actors`, `loot_open_id`, `loot_batch`; funciones `do_attack`, `start_player_death`, `_update_player_death`, `_begin_respawn`, `notify`, `_flush_notices`, `interact_loot`, `try_click_loot`, `open_loot`, `close_loot`, `request_loot_take`, `request_loot_take_all`, `_local_take`, `_host_validate_and_take`, `_update_peer_vitals`, `_host_damage_peer`, `net_tick`, `on_peer_joined`, `on_peer_left`, `upsert_remote`, `apply_remote_state`, `remove_remote`, `clear_remotes`, `rebuild_look`, `cycle_look`, `cycle_look_dir`, `toggle_window`, `player_can_act`.
-- **`loot_window.gd`**: `open(id)`, `close()`, `is_open()`, `get_bag()`, `on_press(pos)`, `on_release(pos)`, rectángulos públicos `loot_slot_rect(i)`, `bag_cell_rect(i)`, `take_all_rect()`, `close_rect()`.
+- **`life.gd`**: señales `loot_created(bag)`, `loot_changed`, `loot_removed(bag_id, reason)`, `loot_expired(bag)`, `creature_attacked_peer(pid, atk, nombre)`, `creature_dust(pos, height)`; `creatures`, `creature_by_id`, `player_targets`, `player_names`, `local_pid`, `server_driven`, `sfx`, `remote`, `loot_bags`, `loot_order`, `ANIM_COLUMNS`, `CORPSE_FADE`; funciones `build_creatures`, `update_creatures`, `hit_creature(pos, reach, power, pid)`, `reset_aggro(pid)`, `creature_snapshot`, `apply_creature_snapshot`, `_create_loot`, `bag_by_id`, `bag_has_items`, `nearest_bag`, `can_take`, `bag_take`, `bag_put`, `remove_bag_if_empty`, `loot_snapshot`, `apply_loot_snapshot`, `apply_bag_removed`, `clear_loot`, `cycle_time_speed`, `cycle_weather`, `server_state`, `apply_server_state`, `status_text`.
+- **`preview.gd`**: `combat`, `life`, `town`, `hud`, `win`, `loot_win`; `net_mode` (`""`, `"host"`, `"join"`), `sfx`, `poof_frames`, `net_states`, `peer_vitals`, `pending_pickups`, `remote_actors`, `loot_open_id`, `loot_batch`; funciones `do_attack`, `start_player_death`, `_update_player_death`, `_begin_respawn`, `_sfx_play`, `poof_fx_frames`, `spawn_poof_fx`, `notify`, `_flush_notices`, `interact_loot`, `try_click_loot`, `open_loot`, `close_loot`, `request_loot_take`, `request_loot_take_all`, `_local_take`, `_notify_take_all_result`, `_host_validate_and_take`, `_update_peer_vitals`, `_host_damage_peer`, `net_tick`, `on_peer_joined`, `on_peer_left`, `upsert_remote`, `apply_remote_state`, `remove_remote`, `clear_remotes`, `rebuild_look`, `cycle_look`, `cycle_look_dir`, `toggle_window`, `player_can_act`.
+- **`loot_window.gd`**: `open(id)`, `close()`, `is_open()`, `get_bag()`, `loot_value(items)`, `takeable_count(items)`, `on_press(pos)`, `on_release(pos)`, rectángulos públicos `loot_slot_rect(i)`, `bag_cell_rect(i)`, `take_all_rect()`, `close_rect()`.
+- **`sfx.gd`**: `Sfx.new()`, `play(nombre, volume_db = 0.0, pitch_var = 0.06, min_gap = 0.035)`, `has(nombre)`, `stream(nombre)`, `muted`; pool de 10 `AudioStreamPlayer`.
 - **`char_window.gd`**: `open(tab)`, `close()`, `tab` (`"equipo"`, `"aspecto"`), `on_press`, `on_release`, `slot_at`, `bag_index_at`, `preview_layers`.
 - **`hud.gd`**: campos `combat`, `title`, `env_title`, `env_lines`, `look_lines`, `controls`, `debug_line`.
+
+---
+
+## 18. Sonido (`game/sfx.gd`)
+
+- `Sfx` es un nodo con un pool de 10 `AudioStreamPlayer` que `preview.gd` crea en `_ready` (`sfx`) y enlaza en `life.sfx`. Carga los 13 WAV de `assets/sfx/<nombre>.wav` de forma perezosa y los guarda en caché.
+- `play(nombre, volume_db = 0.0, pitch_var = 0.06, min_gap = 0.035)`: ignora nombres desconocidos, ignora sonidos silenciados (`muted`) y evita repetir el mismo sonido antes de `min_gap` s. Usa el siguiente reproductor libre del pool, con variación aleatoria de tono ±`pitch_var` y volumen `volume_db`.
+- Dónde suena cada efecto:
+
+| Sonido | Cuándo | Volumen |
+|---|---|---|
+| `swing` | `do_attack` del jugador (local o cliente) | −3 dB |
+| `hit` | Impacto del jugador en `_after_hit` / `s2c_hit` | −1 dB |
+| `creature_hurt` | Golpe no letal del jugador a una criatura | −3 dB |
+| `creature_death` | Golpe letal del jugador a una criatura | −3 dB |
+| `creature_attack` | Criatura entra en `ATTACK` (anfitrión o cliente) | −4 dB |
+| `player_hurt` | El jugador local recibe daño no letal | −2 dB |
+| `player_death` | Inicio de `DYING` (local o cliente) | −2 dB |
+| `respawn` | El jugador local vuelve a `ALIVE` | −2 dB |
+| `loot_open` | Se abre la ventana de botín con éxito | −4 dB |
+| `pickup` | Se recoge un objeto (local o cliente) | −2 dB |
+| `aureus` | Se recogen Aureus (local, cliente o `s2c_wallet` con subida) | −2 dB |
+| `take_all` | TOMAR TODO recoge algo | −2 dB |
+| `error` | Acción inválida: sin botín cerca, demasiado lejos, protegido, mochila llena o denegado en red | −4 a −5 dB |
+
+- Todos los sonidos son locales (cada proceso reproduce los suyos); no viajan por la red.

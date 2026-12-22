@@ -1080,6 +1080,8 @@ Estado: aplicada el 22 de diciembre de 2026 (ver `HANDOFF.md`).
 - Mejorar la recogida de objetos.
 - Mejorar TOMAR TODO.
 
+Estado: aplicada el 22 de diciembre de 2026 (ver `HANDOFF.md` y la sección 28).
+
 ## Fase 3 — Vida en Valdoria
 
 - NPC interactivos.
@@ -1163,3 +1165,71 @@ Los jugadores serán los protagonistas de sus propias historias.
 **AETHERION — LOS SIETE VÍNCULOS**
 
 *Un mundo por descubrir. Una historia por escribir. Una aventura compartida.*
+
+---
+
+# 28. ESTADO DE IMPLEMENTACIÓN
+
+Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proyecto; el detalle técnico está en `docs/MECANICAS.md`.
+
+## Implementado
+
+### Mundo y presentación
+- Mapa Aldea Alba / Campos del Sur en HD-2D con blockout 3D, texturas pixel-art, luces, niebla y profundidad de campo.
+- Ciclo de día y noche, siete ajustes de luz y clima (soleado, nublado, neblina, lluvia, tormenta y nieve) con efectos (charcos, nieve acumulada, relámpagos, luciérnagas).
+- Héroe pixel-art en 8 direcciones con caminar, correr, ataque, muerte y monturas.
+- Aspecto y personalización: conjunto, ropa, peinado, color de pelo, máscara y montura.
+- Equipo visible sobre el personaje (armadura, botas, casco, escudo, amuleto, arma) a pie y montado.
+- Cámara 3D giratoria, vista general y sacudida al golpear.
+
+### Personaje, combate y muerte
+- Estadísticas: PV, ataque, defensa, regeneración, enfriamiento y alcance.
+- Inventario único de 35 espacios con pilas para materiales, 8 ranuras de equipamiento y 30 objetos.
+- Combate contra criaturas con número flotante, efecto de impacto y sacudida de cámara.
+- Muerte del jugador por estados `ALIVE → DYING → DEAD → RESPAWNING → ALIVE`, con animación, fundido suave y reaparición en Puerta Sur.
+- Protección temporal tras reaparecer y porcentaje de vida al reaparecer configurable (`player_respawn_hp_ratio`).
+- Criaturas con `IDLE`, `WALK`, `ATTACK`, `HURT`, `DYING` y `DEAD`; IA de patrulla, agresión, persecución y ataque.
+- Hojas de criaturas con animaciones propias de reposo, caminar, correr, muerte, ataque y golpe.
+- Cadáveres con desvanecimiento final y nube de polvo al caer; reaparición sin duplicados.
+- Jefe Rey Trol Korrath con estadísticas, botín, etiqueta y cadáver propios.
+
+### Botín y economía
+- Bolsas de botín temporal con caducidad, aviso, propiedad temporal y botín compartido entre participantes.
+- Ventana de botín con retrato, nombre, caducidad, propiedad, valor de venta, 15 huecos de botín, mochila 7×5, monedero, tooltip, TOMAR TODO (con contador de lo que cabe) y Cerrar.
+- Recogida con clic, arrastrar y soltar, y TOMAR TODO; el anfitrión valida las recogidas en red.
+- Moneda Aureus en monedero separado; recompensas de criaturas; compra y venta preparadas en código.
+
+### Interfaz y sonido
+- HUD con tarjeta de estado, PV, ataque, defensa, Aureus, estado, protección, ambiente, red y ayuda de teclas; `H` oculta el HUD.
+- Ventana de personaje (Equipo y Aspecto) con muñeco, 8 ranuras, mochila 7×5 y detalle del objeto.
+- Notificaciones en cola, mensajes de daño, muerte, reaparición, botín y error.
+- 13 efectos de sonido sintetizados (ataque, impacto, criatura herida/muerta/ataque, jugador herido/muerto, reaparición, recoger, Aureus, abrir botín, TOMAR TODO y error).
+
+### Multijugador
+- ENet en el puerto 7777, hasta 7 clientes, anfitrión autoritativo.
+- Sincronización a 10 Hz de jugadores y criaturas; 2 Hz de mundo y botín.
+- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, y monedero.
+- Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
+- Pruebas automáticas: `tools/test_systems.gd` (88 comprobaciones) y `tools/test_net.gd` (anfitrión 30 + cliente 59).
+
+### Herramientas y proyecto
+- Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
+- Generadores de arte y sonido en `tools/` (`make_*.py`, `combat_frames.py`, `make_sounds.py`, `make_poof.py`).
+- Build automático en GitHub Actions para Windows y Linux (`.github/workflows/build.yml`, `game/export_presets.cfg`).
+
+## Parcial o provisional
+- Animaciones de ataque y golpe de criaturas: derivadas de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento.
+- Sin música ni sonido ambiental; solo efectos de sonido.
+- Compra y venta preparadas en `combat.gd` sin tiendas ni NPC que las usen.
+- El equipo de los jugadores remotos no se dibuja (solo su aspecto).
+- IA de criaturas sin navegación ni colisiones.
+- Anticheat limitado: el cliente declara posición y estadísticas con topes.
+- Sin verificación en vivo con ratón real ni en dos PCs distintas; las pruebas de red usan dos procesos locales.
+- El build de GitHub Actions aún no se ha ejecutado en GitHub.
+
+## No implementado
+- Cuentas, guardado persistente, base de datos y servidor dedicado.
+- Chat, amigos, grupos, comercio entre jugadores y reconexión.
+- NPC interactivos, diálogos, misiones, recompensas e historia de Grendar y Brokhar.
+- Experiencia, niveles, clases, profesiones, fabricación, reputación y facciones.
+- Historia de Kaelen, Vaelor y Zareth; los siete Vínculos; mazmorras, santuarios, jefes de región y las demás regiones.

@@ -8,6 +8,7 @@ const Hud = preload("res://hud.gd")
 const CharWindow = preload("res://char_window.gd")
 const LootWindow = preload("res://loot_window.gd")
 const GameData = preload("res://game_data.gd")
+const Sfx = preload("res://sfx.gd")
 const HERO_CELL := 32
 const HERO_PIXEL_SIZE := 0.062
 const HERO_ROWS := ["S", "SE", "E", "NE", "N", "NW", "W", "SW"]
@@ -78,6 +79,8 @@ var swing := 0.0
 var fx_list: Array = []
 var cam_shake := 0.0
 var hit_frames: SpriteFrames
+var poof_frames: SpriteFrames
+var sfx
 
 # configuración, muerte y reaparición
 var timings: Dictionary = {}
@@ -160,6 +163,11 @@ func _ready():
     life.loot_expired.connect(_on_loot_expired)
     life.loot_changed.connect(_on_loot_changed)
     life.creature_attacked_peer.connect(_on_creature_attacked_peer)
+    life.creature_dust.connect(_on_creature_dust)
+    sfx = Sfx.new()
+    sfx.name = "Sfx"
+    add_child(sfx)
+    life.sfx = sfx
     town = Town.new()
     town.name = "Pueblo"
     add_child(town)
@@ -570,6 +578,10 @@ func show_swing(active: bool) -> void:
 
 # ---------- notificaciones ----------
 
+func _sfx_play(sfx_name: String, volume_db: float = 0.0, pitch_var: float = 0.06, min_gap: float = 0.035) -> void:
+    if sfx != null:
+        sfx.play(sfx_name, volume_db, pitch_var, min_gap)
+
 func notify(text: String, color: Color = Color("f2e6c8"), seconds: float = 2.8) -> void:
     if combat == null or text == "":
         return
@@ -601,6 +613,7 @@ func do_attack() -> void:
     attack_t = ATK_ANIM_TIME
     attack_dir = facing
     show_swing(true)
+    _sfx_play("swing", -3.0)
     if net_mode == "join":
         # El anfitrión valida alcance, daño y enfriamiento.
         rpc_id(1, "c2s_attack", facing)
@@ -612,6 +625,8 @@ func _after_hit(attacker_pid: int, res: Dictionary) -> void:
     if not bool(res.get("hit", false)):
         return
     spawn_hit_fx(res["pos"], float(res.get("sprite_h", 1.6)), bool(res.get("killed", false)))
+    _sfx_play("hit", -1.0)
+    _sfx_play("creature_death" if bool(res.get("killed", false)) else "creature_hurt", -3.0, 0.08, 0.02)
     var nm: String = str(res["name"])
     var dmg: int = int(round(float(res["damage"])))
     if net_mode == "host":
@@ -660,6 +675,42 @@ func spawn_hit_fx(pos: Vector3, target_h: float, killed: bool) -> void:
     fx_list.append({"node": fx, "t": 0.2})
     cam_shake = maxf(cam_shake, 0.34 if killed else 0.18)
 
+func poof_fx_frames() -> SpriteFrames:
+    if poof_frames != null:
+        return poof_frames
+    poof_frames = SpriteFrames.new()
+    poof_frames.remove_animation("default")
+    poof_frames.add_animation("poof")
+    poof_frames.set_animation_speed("poof", 13.0)
+    poof_frames.set_animation_loop("poof", false)
+    var tex: Texture2D = load("res://assets/fx/poof.png")
+    for i in 4:
+        var at := AtlasTexture.new()
+        at.atlas = tex
+        at.region = Rect2(i * 32, 0, 32, 32)
+        poof_frames.add_frame("poof", at)
+    return poof_frames
+
+func spawn_poof_fx(pos: Vector3, target_h: float) -> void:
+    # nube de polvo cuando la criatura cae al suelo (pasa a DEAD)
+    var fx := AnimatedSprite3D.new()
+    fx.sprite_frames = poof_fx_frames()
+    fx.animation = "poof"
+    fx.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    fx.pixel_size = 0.058
+    fx.shaded = false
+    fx.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+    fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    fx.render_priority = 11
+    fx.position = pos + Vector3(0, target_h * 0.28, 0)
+    add_child(fx)
+    fx.play("poof")
+    fx_list.append({"node": fx, "t": 0.31})
+
+func _on_creature_dust(pos: Vector3, target_h: float) -> void:
+    spawn_poof_fx(pos, target_h)
+
 # ---------- muerte y reaparición del jugador ----------
 
 func player_can_act() -> bool:
@@ -684,6 +735,7 @@ func start_player_death() -> void:
     combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(wait_s))
     combat.message_color = Color("ff8a72")
     combat.message_time = 3.4
+    _sfx_play("player_death", -2.0)
     if net_mode == "host":
         broadcast_own_state("DYING")
     refresh(0.0)
@@ -745,6 +797,7 @@ func _update_player_death(delta: float) -> void:
                 combat.message = "Has reaparecido en %s. Protección: %d s" % [safe_spot_name(), int(round(respawn_protect))]
                 combat.message_color = Color("9ce8ec")
                 combat.message_time = 3.4
+                _sfx_play("respawn", -2.0)
                 if net_mode == "host":
                     broadcast_own_state("ALIVE")
 
@@ -801,6 +854,7 @@ func interact_loot() -> void:
         return
     var bag: Dictionary = life.nearest_bag(point, loot_reach)
     if bag.is_empty():
+        _sfx_play("error", -5.0)
         notify("No hay botín cerca", Color("b8ae94"), 1.8)
         return
     open_loot(str(bag["id"]))
@@ -831,6 +885,7 @@ func open_loot(bag_id: String) -> void:
         return
     var bp: Vector3 = bag["pos"]
     if Vector2(bp.x - point.x, bp.z - point.z).length() > loot_reach + 0.75:
+        _sfx_play("error", -5.0)
         notify("Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
         return
     if win != null and win.visible:
@@ -838,6 +893,7 @@ func open_loot(bag_id: String) -> void:
         equip_open = false
     loot_open_id = bag_id
     loot_win.open(bag_id)
+    _sfx_play("loot_open", -4.0)
     refresh(0.0)
 
 func close_loot() -> void:
@@ -856,10 +912,12 @@ func request_loot_take(bag_id: String, index: int) -> void:
         return
     var access: String = life.can_take(bag_id, local_actor_id())
     if access == "protected":
+        _sfx_play("error", -5.0)
         notify("Botín protegido para %s (%d s)" % [str(bag["owner_name"]), int(ceil(float(bag["ownership_left"])))], Color("ffb35c"), 2.6)
         return
     var bp: Vector3 = bag["pos"]
     if Vector2(bp.x - point.x, bp.z - point.z).length() > loot_reach + 0.75:
+        _sfx_play("error", -5.0)
         notify("Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
         return
     var item_id: String = str(items[index]["id"])
@@ -894,16 +952,19 @@ func _local_take(bag_id: String, index: int) -> bool:
         moved = qty
         life.bag_take(bag_id, index, qty)
         combat.add_aureus(qty, "botin")
+        _sfx_play("aureus", -2.0)
         notify("Obtienes %d Aureus (Total: %d)" % [qty, combat.aureus], Color("ffd27a"), 2.8)
     else:
         moved = combat.receive_item(id, qty)
         if moved > 0:
             life.bag_take(bag_id, index, moved)
+            _sfx_play("pickup", -2.0)
             if moved >= qty:
                 notify("Obtienes %s%s" % [combat.item_name(id), (" x%d" % qty) if qty > 1 else ""], Color("ffd27a"), 2.6)
             else:
                 notify("Inventario lleno: recoges %d de %d" % [moved, qty], Color("ffb35c"), 3.0)
         else:
+            _sfx_play("error", -4.0)
             notify("Inventario lleno: el objeto sigue en el botín", Color("ff8a72"), 3.0)
     if moved > 0:
         life.remove_bag_if_empty(bag_id, "empty")
@@ -913,13 +974,21 @@ func _notify_take_all_result(got: int, aureus_got: int, left: int) -> void:
     if got == 0 and left == 0:
         return
     if got == 0:
+        _sfx_play("error", -4.0)
         notify("Inventario lleno: no cabe nada más en la mochila", Color("ff8a72"), 3.2)
         return
-    var msg := "Recoges %d objeto%s" % [got, "" if got == 1 else "s"]
-    if aureus_got > 0:
-        msg += " y %d Aureus" % aureus_got
+    _sfx_play("take_all", -2.0)
+    # `got` cuenta también la entrada de Aureus; se separa para el resumen.
+    var items_got: int = maxi(0, got - (1 if aureus_got > 0 else 0))
+    var msg := ""
+    if items_got > 0:
+        msg = "Recoges %d objeto%s" % [items_got, "" if items_got == 1 else "s"]
+        if aureus_got > 0:
+            msg += " y %d Aureus" % aureus_got
+    else:
+        msg = "Recoges %d Aureus" % aureus_got
     if left > 0:
-        msg += ". Inventario lleno: %d quedan en el botín" % left
+        msg += ". Inventario lleno: %s en el botín" % ("queda 1 objeto" if left == 1 else "quedan %d objetos" % left)
     else:
         msg += "."
     notify(msg, Color("ffd27a") if left == 0 else Color("ffb35c"), 3.4)
@@ -950,10 +1019,12 @@ func request_loot_take_all(bag_id: String) -> void:
         return
     var access: String = life.can_take(bag_id, local_actor_id())
     if access == "protected":
+        _sfx_play("error", -5.0)
         notify("Botín protegido para %s (%d s)" % [str(bag["owner_name"]), int(ceil(float(bag["ownership_left"])))], Color("ffb35c"), 2.6)
         return
     var bp: Vector3 = bag["pos"]
     if Vector2(bp.x - point.x, bp.z - point.z).length() > loot_reach + 0.75:
+        _sfx_play("error", -5.0)
         notify("Estás demasiado lejos del botín", Color("b8ae94"), 2.2)
         return
     if net_mode == "join":
@@ -1116,9 +1187,12 @@ func _physics_process(delta):
         if life != null and not life.attacks.is_empty():
             if player_can_act() and not combat.is_protected():
                 for amount in life.attacks:
+                    var hp_before: float = combat.hp
                     if combat.take_damage(float(amount)):
                         start_player_death()
                         break
+                    if combat.hp < hp_before:
+                        _sfx_play("player_hurt", -2.0)
             life.attacks.clear()
         _update_player_death(delta)
         _flush_notices()
@@ -1446,6 +1520,8 @@ func s2c_hit(attacker_pid: int, res: Dictionary) -> void:
     if not bool(res.get("hit", false)):
         return
     spawn_hit_fx(res["pos"], float(res.get("sprite_h", 1.6)), bool(res.get("killed", false)))
+    _sfx_play("hit", -1.0)
+    _sfx_play("creature_death" if bool(res.get("killed", false)) else "creature_hurt", -3.0, 0.08, 0.02)
     var dmg: int = int(round(float(res.get("damage", 0.0))))
     life.spawn_floater(res["pos"] + Vector3(0, float(res.get("sprite_h", 1.6)) + 0.35, 0), "-%d" % dmg, Color("ffd27a"))
     var nm: String = str(res.get("name", "criatura"))
@@ -1486,6 +1562,7 @@ func s2c_wallet(balance: int, earned: int, spent: int) -> void:
             loot_batch["got"] = int(loot_batch["got"]) + 1
             _finish_batch_if_done()
         else:
+            _sfx_play("aureus", -2.0)
             notify("Obtienes %d Aureus (Total: %d)" % [diff, balance], Color("ffd27a"), 2.8)
 
 @rpc("authority", "call_remote", "reliable")
@@ -1493,6 +1570,10 @@ func s2c_loot_grant(pickup_id: int, item_id: String, qty: int) -> void:
     if net_mode != "join" or combat == null:
         return
     var moved: int = combat.receive_item(item_id, qty)
+    if moved > 0:
+        _sfx_play("pickup", -2.0)
+    else:
+        _sfx_play("error", -4.0)
     if bool(loot_batch["active"]):
         if moved > 0:
             loot_batch["got"] = int(loot_batch["got"]) + 1
@@ -1515,6 +1596,7 @@ func s2c_loot_grant(pickup_id: int, item_id: String, qty: int) -> void:
 func s2c_loot_denied() -> void:
     if net_mode != "join" or not bool(loot_batch["active"]):
         return
+    _sfx_play("error", -5.0, 0.03, 0.15)
     loot_batch["pending"] = maxi(0, int(loot_batch["pending"]) - 1)
     loot_batch["left"] = int(loot_batch["left"]) + 1
     _finish_batch_if_done()
@@ -1649,6 +1731,7 @@ func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3,
                 combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(float(timings.get("player_dead_time", 2.5))))
                 combat.message_color = Color("ff8a72")
                 combat.message_time = 3.4
+                _sfx_play("player_death", -2.0)
             combat.state = Combat.State.DYING
             combat.state_t = state_t
         elif state_code == "DEAD":

@@ -158,6 +158,32 @@ func get_bag() -> Dictionary:
     return game.life.bag_by_id(loot_id)
 
 
+# Valor aproximado de venta de todo el botín (Aureus al valor nominal; objetos a precio de venta).
+func loot_value(items: Array) -> int:
+    var total := 0
+    for e in items:
+        var id: String = str(e.get("id", ""))
+        var qty: int = int(e.get("qty", 0))
+        if id == "aureus":
+            total += qty
+        elif game != null and game.combat != null:
+            total += int(game.combat.sell_price(id)) * qty
+    return total
+
+
+# Cuántas entradas del botín entrarían ahora mismo en la mochila (el Aureus siempre cabe).
+func takeable_count(items: Array) -> int:
+    var n := 0
+    if game == null or game.combat == null:
+        return 0
+    for e in items:
+        var id: String = str(e.get("id", ""))
+        var qty: int = int(e.get("qty", 0))
+        if id == "aureus" or game.combat.can_receive_amount(id, qty) > 0:
+            n += 1
+    return n
+
+
 func sheet_tex(path: String) -> Texture2D:
     if path == "":
         return null
@@ -360,6 +386,7 @@ func _draw() -> void:
         text_left("Prioridad de %s · %d s" % [str(bag.get("owner_name", "Jugador")), int(ceil(owner_left))], 118, 84, 12, C_TEAL, 3)
     else:
         text_left("Libre para todos", 118, 84, 12, C_MUTED, 3)
+    text_left("Valor de venta: %d Aureus" % loot_value(items), 118, 101, 11, C_GOLD, 3)
     if locked:
         draw_lock_icon(Vector2(WIN_W - 48, 48), 18.0)
         text_center("PROTEGIDO", WIN_W - 48, 62, 9, C_WARN, 3)
@@ -378,8 +405,8 @@ func _draw() -> void:
         var filled := i < items.size()
         var hov := hover_l == i
         draw_rect(Rect2(r.position - Vector2(2, 2), r.size + Vector2(4, 4)), C_OUTLINE)
-        draw_rect(r, Color(0.05, 0.08, 0.13, 0.9))
-        draw_rect(r, C_GOLD_L if hov else (C_GOLD if filled else Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.35)), false, 1.0)
+        draw_rect(r, Color(0.13, 0.19, 0.28, 0.95) if hov else Color(0.05, 0.08, 0.13, 0.9))
+        draw_rect(r, C_GOLD_L if hov else (C_GOLD if filled else Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.35)), false, 2.0 if hov else 1.0)
         if filled:
             var e: Dictionary = items[i]
             var id: String = str(e["id"])
@@ -397,19 +424,24 @@ func _draw() -> void:
     if items.is_empty():
         text_center("Botín vacío", LOOT_X + (LOOT_COLS * SLOT_STEP - 4.0) * 0.5, LOOT_Y + 56.0, 13, C_MUTED)
 
-    # botón TOMAR TODO
+    # botón TOMAR TODO: indica cuántas entradas del botín caben ahora en la mochila
     var tr := take_all_rect()
     var can_all := not items.is_empty() and not locked
-    var hov_all := tr.has_point(hover_pos)
+    var take_n := takeable_count(items) if can_all else 0
+    var usable := can_all and take_n > 0
+    var hov_all := tr.has_point(hover_pos) and usable
     draw_rect(Rect2(tr.position - Vector2(2, 2), tr.size + Vector2(4, 4)), C_OUTLINE)
-    if can_all:
+    if usable:
         draw_rect(tr, C_GOLD_L if hov_all else C_GOLD)
         draw_rect(Rect2(tr.position + Vector2(3, 3), tr.size - Vector2(6, 6)), C_GOLD_XL if hov_all else C_GOLD_L, false, 1.0)
-        text_center("TOMAR TODO", tr.position.x + tr.size.x * 0.5, tr.position.y + 10.0, 15, Color("1a1408"))
+        var pad := int(3.0 * absf(sin(anim_t * 4.0)))
+        if hov_all and pad > 0:
+            draw_rect(Rect2(tr.position + Vector2(pad, pad), tr.size - Vector2(pad, pad) * 2.0), C_GOLD_XL, false, 1.0)
+        text_center("TOMAR TODO (%d)" % take_n, tr.position.x + tr.size.x * 0.5, tr.position.y + 10.0, 15, Color("1a1408"))
     else:
         draw_rect(tr, Color(0.12, 0.16, 0.23))
         draw_rect(tr, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.4), false, 1.0)
-        text_center("TOMAR TODO", tr.position.x + tr.size.x * 0.5, tr.position.y + 10.0, 15, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.7))
+        text_center("MOCHILA LLENA" if can_all else "TOMAR TODO", tr.position.x + tr.size.x * 0.5, tr.position.y + 11.0, 13, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.7))
 
     text_left("Clic: recoger objeto", 30, 352, 11, C_MUTED)
     text_left("Arrastra un objeto a la mochila", 30, 367, 11, C_MUTED)
@@ -481,6 +513,9 @@ func draw_tooltip(id: String, qty: int, pos: Vector2) -> void:
     var meta: String = "%s  ·  x%d" % [kind, qty] if id != "aureus" else "%s  ·  %d" % [kind, qty]
     if price > 0:
         meta += "  ·  %d Aureus" % price
+        var sell: int = int(game.combat.sell_price(id))
+        if sell > 0:
+            meta += " (venta %d)" % sell
     text_left(meta, p.x + 12.0, p.y + 24.0, 10, C_MUTED)
     for i in lines.size():
         text_left(String(lines[i]), p.x + 12.0, p.y + 39.0 + i * 14.0, 11, C_TEAL if bonus != "" and i < wrap_lines(bonus, inner, 11).size() else C_CREAM)
