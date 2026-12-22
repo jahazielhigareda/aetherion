@@ -218,18 +218,38 @@ func run_host() -> void:
 	scene.facing = 6
 	scene.refresh(0.0)
 	print("HOSTNET anfitrion en ", host_pos, " torvald en ", tor)
+	scene.combat.receive_item("daga", 1)
 	var granted := false
 	var invited := false
+	var trade_started := false
+	var trade_offered := false
+	var trade_confirmed := false
+	var trade_done := false
 	var t := 0.0
 	while t < 45.0:
 		await create_timer(0.25).timeout
 		t += 0.25
 		if scene.net_mode != "host":
 			continue
+		if trade_done and scene.net_states.is_empty():
+			break
 		var cps: Array = scene.net_states.keys()
 		if cps.is_empty():
 			continue
 		var cp: int = int(cps[0])
+		if not trade_started and scene.trade_invites.has(1):
+			trade_started = true
+			scene.trade_do("accept", {"from": cp})
+			print("HOSTNET intercambio aceptado con el cliente ", cp)
+		if trade_started and not trade_offered and str(scene.trade_state().get("state", "")) == "open":
+			scene.trade_do("offer_item", {"item_id": "daga", "delta": 1})
+			trade_offered = true
+		if trade_offered and not trade_confirmed and int((scene.trade_state().get("their_offer", {}) as Dictionary).get("gold", 0)) == 10:
+			scene.trade_do("confirm", {"value": true})
+			trade_confirmed = true
+		if trade_confirmed and not trade_done and scene.trades.is_empty() and str(scene.trade_state().get("state", "")) == "none":
+			trade_done = true
+			print("HOSTNET intercambio completado: saldo anfitrion=", scene.combat.aureus, " dagas=", scene.combat.stack_count("daga"))
 		if not granted and scene.peer_vitals.has(cp):
 			var w: Dictionary = scene.peer_vitals[cp]["wallet"]
 			w["balance"] = 100
@@ -364,6 +384,34 @@ func run_client() -> void:
 	for i in 2:
 		await process_frame
 	check(not scene.group_win.visible, "Esc cierra la ventana de grupo")
+	# --- comercio seguro en la ventana real (Fase 5) ---
+	await tap_key(KEY_I)
+	for i in 3:
+		await process_frame
+	check(await wait_until(func(): return str(scene.trade_state().get("state", "")) == "open" and scene.trade_win.visible, 10.0), "I abre el comercio con el anfitrión cercano (%s)" % str(scene.trade_state().get("state", "")))
+	await wait(0.3)
+	await shot("39_cliente_red_comercio.png")
+	var od: int = scene.combat.stack_count("daga")
+	var og: int = scene.combat.aureus
+	var gr: Rect2 = scene.trade_win.action_rect("gold", "+10")
+	check(gr.size.x > 5.0, "botón +10 Aureus visible en la ventana de comercio")
+	if gr.size.x > 5.0:
+		await click(scene.trade_win.position + gr.get_center())
+	check(await wait_until(func(): return int((scene.trade_state().get("my_offer", {}) as Dictionary).get("gold", 0)) == 10, 6.0), "clic en +10 ofrece 10 Aureus (%s)" % str(scene.trade_state().get("my_offer", {})))
+	check(await wait_until(func(): return int(((scene.trade_state().get("their_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("daga", 0)) == 1, 10.0), "ve la daga ofrecida por el anfitrión (%s)" % str(scene.trade_state().get("their_offer", {})))
+	await wait(0.3)
+	await shot("40_cliente_red_comercio_oferta.png")
+	var conf_r: Rect2 = scene.trade_win.action_rect("confirm")
+	check(conf_r.size.x > 5.0, "botón Confirmar visible en la ventana de comercio")
+	if conf_r.size.x > 5.0:
+		await click(scene.trade_win.position + conf_r.get_center())
+	check(await wait_until(func(): return scene.combat.stack_count("daga") == od + 1 and scene.combat.aureus == og - 10, 12.0), "intercambio completado con clic: +1 daga, -10 Aureus (%d -> %d)" % [og, scene.combat.aureus])
+	check(await wait_until(func(): return has_msg("Intercambio completado"), 4.0), "aviso de intercambio completado")
+	await wait(0.3)
+	check(not scene.trade_win.visible, "la ventana de comercio se cierra al completar")
+	await tap_key(KEY_ESCAPE)
+	for i in 2:
+		await process_frame
 	print("== RESULTADO LIVE RED: %d/%d PASS, %d FAIL ==" % [checks - fails, checks, fails])
 	quit(0 if fails == 0 else 1)
 

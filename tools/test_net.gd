@@ -9,6 +9,7 @@ extends SceneTree
 #   TEST_ROLE=client Godot --headless --path game --script res://_test_net.gd -- --join 127.0.0.1 --name Cliente
 
 const Combat = preload("res://combat.gd")
+const SaveGame = preload("res://save_game.gd")
 var fails := 0
 var checks := 0
 var scene
@@ -204,12 +205,20 @@ func hwal(cp: int) -> Dictionary:
     return scene.peer_vitals.get(cp, {}).get("wallet", {})
 
 func _initialize() -> void:
-    preload("res://save_game.gd").disabled = true
+    var role: String = OS.get_environment("TEST_ROLE")
+    # El anfitrión usa una carpeta de guardado temporal propia para las cuentas de cliente
+    # (SQLite); el cliente no lee ni escribe guardado local.
+    if role == "host":
+        SaveGame.disabled = false
+        SaveGame.override_dir = OS.get_environment("TEST_SAVE_DIR")
+        if SaveGame.override_dir == "":
+            SaveGame.override_dir = "user://_test_net_saves/acc_%d" % Time.get_ticks_msec()
+    else:
+        SaveGame.disabled = true
     scene = load("res://preview.tscn").instantiate()
     root.add_child(scene)
     for i in 8:
         await process_frame
-    var role: String = OS.get_environment("TEST_ROLE")
     var ok := false
     if role == "host":
         ok = await run_host()
@@ -228,6 +237,9 @@ func run_host() -> bool:
         return false
     var cp: int = int(scene.remote_actors.keys()[0])
     print("HOST: cliente pid=", cp, " modo=", scene.net_mode)
+    check(scene.accounts_enabled(), "H: cuentas de cliente activas en el anfitrion (SQLite)")
+    check(await wait_for(func(): return str(scene.peer_vitals.get(cp, {}).get("account", "")) == "cliente_red" and str(scene.peer_vitals.get(cp, {}).get("account_state", "")) == "ok" and SaveGame.exists("acc_cliente_red"), 12.0), "H: cuenta del cliente registrada en el anfitrion (cliente_red)")
+    check(str(scene.peer_vitals[cp].get("account_profile", "")) == "acc_cliente_red" and int(scene.remote_bags.get(cp, {}).get("espada_hierro", 0)) >= 1 and int(scene.progress_remote.get(cp, {}).get("level", 0)) == 1, "H: perfil de cuenta nuevo con mochila inicial y nivel 1 autoritativos")
     check(await wait_for(func(): return scene.peer_vitals.has(cp) and bool(scene.peer_vitals[cp]["stats_ready"]), 10.0), "H: estadisticas del cliente recibidas")
     check(await wait_for(func(): return scene.net_states.has(cp) and not scene.net_states[cp].is_empty(), 5.0), "H: posicion del cliente recibida")
     print("HOST: stats cliente hp_max=", scene.peer_vitals[cp]["hp_max"], " atk=", scene.peer_vitals[cp]["atk"])
@@ -457,6 +469,77 @@ func run_host() -> bool:
     await create_timer(0.9).timeout
     scene.group_do("leave")
     check(scene.peer_group.is_empty() and scene.groups.is_empty() and has_msg("Has salido del grupo"), "H: el anfitrion sale y el grupo se disuelve")
+
+    # --- FASE N: comercio seguro entre jugadores (Fase 5) ---
+    if not scene.net_states.has(cp) or Vector2(scene.net_states[cp]["pos"].x - scene.point.x, scene.net_states[cp]["pos"].z - scene.point.z).length() > 2.0:
+        host_tp_near(cp, scene.point)
+    await create_timer(0.6).timeout
+    if combat.stack_count("daga") < 2:
+        combat.receive_item("daga", 2 - combat.stack_count("daga"))
+        combat.recalc()
+    var host_gold_n0: int = combat.aureus
+    var host_daga_n0: int = combat.stack_count("daga")
+    var mirror_daga_n0: int = int(scene.remote_bags.get(cp, {}).get("daga", 0))
+    var peer_gold_n0: int = int(hwal(cp).get("balance", 0))
+    check(await wait_for(func(): return scene.trade_invites.has(1), 10.0), "H: recibe la peticion de comercio del cliente")
+    scene.trade_do("accept", {"from": cp})
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "open" and int(scene.trade_state().get("other_pid", 0)) == cp, 5.0), "H: intercambio abierto con el cliente")
+    check(scene.trade_win.visible, "H: ventana de comercio abierta en el anfitrion")
+    scene.trade_do("offer_item", {"item_id": "daga", "delta": 1})
+    var st_h: Dictionary = scene.trade_state()
+    check(int((st_h.get("my_offer", {}) as Dictionary).get("gold", 0)) == 0 and int(((st_h.get("my_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("daga", 0)) == 1, "H: oferta propia de 1 daga")
+    scene.trade_do("offer_item", {"item_id": "daga", "delta": 1})
+    check(int(((scene.trade_state().get("my_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("daga", 0)) == 2, "H: suma una segunda daga a su oferta")
+    scene.trade_do("offer_item", {"item_id": "daga", "delta": -1})
+    check(int(((scene.trade_state().get("my_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("daga", 0)) == 1, "H: quita una daga de su oferta")
+    check(await wait_for(func(): return int(((scene.trade_state().get("their_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("espada_acero", 0)) == 0 and int((scene.trade_state().get("their_offer", {}) as Dictionary).get("gold", 0)) == 10, 8.0), "H: recibe la oferta de 10 Aureus del cliente (sin objetos invalidos)")
+    # ronda 1: el anfitrion confirma, pierde la daga y el cliente confirma -> se cancela sin mover nada
+    scene.trade_do("confirm", {"value": true})
+    check(bool(scene.trade_state().get("my_confirm", false)), "H: confirmacion propia registrada")
+    var removed_dagas := 0
+    while combat.stack_count("daga") > 0 and combat.remove_item("daga", 1):
+        removed_dagas += 1
+    combat.recalc()
+    check(removed_dagas >= 1 and combat.stack_count("daga") == 0, "H: retira sus dagas tras confirmar (prueba anti-duplicacion)")
+    clear_msg()
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "none" and has_msg("Intercambio cancelado"), 10.0), "H: la validacion final cancela el intercambio si falta lo ofrecido")
+    check(combat.aureus == host_gold_n0 and combat.stack_count("daga") == 0 and not scene.trade_win.visible, "H: sin transferencias tras la cancelacion (saldo %d)" % combat.aureus)
+    # ronda 2: intercambio real (1 daga por 10 Aureus)
+    combat.receive_item("daga", 1)
+    combat.recalc()
+    check(await wait_for(func(): return scene.trade_invites.has(1), 12.0), "H: segunda peticion de comercio del cliente")
+    scene.trade_do("accept", {"from": cp})
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "open", 5.0), "H: segundo intercambio abierto")
+    scene.trade_do("offer_item", {"item_id": "daga", "delta": 1})
+    check(await wait_for(func(): return int((scene.trade_state().get("their_offer", {}) as Dictionary).get("gold", 0)) == 10, 8.0), "H: recibe de nuevo la oferta de 10 Aureus")
+    scene.trade_do("confirm", {"value": true})
+    clear_msg()
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "none" and has_msg("Intercambio completado"), 10.0), "H: ambos confirmados ejecutan el intercambio")
+    await create_timer(0.5).timeout
+    check(combat.aureus == host_gold_n0 + 10 and combat.stack_count("daga") == host_daga_n0 - removed_dagas + 1 - 1, "H: anfitrion recibe 10 Aureus y entrega 1 daga (saldo %d, dagas %d)" % [combat.aureus, combat.stack_count("daga")])
+    check(int(scene.remote_bags.get(cp, {}).get("daga", 0)) == mirror_daga_n0 + 1 and int(hwal(cp).get("balance", 0)) == peer_gold_n0 - 10, "H: cliente recibe la daga y paga 10 Aureus en el espejo autoritativo")
+    check(not scene.trade_win.visible and scene.trades.is_empty() and scene.trade_of.is_empty(), "H: comercio cerrado sin estado pendiente")
+
+    # --- FASE O: guardado de la cuenta del cliente en el anfitrion (Fase 5) ---
+    check(scene._host_save_account(cp), "H: guarda la cuenta del cliente bajo demanda")
+    var saved_acc: Dictionary = SaveGame.read("acc_cliente_red")
+    check(not saved_acc.is_empty() and int(saved_acc.get("level", 0)) == 2 and int(saved_acc.get("xp", -1)) == 17, "H: perfil de cuenta en SQLite con nivel 2 y 17 XP")
+    check(int(saved_acc.get("kills", 0)) >= 3 and str((saved_acc.get("quests", {}) as Dictionary).get("caza_grendar", {}).get("status", "")) == "done", "H: derrotas y mision del cliente guardadas (%d derrotas)" % int(saved_acc.get("kills", 0)))
+    var saved_inv := {}
+    for e in saved_acc.get("inventory", []):
+        saved_inv[str(e["id"])] = int(saved_inv.get(str(e["id"]), 0)) + int(e["qty"])
+    var hpw: Dictionary = scene.peer_vitals[cp]["wallet"]
+    check(int(saved_acc.get("aureus", -1)) == int(hpw["balance"]) and int(saved_acc.get("aureus_spent", -1)) == int(hpw["spent"]), "H: monedero guardado coincide con el autoritativo (%d Aureus)" % int(hpw["balance"]))
+    check(int(saved_inv.get("daga", 0)) == int(scene.remote_bags.get(cp, {}).get("daga", 0)) and int(saved_inv.get("daga", 0)) >= 1, "H: mochila guardada coincide con el espejo del anfitrion (daga x%d)" % int(saved_inv.get("daga", 0)))
+    var saved_look: Dictionary = saved_acc.get("look", {})
+    check(str(saved_look.get("outfit", "")) != "" and str(saved_look.get("hair", "")) != "", "H: aspecto del cliente guardado (%s)" % str(saved_look))
+    var wallet_before_bad: Dictionary = scene.peer_vitals[cp]["wallet"].duplicate()
+    check(await wait_for(func(): return not chat_entry("clave_mala_lista").is_empty(), 15.0), "H: recibe el aviso del cliente tras la contrasena incorrecta")
+    check(str(scene.peer_vitals[cp].get("account_state", "")) == "ok" and int(scene.peer_vitals[cp]["wallet"]["balance"]) == int(wallet_before_bad["balance"]) and int(scene.peer_vitals[cp]["wallet"]["spent"]) == int(wallet_before_bad["spent"]), "H: el rechazo de contrasena no toca la cuenta ni el monedero")
+    await create_timer(0.3).timeout
+    check(await wait_for(func(): return not chat_entry("relogin_listo").is_empty(), 15.0), "H: el cliente reingresa y avisa")
+    check(str(scene.peer_vitals[cp].get("account_state", "")) == "ok" and int(scene.progress_remote[cp].get("level", 0)) == 2 and int(scene.progress_remote[cp].get("xp", -1)) == 17 and int(scene.peer_vitals[cp]["wallet"]["balance"]) == int(wallet_before_bad["balance"]) and int(scene.peer_vitals[cp]["wallet"]["spent"]) == int(wallet_before_bad["spent"]), "H: reingreso restaura nivel, XP y monedero desde SQLite")
+    check(int(scene.remote_bags.get(cp, {}).get("daga", 0)) == int(saved_inv.get("daga", 0)) and str(scene.quests_remote[cp].get("caza_grendar", {}).get("status", "")) == "done", "H: reingreso restaura mochila y mision desde SQLite")
     await create_timer(2.0).timeout
     return fails == 0
 
@@ -468,6 +551,10 @@ func run_client() -> bool:
     var me: int = scene.local_actor_id()
     check(scene.net_mode == "join" and life.server_driven, "C: modo cliente con estado autoritativo del servidor")
     check(me > 1, "C: id de cliente (%d)" % me)
+    check(scene.net_user == "cliente_red" and scene.net_pass == "secreto_123", "C: credenciales de cuenta por linea de comandos")
+    check(await wait_for(func(): return scene.account_state == "ok", 12.0), "C: sesion iniciada con cuenta en el anfitrion (%s)" % scene.account_state)
+    check(scene.account_name == "cliente_red" and has_msg("Cuenta creada"), "C: cuenta nueva creada y avisada por el anfitrion (%s)" % scene.combat.message)
+    check(combat.stack_count("espada_hierro") >= 1 and combat.aureus == 0 and combat.level == 1 and scene.quests.status("caza_grendar") == "none", "C: perfil nuevo aplicado desde el servidor (objetos iniciales, nivel 1, 0 Aureus)")
     check(await wait_for(func(): return scene.remote_actors.has(1), 25.0), "C: anfitrion visible")
     check(await wait_for(func(): return life.creatures.size() == 7, 5.0), "C: criaturas recibidas")
 
@@ -852,5 +939,64 @@ func run_client() -> bool:
     check(await wait_for(func(): return scene.my_group_members().is_empty() and has_msg("El grupo se ha disuelto"), 10.0), "C: el anfitrion sale y el grupo se disuelve")
     var gps2: Array = scene.group_players()
     check(gps2.size() == 1 and str(gps2[0]["status"]) == "free", "C: el anfitrion vuelve a estar sin grupo (%s)" % str(gps2))
+
+    # --- FASE N: comercio seguro entre jugadores (Fase 5) ---
+    await create_timer(0.5).timeout
+    while combat.free_slots() < 3 and combat.stack_count("espada_hierro") > 0 and combat.remove_item("espada_hierro", 1):
+        pass
+    combat.recalc()
+    clear_msg()
+    var client_gold_n0: int = combat.aureus
+    var client_daga_n0: int = combat.stack_count("daga")
+    check(scene.nearest_trade_player() == 1, "C: el anfitrion es el jugador mas cercano para comerciar (%s)" % str(scene.trade_players_near()))
+    scene.trade_do("request", {"target": 1})
+    check(await wait_for(func(): return has_msg("Oferta de intercambio enviada"), 5.0), "C: aviso de oferta de intercambio enviada")
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "invite" or str(scene.trade_state().get("state", "")) == "open", 8.0), "C: el anfitrion recibe la peticion de comercio")
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "open" and int(scene.trade_state().get("other_pid", 0)) == 1, 8.0), "C: intercambio abierto con el anfitrion")
+    check(scene.trade_win.visible, "C: la ventana de comercio se abre al iniciar el intercambio")
+    scene.trade_do("offer_gold", {"delta": 10})
+    check(await wait_for(func(): return int((scene.trade_state().get("my_offer", {}) as Dictionary).get("gold", 0)) == 10, 5.0), "C: ofrece 10 Aureus")
+    clear_msg()
+    scene.rpc_id(1, "c2s_trade", "offer_item", {"item_id": "espada_acero", "delta": 1})
+    scene.rpc_id(1, "c2s_trade", "offer_gold", {"delta": 100000})
+    check(await wait_for(func(): return has_msg("No tienes ese objeto") and has_msg("No tienes Aureus suficientes"), 5.0), "C: el anfitrion rechaza un objeto no poseido y un exceso de Aureus")
+    var st_c: Dictionary = scene.trade_state()
+    check(int((st_c.get("my_offer", {}) as Dictionary).get("gold", 0)) == 10 and not ((st_c.get("my_offer", {}) as Dictionary).get("items", {}) as Dictionary).has("espada_acero"), "C: la oferta local sigue siendo 10 Aureus sin objetos")
+    check(await wait_for(func(): return int(((scene.trade_state().get("their_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("daga", 0)) == 1, 10.0), "C: recibe la oferta de 1 daga del anfitrion")
+    check(await wait_for(func(): return bool(scene.trade_state().get("their_confirm", false)), 10.0), "C: ve la confirmacion del anfitrion")
+    await create_timer(0.4).timeout
+    scene.trade_do("confirm", {"value": true})
+    clear_msg()
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "none" and has_msg("Intercambio cancelado"), 8.0), "C: el intercambio se cancela al faltar lo ofrecido")
+    await create_timer(0.3).timeout
+    check(combat.aureus == client_gold_n0 and combat.stack_count("daga") == client_daga_n0 and not scene.trade_win.visible, "C: sin cambios de monedero ni mochila tras la cancelacion")
+    scene.trade_do("request", {"target": 1})
+    check(await wait_for(func(): return str(scene.trade_state().get("state", "")) == "open" and scene.trade_win.visible, 10.0), "C: segundo intercambio abierto")
+    scene.trade_do("offer_gold", {"delta": 10})
+    check(await wait_for(func(): return int(((scene.trade_state().get("their_offer", {}) as Dictionary).get("items", {}) as Dictionary).get("daga", 0)) == 1, 10.0), "C: recibe de nuevo la oferta de 1 daga")
+    check(await wait_for(func(): return int((scene.trade_state().get("my_offer", {}) as Dictionary).get("gold", 0)) == 10 and bool(scene.trade_state().get("their_confirm", false)), 10.0), "C: el anfitrion confirma")
+    scene.trade_do("confirm", {"value": true})
+    clear_msg()
+    check(await wait_for(func(): return has_msg("Intercambio completado") and combat.stack_count("daga") == client_daga_n0 + 1 and combat.aureus == client_gold_n0 - 10, 10.0), "C: intercambio completado: +1 daga, -10 Aureus (saldo %d)" % combat.aureus)
+    await create_timer(0.4).timeout
+    check(str(scene.trade_state().get("state", "")) == "none" and not scene.trade_win.visible, "C: ventana y comercio cerrados al completar")
+
+    # --- FASE O: cuenta de cliente en el anfitrion (Fase 5) ---
+    var cw_final: int = combat.aureus
+    var cdaga_final: int = combat.stack_count("daga")
+    clear_msg()
+    scene.rpc_id(1, "c2s_login", "cliente_red", "mala_clave", "Cliente")
+    check(await wait_for(func(): return has_msg("Cuenta rechazada") and has_msg("Contraseña incorrecta"), 6.0), "C: el anfitrion rechaza una contrasena incorrecta")
+    check(scene.account_state == "denied" and combat.level == 2 and combat.xp == 17 and combat.aureus == cw_final, "C: el rechazo no altera el personaje local")
+    await create_timer(0.5).timeout
+    scene.rpc_id(1, "c2s_chat", "all", "clave_mala_lista")
+    await create_timer(0.5).timeout
+    clear_msg()
+    scene.rpc_id(1, "c2s_login", "cliente_red", "secreto_123", "Cliente")
+    check(await wait_for(func(): return scene.account_state == "ok" and has_msg("Sesión iniciada"), 8.0), "C: reingreso con la clave correcta carga el perfil guardado")
+    check(combat.level == 2 and combat.xp == 17 and combat.aureus == cw_final and scene.quests.status("caza_grendar") == "done", "C: perfil recargado desde SQLite del anfitrion (nivel 2, 17 XP, %d Aureus, mision hecha)" % combat.aureus)
+    check(combat.stack_count("daga") == cdaga_final and combat.stack_count("daga") >= 1 and combat.item_name("daga") != "Ninguno", "C: mochila recargada (daga x%d)" % combat.stack_count("daga"))
+    await create_timer(0.5).timeout
+    scene.rpc_id(1, "c2s_chat", "all", "relogin_listo")
     await create_timer(1.0).timeout
     return fails == 0

@@ -14,6 +14,7 @@ const LevelUpWindow = preload("res://levelup_window.gd")
 const SaveGame = preload("res://save_game.gd")
 const ChatWindow = preload("res://chat_window.gd")
 const GroupWindow = preload("res://group_window.gd")
+const TradeWindow = preload("res://trade_window.gd")
 const TALK_REACH := 3.0
 const LEVELUP_SHOW_TIME := 5.0
 const AUTOSAVE_INTERVAL := 10.0
@@ -22,6 +23,9 @@ const CHAT_HISTORY := 40
 const CHAT_MIN_INTERVAL_MS := 350
 const GROUP_MAX := 4
 const GROUP_INVITE_MS := 15000
+const TRADE_REACH := 3.5
+const TRADE_INVITE_MS := 20000
+const TRADE_OFFER_TYPES := 6
 const NET_MAX_SPEED := 12.5
 const NET_MOVE_MARGIN := 0.75
 const NET_LAG_CREDIT := 0.35
@@ -97,6 +101,7 @@ var levelup_win
 var levelup_t := 0.0
 var chat_win
 var group_win
+var trade_win
 var quests
 var talk_npc_id := ""
 var shop_npc_id := ""
@@ -148,6 +153,22 @@ var group_view := {}
 var peer_move := {}
 var peer_grace := {}
 var move_rejects := {}
+
+# Fase 5: cuentas de cliente en el anfitrión y comercio seguro entre jugadores
+var dedicated := false
+var net_user := ""
+var net_pass := ""
+var account_state := "none"
+var account_name := ""
+var login_retry_t := 0.0
+var trades := {}
+var trade_of := {}
+var trade_invites := {}
+var trade_seq := 0
+var trade_view := {}
+var trade_check_t := 0.0
+var pending_trade_results := {}
+var trade_result_seq := 0
 
 func _ready():
     parse_args()
@@ -251,6 +272,10 @@ func _ready():
     group_win.game = self
     group_win.size = Vector2(1280, 720)
     layer.add_child(group_win)
+    trade_win = TradeWindow.new()
+    trade_win.game = self
+    trade_win.size = Vector2(1280, 720)
+    layer.add_child(trade_win)
     fade_rect = ColorRect.new()
     fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
     fade_rect.size = Vector2(1280, 720)
@@ -263,6 +288,8 @@ func _ready():
     save_profile_name = SaveGame.profile_slug(net_name)
     if saves_enabled():
         load_profile()
+    if net_mode == "join" and net_user != "":
+        account_state = "pending"
     life.player_active = true
     if net_mode == "join":
         life.remote = true
@@ -813,6 +840,7 @@ func start_player_death() -> void:
     if life != null:
         life.reset_aggro()
     close_talk()
+    abort_local_trade()
     var wait_s := float(timings.get("player_dead_time", 2.5))
     combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(wait_s))
     combat.message_color = Color("ff8a72")
@@ -884,7 +912,7 @@ func _update_player_death(delta: float) -> void:
                     broadcast_own_state("ALIVE")
 
 func broadcast_own_state(state_code: String) -> void:
-    if net_mode != "host":
+    if net_mode != "host" or dedicated:
         return
     var pos := point if state_code == "ALIVE" else Vector3.ZERO
     rpc("s2c_player_state", 1, state_code, net_name, pos, combat.hp, combat.hp_max, combat.protect_t, combat.state_t)
@@ -1171,7 +1199,7 @@ func any_npc_window_open() -> bool:
 
 
 func any_modal_open() -> bool:
-    return equip_open or (win != null and win.visible) or (loot_win != null and loot_win.visible) or any_npc_window_open() or (group_win != null and group_win.visible)
+    return equip_open or (win != null and win.visible) or (loot_win != null and loot_win.visible) or any_npc_window_open() or (group_win != null and group_win.visible) or (trade_win != null and trade_win.visible)
 
 
 func close_talk() -> void:
@@ -1438,10 +1466,12 @@ func _award_xp(attacker_pid: int, res: Dictionary) -> void:
         return
     if net_mode != "host" or not peer_vitals.has(attacker_pid):
         return
-    var prog: Dictionary = progress_remote.get(attacker_pid, {"level": 1, "xp": 0})
+    var prog: Dictionary = progress_remote.get(attacker_pid, {"level": 1, "xp": 0, "kills": 0})
     var lv: int = clampi(int(prog.get("level", 1)), 1, GameData.max_level())
     var cur_xp: int = maxi(0, int(prog.get("xp", 0)))
+    var kills0: int = maxi(0, int(prog.get("kills", 0))) + 1
     if lv >= GameData.max_level():
+        progress_remote[attacker_pid] = {"level": lv, "xp": 0, "kills": kills0}
         return
     cur_xp += amount
     while lv < GameData.max_level() and cur_xp >= GameData.xp_to_next(lv):
@@ -1449,7 +1479,7 @@ func _award_xp(attacker_pid: int, res: Dictionary) -> void:
         lv += 1
     if lv >= GameData.max_level():
         cur_xp = 0
-    progress_remote[attacker_pid] = {"level": lv, "xp": cur_xp}
+    progress_remote[attacker_pid] = {"level": lv, "xp": cur_xp, "kills": kills0}
     rpc_id(attacker_pid, "s2c_progress", lv, cur_xp)
 
 
@@ -1592,6 +1622,8 @@ func toggle_group_window() -> void:
     if win != null and win.visible:
         win.close()
         equip_open = false
+    if trade_win != null and trade_win.visible:
+        trade_win.close()
     group_win.open()
     refresh(0.0)
 
@@ -1609,6 +1641,8 @@ func toggle_window(tab_name: String) -> void:
     close_talk()
     if group_win != null and group_win.visible:
         group_win.close()
+    if trade_win != null and trade_win.visible:
+        trade_win.close()
     if win.visible and win.tab == tab_name:
         win.close()
     else:
@@ -1625,6 +1659,10 @@ func _unhandled_key_input(event):
         refresh(0.)
         return
     if event.keycode == KEY_ESCAPE:
+        if trade_win != null and trade_win.visible:
+            close_trade_window()
+            refresh(0.)
+            return
         if group_win != null and group_win.visible:
             close_group_window()
             refresh(0.)
@@ -1647,6 +1685,9 @@ func _unhandled_key_input(event):
         return
     if event.keycode == KEY_P:
         toggle_group_window()
+        return
+    if event.keycode == KEY_I:
+        toggle_trade_window()
         return
     if event.keycode == KEY_X:
         if any_npc_window_open():
@@ -1774,7 +1815,7 @@ func _physics_process(delta):
     if combat != null:
         combat.tick(delta)
         if life != null and not life.attacks.is_empty():
-            if player_can_act() and not combat.is_protected():
+            if player_can_act() and not combat.is_protected() and not dedicated:
                 for amount in life.attacks:
                     var hp_before: float = combat.hp
                     if combat.take_damage(float(amount)):
@@ -1792,7 +1833,7 @@ func _physics_process(delta):
     if life != null:
         # objetivos de las criaturas (solo anfitrión / un jugador): jugadores vivos y sin protección
         var targets: Array = []
-        if net_mode != "join" and combat != null:
+        if net_mode != "join" and combat != null and not dedicated:
             targets.append({"pid": 1, "pos": point, "alive": combat.state == Combat.State.ALIVE, "protected": combat.is_protected()})
             if net_mode == "host":
                 for pid in peer_vitals:
@@ -1803,6 +1844,15 @@ func _physics_process(delta):
         life.player_targets = targets
     if net_mode == "host":
         _update_peer_vitals(delta)
+        trade_check_t += delta
+        if trade_check_t >= 0.5:
+            trade_check_t = 0.0
+            _host_trade_tick()
+    elif net_mode == "join" and account_state == "pending" and net_user != "":
+        login_retry_t += delta
+        if login_retry_t >= 0.75:
+            login_retry_t = 0.0
+            rpc_id(1, "c2s_login", net_user, net_pass, net_name)
     if loot_open_id != "" and life != null:
         if life.bag_by_id(loot_open_id).is_empty():
             close_loot()
@@ -1815,6 +1865,8 @@ func _physics_process(delta):
         autosave_t = 0.0
         if saves_enabled():
             save_now()
+        if net_mode == "host":
+            _host_save_accounts()
     refresh(delta)
 
 func refresh(delta: float):
@@ -1888,6 +1940,8 @@ func refresh(delta: float):
         hud.title = LOOK_OUTFIT_NAMES[look["outfit"]]
         hud.env_title = "%s  ·  %s" % [world.name, preset]
         hud.env_lines = [life.status_text(), "Red: %s" % net_status]
+        if net_mode == "join" and net_user != "":
+            hud.env_lines.append("Cuenta: %s" % (account_name if account_state == "ok" else "conectando..."))
         var group_now := my_group_members()
         if group_now.size() >= 2:
             hud.env_lines.append("Grupo: %d jugadores" % group_now.size())
@@ -1900,7 +1954,7 @@ func refresh(delta: float):
         hud.debug_line = "Altura %.1f m  ·  Enfoque %s  ·  Guardado: %s" % [point.y, "activado" if rig.lens.dof_blur_far_enabled else "apagado", save_label]
         hud.controls = [
             "WASD/flechas: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
-            "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   Y: chat   ·   P: grupo   ·   Esc: cerrar",
+            "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   Y: chat   ·   P: grupo   ·   I: comercio   ·   Esc: cerrar",
             "C/V/Q/M/G: aspecto rápido   ·   1-7: ambiente   ·   Enter: hablar con NPC   ·   Clic en cadáver, bolsa o NPC: interactuar",
         ]
         hud.near_hint = ""
@@ -1914,7 +1968,12 @@ func refresh(delta: float):
 # ---------- guardado persistente (Fase 5) ----------
 
 func saves_enabled() -> bool:
-    return not save_env_off and not SaveGame.disabled and net_mode != "join" and save_profile_name != "" and combat != null and quests != null
+    return not dedicated and not save_env_off and not SaveGame.disabled and net_mode != "join" and save_profile_name != "" and combat != null and quests != null
+
+
+# Las cuentas de cliente se guardan en el anfitrión/servidor (SQLite, tabla accounts).
+func accounts_enabled() -> bool:
+    return net_mode == "host" and not save_env_off and not SaveGame.disabled
 
 
 func save_now() -> bool:
@@ -1956,12 +2015,16 @@ func _apply_save_look(saved) -> void:
 func _exit_tree() -> void:
     if saves_enabled() and combat != null and quests != null:
         save_now()
+    if net_mode == "host":
+        _host_save_accounts()
 
 
 func _notification(what) -> void:
     if what == NOTIFICATION_WM_CLOSE_REQUEST:
         if saves_enabled() and combat != null and quests != null:
             save_now()
+        if net_mode == "host":
+            _host_save_accounts()
 
 
 # ---------- red multijugador ----------
@@ -1979,12 +2042,28 @@ func parse_args() -> void:
             if i+1 < args.size() and not args[i+1].begins_with("--"):
                 net_host = args[i+1]
                 i += 1
+        elif args[i] == "--server" or args[i] == "--dedicated":
+            net_mode = "host"
+            dedicated = true
+        elif args[i] == "--user" and i+1 < args.size():
+            net_user = args[i+1]
+            i += 1
+        elif args[i] == "--pass" and i+1 < args.size():
+            net_pass = args[i+1]
+            i += 1
         elif args[i] == "--name" and i+1 < args.size():
             net_name = args[i+1]
             i += 1
         i += 1
     if net_name == "":
-        net_name = "Anfitrion" if net_mode == "host" else ("Invitado" if net_mode == "join" else "Viajero")
+        if dedicated:
+            net_name = "Servidor"
+        elif net_mode == "host":
+            net_name = "Anfitrion"
+        elif net_mode == "join":
+            net_name = "Invitado"
+        else:
+            net_name = "Viajero"
 
 func start_network() -> void:
     if net_mode == "":
@@ -2000,7 +2079,9 @@ func start_network() -> void:
         multiplayer.multiplayer_peer = net_peer
         multiplayer.peer_connected.connect(on_peer_joined)
         multiplayer.peer_disconnected.connect(on_peer_left)
-        net_status = "anfitrion, puerto %d" % NET_PORT
+        net_status = host_status_text()
+        if dedicated:
+            print("AETHERION servidor dedicado en el puerto %d" % NET_PORT)
     else:
         if net_peer.create_client(net_host, NET_PORT) != OK:
             net_mode = ""
@@ -2008,18 +2089,32 @@ func start_network() -> void:
             net_status = "error: no se pudo conectar a %s" % net_host
             return
         multiplayer.multiplayer_peer = net_peer
-        multiplayer.connected_to_server.connect(func(): net_status = "conectado a %s como %s" % [net_host, net_name])
+        multiplayer.connected_to_server.connect(func(): net_status = "conectado a %s como %s" % [net_host, net_name]; _client_send_login())
         multiplayer.connection_failed.connect(func(): net_status = "sin conexion con %s" % net_host; net_mode = "")
-        multiplayer.server_disconnected.connect(func(): net_status = "el anfitrion cerro la partida"; net_mode = ""; clear_remotes(); if life != null: life.clear_loot())
+        multiplayer.server_disconnected.connect(func(): net_status = "el anfitrion cerro la partida"; net_mode = ""; account_state = "none"; trade_view = {}; _close_trade_window(); clear_remotes(); if life != null: life.clear_loot())
         net_status = "conectando a %s..." % net_host
+
+func host_status_text() -> String:
+    var n: int = multiplayer.get_peers().size() if multiplayer.multiplayer_peer != null else 0
+    if dedicated:
+        return "servidor dedicado, puerto %d (%d conectados)" % [NET_PORT, n]
+    return "anfitrion, puerto %d (%d conectados)" % [NET_PORT, n]
+
+func _client_send_login() -> void:
+    if net_mode != "join" or net_user == "":
+        return
+    if account_state == "ok" or account_state == "denied":
+        return
+    account_state = "pending"
+    rpc_id(1, "c2s_login", net_user, net_pass, net_name)
 
 func _local_stats() -> Dictionary:
     if combat == null:
         return {}
-    return {"hp_max": combat.hp_max, "atk": combat.atk, "def": combat.def, "reach": combat.reach, "atk_cd_max": combat.atk_cd_max}
+    return {"hp_max": combat.hp_max, "atk": combat.atk, "def": combat.def, "reach": combat.reach, "atk_cd_max": combat.atk_cd_max, "equipped": combat.equipped.duplicate()}
 
 func on_peer_joined(id: int) -> void:
-    net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
+    net_status = host_status_text()
     if not peer_vitals.has(id):
         peer_vitals[id] = {
             "hp": Combat.BASE_HP, "hp_max": Combat.BASE_HP, "atk": Combat.BASE_ATK, "def": Combat.BASE_DEF,
@@ -2030,18 +2125,21 @@ func on_peer_joined(id: int) -> void:
     if not remote_bags.has(id):
         remote_bags[id] = {}
     if not progress_remote.has(id):
-        progress_remote[id] = {"level": 1, "xp": 0}
+        progress_remote[id] = {"level": 1, "xp": 0, "kills": 0}
     rpc_id(id, "s2c_wallet", 0, 0, 0)
     rpc_id(id, "s2c_world", life.server_state())
     rpc_id(id, "s2c_creatures", life.creature_snapshot())
     rpc_id(id, "s2c_loot_sync", life.loot_snapshot())
-    rpc_id(id, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+    if not dedicated:
+        rpc_id(id, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
     for pid in net_states:
         var s: Dictionary = net_states[pid]
         rpc_id(id, "s2c_state", pid, s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")))
     _host_group_sync()
 
 func on_peer_left(id: int) -> void:
+    _host_save_account(id)
+    _host_trade_forget(id)
     _host_group_forget(id)
     chat_last_ms.erase(id)
     peer_move.erase(id)
@@ -2074,20 +2172,21 @@ func on_peer_left(id: int) -> void:
     remove_remote(id)
     rpc("s2c_gone", id)
     _host_group_sync()
-    net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
+    net_status = host_status_text()
 
 func net_tick() -> void:
     if net_peer == null or net_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
         return
     if net_mode == "host":
-        rpc("s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+        if not dedicated:
+            rpc("s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
         rpc("s2c_creatures", life.creature_snapshot())
         net_world_tick += 1
         if net_world_tick >= 5:
             net_world_tick = 0
             rpc("s2c_world", life.server_state())
             rpc("s2c_loot_sync", life.loot_snapshot())
-        net_status = "anfitrion, puerto %d (%d conectados)" % [NET_PORT, multiplayer.get_peers().size()]
+        net_status = host_status_text()
     elif net_mode == "join":
         rpc_id(1, "c2s_state", point, facing, motion, net_name, look_code(), _local_stats())
 
@@ -2108,9 +2207,17 @@ func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", st
     if not remote_bags.has(sender):
         remote_bags[sender] = {}
     if not progress_remote.has(sender):
-        progress_remote[sender] = {"level": 1, "xp": 0}
+        progress_remote[sender] = {"level": 1, "xp": 0, "kills": 0}
     var v: Dictionary = peer_vitals[sender]
     if stats is Dictionary and not stats.is_empty():
+        var eq_raw = stats.get("equipped", null)
+        if eq_raw is Dictionary:
+            var eq_clean := {}
+            for s in Combat.SLOTS:
+                var eid := str(eq_raw.get(s, ""))
+                if eid != "" and Combat.ITEMS.has(eid):
+                    eq_clean[s] = eid
+            v["equipped"] = eq_clean
         var new_max := clampf(float(stats.get("hp_max", v["hp_max"])), 1.0, 100000.0)
         if not bool(v["stats_ready"]):
             v["stats_ready"] = true
@@ -2168,7 +2275,7 @@ func sanitize_chat_text(raw: String) -> String:
 
 func chat_name_for(pid: int) -> String:
     if pid == 1:
-        return net_name
+        return "Servidor" if dedicated else net_name
     if peer_vitals.has(pid):
         return str(peer_vitals[pid].get("name", "Jugador"))
     return "Jugador"
@@ -2254,6 +2361,8 @@ func open_chat() -> void:
         return
     if group_win != null and group_win.visible:
         group_win.close()
+    if trade_win != null and trade_win.visible:
+        trade_win.close()
     chat_win.open_input()
 
 
@@ -2265,7 +2374,7 @@ func group_max() -> int:
 
 func _host_pid_exists(pid: int) -> bool:
     if pid == 1:
-        return true
+        return not dedicated
     return pid > 1 and peer_vitals.has(pid) and multiplayer.get_peers().has(pid)
 
 
@@ -2311,7 +2420,7 @@ func _group_name(pid: int) -> String:
             return str(remote_actors[pid].get("name", "Jugador"))
         return "Anfitrión" if pid == 1 else "Jugador"
     if pid == 1:
-        return net_name
+        return "Servidor" if dedicated else net_name
     if peer_vitals.has(pid):
         return str(peer_vitals[pid].get("name", "Jugador"))
     return "Jugador"
@@ -2336,8 +2445,10 @@ func group_players() -> Array:
     if net_mode == "":
         return out
     var me: int = local_actor_id()
-    var pids: Array = [1]
+    var pids: Array = []
     if net_mode == "host":
+        if not dedicated:
+            pids.append(1)
         for p in multiplayer.get_peers():
             pids.append(int(p))
     else:
@@ -2398,7 +2509,8 @@ func c2s_group(action: String, target: int) -> void:
 
 func _host_group_state_for(pid: int) -> Dictionary:
     var names := {}
-    names[1] = net_name
+    if not dedicated:
+        names[1] = net_name
     for p in multiplayer.get_peers():
         names[int(p)] = chat_name_for(int(p))
     var invite := {}
@@ -2540,6 +2652,929 @@ func _host_group_forget(pid: int) -> void:
             group_invites.erase(t)
     if peer_group.has(pid):
         _host_group_remove(pid, false, lname)
+
+
+# ---------- cuentas de cliente en el anfitrión (Fase 5) ----------
+# El cliente con --user/--pass pide c2s_login; el anfitrión/servidor crea la cuenta si no
+# existe, valida la contraseña (SHA-256 con sal en SQLite) y le entrega el perfil guardado.
+# El anfitrión reconstruye el estado autoritativo del cliente (nivel, XP, derrotas, monedero,
+# mochila, equipo, misiones y aspecto) y lo guarda cada 10 s, al desconectarse y al cerrar.
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_login(user: String, password: String, display_name: String) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    if not accounts_enabled():
+        rpc_id(sender, "s2c_login", false, "Las cuentas no están activas en este servidor", "", {}, false)
+        return
+    var slug := SaveGame.account_slug(user)
+    if slug == "":
+        rpc_id(sender, "s2c_login", false, "Cuenta no válida: de 3 a 24 letras, números, - o _", "", {}, false)
+        return
+    for p in peer_vitals.keys():
+        if int(p) != sender and str(peer_vitals[p].get("account", "")) == slug and str(peer_vitals[p].get("account_state", "")) == "ok":
+            rpc_id(sender, "s2c_login", false, "La cuenta ya está conectada", "", {}, false)
+            return
+    var auth: Dictionary = SaveGame.account_auth(user, password, true, display_name)
+    if not bool(auth.get("ok", false)):
+        rpc_id(sender, "s2c_login", false, str(auth.get("error", "Error de cuenta")), "", {}, false)
+        return
+    var profile_key := str(auth.get("profile", ""))
+    var data: Dictionary = SaveGame.read(profile_key)
+    var created := bool(auth.get("created", false)) or data.is_empty()
+    if created:
+        data = _host_account_new_profile(str(auth.get("name", display_name)))
+        SaveGame.write(profile_key, data)
+    _host_account_apply(sender, slug, profile_key, data)
+    rpc_id(sender, "s2c_login", true, "", str(data.get("name", "")), data, created)
+    print("CUENTA ", slug, " pid=", sender, " nueva=", created)
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_login(ok: bool, error: String, display_name: String, data: Dictionary, created := false) -> void:
+    if net_mode != "join":
+        return
+    if not ok:
+        account_state = "denied"
+        _sfx_play("error", -5.0)
+        notify("Cuenta rechazada: %s" % error, Color("ff8a72"), 4.0)
+        return
+    account_state = "ok"
+    account_name = SaveGame.account_slug(net_user)
+    if display_name != "":
+        net_name = display_name.strip_edges().substr(0, 16)
+    var applied := false
+    if data is Dictionary and not data.is_empty():
+        applied = SaveGame.apply(data, combat, quests)
+    if applied:
+        _apply_save_look(data.get("look", {}))
+        rebuild_look()
+        combat.hp = combat.hp_max
+        combat.state = Combat.State.ALIVE
+        _sfx_play("take_all", -4.0)
+        if bool(created):
+            notify("Cuenta creada: %s · %s" % [account_name, net_name], Color("9ce8ec"), 3.4)
+        else:
+            notify("Sesión iniciada: %s · Nivel %d · %d Aureus" % [account_name, combat.level, combat.aureus], Color("9ce8ec"), 3.4)
+    else:
+        if bool(created):
+            notify("Cuenta creada: %s" % account_name, Color("9ce8ec"), 3.2)
+        else:
+            notify("Sesión iniciada: %s" % account_name, Color("9ce8ec"), 3.2)
+    refresh(0.0)
+
+
+func _host_account_new_profile(pname: String) -> Dictionary:
+    var inv: Array = []
+    for e in Combat.START_ITEMS:
+        inv.append({"id": str(e[0]), "qty": int(e[1])})
+    return {
+        "version": SaveGame.VERSION,
+        "name": pname.strip_edges().substr(0, 16),
+        "saved_at": Time.get_datetime_string_from_system(false, true),
+        "level": 1, "xp": 0, "kills": 0,
+        "aureus": maxi(0, int(GameData.economy().get("starting_aureus", 0))), "aureus_earned": 0, "aureus_spent": 0,
+        "inventory": inv,
+        "equipped": {"armadura": "ropa_viaje", "mano_derecha": "espada_hierro", "botas": "botas_viaje"},
+        "look": {},
+        "quests": {},
+    }
+
+
+# Aplica un perfil guardado al estado autoritativo del cliente en el anfitrión.
+func _host_account_apply(pid: int, slug: String, profile_key: String, data: Dictionary) -> void:
+    if not peer_vitals.has(pid):
+        return
+    var v: Dictionary = peer_vitals[pid]
+    var pname := str(data.get("name", ""))
+    if pname.strip_edges() == "":
+        pname = str(v.get("name", "Invitado"))
+    v["name"] = pname.strip_edges().substr(0, 16)
+    v["account"] = slug
+    v["account_profile"] = profile_key
+    v["account_state"] = "ok"
+    v["stats_ready"] = false
+    v["state"] = "ALIVE"
+    v["state_t"] = 0.0
+    v["protect_t"] = 0.0
+    v["hp"] = Combat.BASE_HP
+    v["hp_max"] = Combat.BASE_HP
+    var bal := maxi(0, int(data.get("aureus", 0)))
+    v["wallet"] = {"balance": bal, "earned": maxi(0, int(data.get("aureus_earned", bal))), "spent": maxi(0, int(data.get("aureus_spent", 0)))}
+    progress_remote[pid] = {
+        "level": clampi(int(data.get("level", 1)), 1, GameData.max_level()),
+        "xp": maxi(0, int(data.get("xp", 0))),
+        "kills": maxi(0, int(data.get("kills", 0))),
+    }
+    var bag := {}
+    var raw_inv = data.get("inventory", [])
+    if raw_inv is Array:
+        for e in raw_inv:
+            if not (e is Dictionary):
+                continue
+            var iid := str(e.get("id", ""))
+            if not Combat.ITEMS.has(iid):
+                continue
+            var q := int(e.get("qty", 0))
+            if q <= 0:
+                continue
+            bag[iid] = mini(99 * Combat.INVENTORY_CAPACITY, int(bag.get(iid, 0)) + q)
+    remote_bags[pid] = bag
+    var eq_raw = data.get("equipped", {})
+    var eq := {}
+    if eq_raw is Dictionary:
+        for s in Combat.SLOTS:
+            var eid := str(eq_raw.get(s, ""))
+            if eid != "" and Combat.ITEMS.has(eid):
+                eq[s] = eid
+    v["equipped"] = eq
+    quests_remote[pid] = SaveGame._sanitize_quests(data.get("quests", {}))
+    if life != null:
+        life.player_names[pid] = str(v["name"])
+    if net_states.has(pid):
+        net_states[pid]["name"] = str(v["name"])
+    if remote_actors.has(pid):
+        remote_actors[pid]["name"] = str(v["name"])
+        _refresh_remote_label(remote_actors[pid])
+    if trade_of.has(pid):
+        _host_trade_cancel(int(trade_of[pid]), 0, false, "la cuenta se volvió a identificar")
+
+
+func _host_account_profile_data(pid: int) -> Dictionary:
+    var v: Dictionary = peer_vitals.get(pid, {})
+    if v.is_empty():
+        return {}
+    var prog: Dictionary = progress_remote.get(pid, {"level": 1, "xp": 0, "kills": 0})
+    var bag: Dictionary = remote_bags.get(pid, {})
+    var inv: Array = []
+    var ids: Array = bag.keys()
+    ids.sort()
+    for iid in ids:
+        var q := int(bag[iid])
+        if q > 0 and Combat.ITEMS.has(str(iid)):
+            inv.append({"id": str(iid), "qty": q})
+    var w: Dictionary = v.get("wallet", {})
+    var eq_in = v.get("equipped", {})
+    var eq := {}
+    if eq_in is Dictionary:
+        for s in Combat.SLOTS:
+            var eid := str(eq_in.get(s, ""))
+            if eid != "" and Combat.ITEMS.has(eid):
+                eq[s] = eid
+    return {
+        "version": SaveGame.VERSION,
+        "name": str(v.get("name", "")),
+        "saved_at": Time.get_datetime_string_from_system(false, true),
+        "level": int(prog.get("level", 1)),
+        "xp": int(prog.get("xp", 0)),
+        "kills": int(prog.get("kills", 0)),
+        "aureus": int(w.get("balance", 0)),
+        "aureus_earned": int(w.get("earned", 0)),
+        "aureus_spent": int(w.get("spent", 0)),
+        "inventory": inv,
+        "equipped": eq,
+        "look": look_from_code(str(net_states.get(pid, {}).get("look", ""))),
+        "quests": (quests_remote.get(pid, {}) as Dictionary).duplicate(true),
+    }
+
+
+func _host_save_account(pid: int) -> bool:
+    if net_mode != "host" or pid == 1 or not accounts_enabled():
+        return false
+    var v: Dictionary = peer_vitals.get(pid, {})
+    if v.is_empty() or str(v.get("account", "")) == "" or str(v.get("account_state", "")) != "ok":
+        return false
+    var profile_key := str(v.get("account_profile", ""))
+    if profile_key == "":
+        return false
+    var data := _host_account_profile_data(pid)
+    if data.is_empty():
+        return false
+    return SaveGame.write(profile_key, data)
+
+
+func _host_save_accounts() -> void:
+    if net_mode != "host":
+        return
+    for p in peer_vitals.keys():
+        if int(p) != 1:
+            _host_save_account(int(p))
+
+
+# ---------- comercio seguro entre jugadores (Fase 5) ----------
+# Autoridad en el anfitrión: invitación con caducidad, oferta de objetos y Aureus por lado,
+# confirmación de ambos y ejecución atómica con revalidación final (sin duplicar objetos).
+
+func bag_slots_needed(counts: Dictionary) -> int:
+    var slots := 0
+    for id in counts.keys():
+        var q := int(counts[id])
+        if q <= 0 or not Combat.ITEMS.has(str(id)):
+            continue
+        var smax := maxi(1, int(Combat.ITEMS[str(id)].get("stack", 1)))
+        slots += int(ceil(float(q) / float(smax)))
+    return slots
+
+
+func trade_bag_entries() -> Array:
+    var counts := {}
+    if combat != null:
+        for e in combat.bag_entries():
+            var id := str(e["id"])
+            counts[id] = int(counts.get(id, 0)) + int(e["qty"])
+    var ids: Array = counts.keys()
+    ids.sort()
+    var out: Array = []
+    for id in ids:
+        out.append({"id": str(id), "qty": int(counts[id])})
+    return out
+
+
+# Otros jugadores conectados con su distancia al jugador local (para abrir comercio con I).
+func trade_players_near() -> Array:
+    var out: Array = []
+    if net_mode == "":
+        return out
+    var me := local_actor_id()
+    for pl in group_players():
+        var pid := int(pl["pid"])
+        if pid == me:
+            continue
+        var pos := Vector3.INF
+        if net_mode == "host":
+            if pid == 1:
+                pos = point
+            else:
+                pos = net_states.get(pid, {}).get("pos", Vector3.INF)
+        elif remote_actors.has(pid):
+            pos = remote_actors[pid]["pos"]
+        if not is_finite(pos.x):
+            continue
+        var d := Vector2(pos.x - point.x, pos.z - point.z).length()
+        out.append({"pid": pid, "name": str(pl["name"]), "dist": d, "near": d <= TRADE_REACH})
+    out.sort_custom(func(a, b): return float(a["dist"]) < float(b["dist"]))
+    return out
+
+
+func nearest_trade_player() -> int:
+    var pls := trade_players_near()
+    if pls.is_empty() or float(pls[0]["dist"]) > TRADE_REACH:
+        return 0
+    return int(pls[0]["pid"])
+
+
+func open_trade_window() -> void:
+    if trade_win == null:
+        return
+    if net_mode == "":
+        notify("El comercio solo funciona en red", Color("b8ae94"), 2.2)
+        return
+    if not player_can_act():
+        return
+    var st := trade_state()
+    if str(st.get("state", "none")) == "none":
+        var target := nearest_trade_player()
+        if target == 0:
+            _sfx_play("error", -5.0)
+            notify("No hay ningún jugador cerca para comerciar", Color("b8ae94"), 2.4)
+            return
+        close_loot()
+        close_talk()
+        if win != null and win.visible:
+            win.close()
+            equip_open = false
+        if group_win != null and group_win.visible:
+            group_win.close()
+        trade_do("request", {"target": target})
+        return
+    close_loot()
+    close_talk()
+    if win != null and win.visible:
+        win.close()
+        equip_open = false
+    if group_win != null and group_win.visible:
+        group_win.close()
+    trade_win.open()
+    refresh(0.0)
+
+
+func close_trade_window() -> void:
+    if trade_win != null and trade_win.visible:
+        trade_win.close()
+        refresh(0.0)
+
+
+func _close_trade_window() -> void:
+    if trade_win != null and trade_win.visible:
+        trade_win.close()
+
+
+func toggle_trade_window() -> void:
+    if trade_win == null:
+        return
+    if trade_win.visible:
+        close_trade_window()
+        return
+    open_trade_window()
+
+
+func abort_local_trade() -> void:
+    var st := trade_state()
+    if str(st.get("state", "none")) == "open":
+        trade_do("cancel")
+    _close_trade_window()
+
+
+func trade_state() -> Dictionary:
+    if net_mode == "host":
+        return _host_trade_view_for(1)
+    if net_mode == "join":
+        if trade_view.is_empty():
+            return {"state": "none"}
+        return trade_view
+    return {"state": "none"}
+
+
+func trade_do(action: String, payload: Dictionary = {}) -> void:
+    if net_mode == "":
+        notify("El comercio solo funciona en red", Color("b8ae94"), 2.2)
+        return
+    if net_mode == "join":
+        rpc_id(1, "c2s_trade", action, payload)
+    else:
+        _host_trade_action(1, action, payload)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_trade(action: String, payload: Dictionary) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if sender == 0 or not peer_vitals.has(sender):
+        return
+    _host_trade_action(sender, action, payload)
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_trade(view: Dictionary) -> void:
+    if net_mode != "join":
+        return
+    var prev_state := str(trade_view.get("state", "none"))
+    var prev_from := int(trade_view.get("from", 0))
+    trade_view = view
+    var st := str(view.get("state", "none"))
+    if st == "invite" and (prev_state != "invite" or prev_from != int(view.get("from", 0))):
+        notify("Oferta de intercambio de %s · pulsa I para responder" % str(view.get("name", "Jugador")), Color("9ce8ec"), 3.4)
+        _sfx_play("loot_open", -4.0)
+    if st == "open" and prev_state != "open":
+        if trade_win != null and not trade_win.visible and player_can_act():
+            close_loot()
+            close_talk()
+            trade_win.open()
+    if st == "none" and prev_state != "none":
+        _close_trade_window()
+
+
+func _host_pos_of(pid: int) -> Vector3:
+    if pid == 1:
+        return point
+    var st: Dictionary = net_states.get(pid, {})
+    return st.get("pos", Vector3.INF)
+
+
+func _host_trade_dist(a: int, b: int) -> float:
+    var pa := _host_pos_of(a)
+    var pb := _host_pos_of(b)
+    if not (is_finite(pa.x) and is_finite(pb.x)):
+        return INF
+    return Vector2(pa.x - pb.x, pa.z - pb.z).length()
+
+
+func _host_peer_alive(pid: int) -> bool:
+    if pid == 1:
+        return combat != null and combat.state == Combat.State.ALIVE
+    if not peer_vitals.has(pid):
+        return false
+    return str(peer_vitals[pid].get("state", "DEAD")) == "ALIVE"
+
+
+# Objetos comerciables = mochila autoritativa sin los objetos equipados.
+func _host_equipped_count(pid: int, item_id: String) -> int:
+    var eq = peer_vitals.get(pid, {}).get("equipped", {})
+    if not (eq is Dictionary):
+        return 0
+    var n := 0
+    for s in Combat.SLOTS:
+        if str(eq.get(s, "")) == item_id:
+            n += 1
+    return n
+
+
+func _host_item_count(pid: int, item_id: String) -> int:
+    if pid == 1:
+        if combat == null:
+            return 0
+        var n := 0
+        for e in combat.bag_entries():
+            if str(e["id"]) == item_id:
+                n += int(e["qty"])
+        return n
+    var have := int(remote_bags.get(pid, {}).get(item_id, 0))
+    return maxi(0, have - _host_equipped_count(pid, item_id))
+
+
+func _host_bag_counts(pid: int) -> Dictionary:
+    var counts := {}
+    if pid == 1:
+        if combat != null:
+            for e in combat.bag_entries():
+                var id := str(e["id"])
+                counts[id] = int(counts.get(id, 0)) + int(e["qty"])
+        return counts
+    var bag: Dictionary = remote_bags.get(pid, {})
+    for k in bag.keys():
+        var q := int(bag[k])
+        if q > 0:
+            counts[str(k)] = q
+    var eq = peer_vitals.get(pid, {}).get("equipped", {})
+    if eq is Dictionary:
+        for s in Combat.SLOTS:
+            var eid := str(eq.get(s, ""))
+            if eid != "" and counts.has(eid):
+                counts[eid] = maxi(0, int(counts[eid]) - 1)
+                if int(counts[eid]) <= 0:
+                    counts.erase(eid)
+    return counts
+
+
+func _host_gold(pid: int) -> int:
+    if pid == 1:
+        return int(combat.aureus) if combat != null else 0
+    return int(peer_vitals.get(pid, {}).get("wallet", {}).get("balance", 0))
+
+
+func _remote_bag_remove(pid: int, item_id: String, qty: int) -> void:
+    if qty <= 0 or not remote_bags.has(pid):
+        return
+    var bag: Dictionary = remote_bags[pid]
+    var left := int(bag.get(item_id, 0)) - qty
+    if left > 0:
+        bag[item_id] = left
+    else:
+        bag.erase(item_id)
+
+
+func _trade_side(t: Dictionary, pid: int) -> String:
+    return "a" if int(t["a"]) == pid else "b"
+
+
+func _trade_offer_valid(pid: int, offer: Dictionary) -> String:
+    var items: Dictionary = offer.get("items", {})
+    if items.size() > TRADE_OFFER_TYPES:
+        return "demasiados objetos distintos en la oferta"
+    for iid in items.keys():
+        var key := str(iid)
+        var q := int(items[iid])
+        if q <= 0 or key == "aureus" or not Combat.ITEMS.has(key):
+            return "la oferta tiene un objeto no válido"
+        if _host_item_count(pid, key) < q:
+            return "no tienes %s suficientes" % str(Combat.ITEMS[key].get("name", key)) if pid == 1 else "no tienes ese objeto en la mochila"
+    var gold := int(offer.get("gold", 0))
+    if gold < 0:
+        return "Aureus no válidos"
+    if _host_gold(pid) < gold:
+        return "no tienes Aureus suficientes"
+    return ""
+
+
+func _host_trade_view_for(pid: int) -> Dictionary:
+    var now := Time.get_ticks_msec()
+    if trade_invites.has(pid):
+        var inv: Dictionary = trade_invites[pid]
+        var fr := int(inv.get("from", 0))
+        if int(inv.get("expires", 0)) <= now or not _host_pid_exists(fr):
+            trade_invites.erase(pid)
+        else:
+            return {"state": "invite", "from": fr, "name": _group_name(fr)}
+    if trade_of.has(pid):
+        var tid := int(trade_of[pid])
+        var t: Dictionary = trades.get(tid, {})
+        if t.is_empty():
+            trade_of.erase(pid)
+        else:
+            var side := _trade_side(t, pid)
+            var os := "b" if side == "a" else "a"
+            var other := int(t["b"]) if side == "a" else int(t["a"])
+            return {
+                "state": "open", "tid": tid, "me": pid, "other_pid": other, "other_name": _group_name(other),
+                "my_offer": (t["offer_" + side] as Dictionary).duplicate(true),
+                "their_offer": (t["offer_" + os] as Dictionary).duplicate(true),
+                "my_confirm": bool(t["confirm_" + side]),
+                "their_confirm": bool(t["confirm_" + os]),
+            }
+    return {"state": "none"}
+
+
+func _host_trade_sync_pid(pid: int) -> void:
+    if pid == 1 or net_mode != "host":
+        return
+    if _host_pid_exists(pid):
+        rpc_id(pid, "s2c_trade", _host_trade_view_for(pid))
+
+
+func _host_trade_sync_pair(t: Dictionary) -> void:
+    _host_trade_sync_pid(int(t["a"]))
+    _host_trade_sync_pid(int(t["b"]))
+
+
+func _host_trade_action(pid: int, action: String, payload: Dictionary) -> void:
+    if net_mode != "host" or not _host_pid_exists(pid):
+        return
+    if action == "request":
+        _host_trade_request(pid, int(payload.get("target", 0)))
+    elif action == "accept":
+        _host_trade_accept(pid, int(payload.get("from", 0)))
+    elif action == "decline":
+        _host_trade_decline(pid, int(payload.get("from", 0)))
+    elif action == "offer_item":
+        _host_trade_offer_item(pid, str(payload.get("item_id", "")), int(payload.get("delta", 0)))
+    elif action == "offer_gold":
+        _host_trade_offer_gold(pid, int(payload.get("delta", 0)))
+    elif action == "confirm":
+        _host_trade_set_confirm(pid, bool(payload.get("value", true)))
+    elif action == "cancel":
+        if trade_of.has(pid):
+            _host_trade_cancel(int(trade_of[pid]), pid, true)
+
+
+func _host_trade_request(pid: int, target: int) -> void:
+    if target == 0 or target == pid or not _host_pid_exists(target):
+        _notify_pid(pid, "Ese jugador no está disponible", Color("ffb35c"), 2.4)
+        return
+    if trade_of.has(pid):
+        _notify_pid(pid, "Ya estás en un intercambio", Color("ffb35c"), 2.4)
+        return
+    if trade_of.has(target):
+        _notify_pid(pid, "%s ya está en un intercambio" % _group_name(target), Color("ffb35c"), 2.4)
+        return
+    if not _host_peer_alive(pid) or not _host_peer_alive(target):
+        _notify_pid(pid, "No se puede comerciar ahora", Color("ffb35c"), 2.4)
+        return
+    if _host_trade_dist(pid, target) > TRADE_REACH:
+        _notify_pid(pid, "Estás demasiado lejos para comerciar", Color("b8ae94"), 2.4)
+        return
+    trade_invites[target] = {"from": pid, "expires": Time.get_ticks_msec() + TRADE_INVITE_MS}
+    _notify_pid(pid, "Oferta de intercambio enviada a %s" % _group_name(target), Color("ffd27a"), 2.6)
+    _notify_pid(target, "Oferta de intercambio de %s · pulsa I para responder" % _group_name(pid), Color("9ce8ec"), 3.4)
+    _host_trade_sync_pid(target)
+
+
+func _host_trade_accept(pid: int, from_pid: int) -> void:
+    if not trade_invites.has(pid):
+        _notify_pid(pid, "No tienes ofertas de intercambio", Color("b8ae94"), 2.2)
+        return
+    var inv: Dictionary = trade_invites[pid]
+    var fr := int(inv.get("from", 0))
+    if from_pid != 0 and from_pid != fr:
+        return
+    trade_invites.erase(pid)
+    if not _host_pid_exists(fr) or int(inv.get("expires", 0)) <= Time.get_ticks_msec():
+        _notify_pid(pid, "La oferta ya no es válida", Color("ffb35c"), 2.4)
+        _host_trade_sync_pid(pid)
+        return
+    if trade_of.has(pid) or trade_of.has(fr):
+        _notify_pid(pid, "Ya hay un intercambio en curso", Color("ffb35c"), 2.4)
+        _host_trade_sync_pid(pid)
+        return
+    if not _host_peer_alive(pid) or not _host_peer_alive(fr):
+        _notify_pid(pid, "No se puede comerciar ahora", Color("ffb35c"), 2.4)
+        _host_trade_sync_pid(pid)
+        return
+    if _host_trade_dist(pid, fr) > TRADE_REACH + 0.5:
+        _notify_pid(pid, "Estás demasiado lejos para comerciar", Color("b8ae94"), 2.4)
+        _notify_pid(fr, "%s ya no está cerca para comerciar" % _group_name(pid), Color("b8ae94"), 2.4)
+        _host_trade_sync_pid(pid)
+        _host_trade_sync_pid(fr)
+        return
+    trade_seq += 1
+    var tid := trade_seq
+    var t := {
+        "id": tid, "a": fr, "b": pid,
+        "offer_a": {"items": {}, "gold": 0}, "offer_b": {"items": {}, "gold": 0},
+        "confirm_a": false, "confirm_b": false, "opened": Time.get_ticks_msec(),
+    }
+    trades[tid] = t
+    trade_of[fr] = tid
+    trade_of[pid] = tid
+    _notify_pid(fr, "Intercambio iniciado con %s" % _group_name(pid), Color("9ce8ec"), 2.8)
+    _notify_pid(pid, "Intercambio iniciado con %s" % _group_name(fr), Color("9ce8ec"), 2.8)
+    if (fr == 1 or pid == 1) and trade_win != null and not trade_win.visible and player_can_act():
+        trade_win.open()
+    _host_trade_sync_pair(t)
+
+
+func _host_trade_decline(pid: int, from_pid: int) -> void:
+    if not trade_invites.has(pid):
+        return
+    var fr := int(trade_invites[pid].get("from", 0))
+    if from_pid != 0 and from_pid != fr:
+        return
+    trade_invites.erase(pid)
+    _notify_pid(pid, "Oferta de intercambio rechazada", Color("b8ae94"), 2.2)
+    if _host_pid_exists(fr):
+        _notify_pid(fr, "%s ha rechazado el intercambio" % _group_name(pid), Color("b8ae94"), 2.6)
+    _host_trade_sync_pid(pid)
+
+
+func _trade_for_pid(pid: int) -> Dictionary:
+    if not trade_of.has(pid):
+        return {}
+    var t: Dictionary = trades.get(int(trade_of[pid]), {})
+    return t
+
+
+func _host_trade_offer_item(pid: int, item_id: String, delta: int) -> void:
+    var t := _trade_for_pid(pid)
+    if t.is_empty() or delta == 0 or item_id == "aureus" or not Combat.ITEMS.has(item_id):
+        return
+    var side := _trade_side(t, pid)
+    var offer: Dictionary = t["offer_" + side]
+    var items: Dictionary = offer["items"]
+    var cur := int(items.get(item_id, 0))
+    var new_q := cur + delta
+    if new_q < 0:
+        return
+    if new_q == 0:
+        items.erase(item_id)
+    else:
+        if cur == 0 and items.size() >= TRADE_OFFER_TYPES:
+            _notify_pid(pid, "La oferta admite hasta %d objetos distintos" % TRADE_OFFER_TYPES, Color("ffb35c"), 2.6)
+            return
+        if new_q > _host_item_count(pid, item_id):
+            _notify_pid(pid, "No tienes ese objeto en la mochila", Color("ffb35c"), 2.4)
+            return
+        items[item_id] = new_q
+    offer["items"] = items
+    t["confirm_a"] = false
+    t["confirm_b"] = false
+    _host_trade_sync_pair(t)
+
+
+func _host_trade_offer_gold(pid: int, delta: int) -> void:
+    var t := _trade_for_pid(pid)
+    if t.is_empty() or delta == 0:
+        return
+    var side := _trade_side(t, pid)
+    var offer: Dictionary = t["offer_" + side]
+    var cur := int(offer.get("gold", 0))
+    var new_g := cur + delta
+    if new_g < 0:
+        new_g = 0
+    if new_g > _host_gold(pid):
+        _notify_pid(pid, "No tienes Aureus suficientes", Color("ffb35c"), 2.4)
+        return
+    if new_g == cur:
+        return
+    offer["gold"] = new_g
+    t["confirm_a"] = false
+    t["confirm_b"] = false
+    _host_trade_sync_pair(t)
+
+
+func _host_trade_set_confirm(pid: int, value: bool) -> void:
+    var t := _trade_for_pid(pid)
+    if t.is_empty():
+        return
+    var side := _trade_side(t, pid)
+    if not value:
+        t["confirm_" + side] = false
+        _host_trade_sync_pair(t)
+        return
+    var a := int(t["a"])
+    var b := int(t["b"])
+    if not _host_peer_alive(a) or not _host_peer_alive(b):
+        _host_trade_cancel(int(t["id"]), 0, false, "un participante ya no está disponible")
+        return
+    if _host_trade_dist(a, b) > TRADE_REACH + 1.0:
+        _host_trade_cancel(int(t["id"]), 0, false, "os alejasteis demasiado")
+        return
+    var err := _trade_offer_valid(pid, t["offer_" + side])
+    if err != "":
+        _notify_pid(pid, "No puedes confirmar: %s" % err, Color("ffb35c"), 2.8)
+        _host_trade_sync_pair(t)
+        return
+    t["confirm_" + side] = true
+    if bool(t["confirm_a"]) and bool(t["confirm_b"]):
+        _host_trade_execute(int(t["id"]))
+        return
+    _host_trade_sync_pair(t)
+
+
+func _trade_can_fit(pid: int, give: Dictionary, receive: Dictionary) -> bool:
+    var counts := _host_bag_counts(pid)
+    var gi: Dictionary = give.get("items", {})
+    var ri: Dictionary = receive.get("items", {})
+    for iid in gi.keys():
+        counts[str(iid)] = int(counts.get(str(iid), 0)) - int(gi[iid])
+    for iid in ri.keys():
+        counts[str(iid)] = int(counts.get(str(iid), 0)) + int(ri[iid])
+    for k in counts.keys():
+        if int(counts[k]) <= 0:
+            counts.erase(k)
+    return bag_slots_needed(counts) <= Combat.INVENTORY_CAPACITY
+
+
+# Aplica la transferencia al estado autoritativo de un participante (pid 1 = anfitrión).
+func _trade_apply_side(pid: int, give: Dictionary, receive: Dictionary) -> void:
+    var give_items: Dictionary = give.get("items", {})
+    var recv_items: Dictionary = receive.get("items", {})
+    var give_gold := int(give.get("gold", 0))
+    var recv_gold := int(receive.get("gold", 0))
+    if pid == 1:
+        for iid in give_items.keys():
+            combat.remove_item(str(iid), int(give_items[iid]))
+        for iid in recv_items.keys():
+            combat.receive_item(str(iid), int(recv_items[iid]))
+        combat.set_wallet(int(combat.aureus) - give_gold + recv_gold, combat.aureus_earned, combat.aureus_spent)
+        refresh(0.0)
+    else:
+        for iid in give_items.keys():
+            _remote_bag_remove(pid, str(iid), int(give_items[iid]))
+        for iid in recv_items.keys():
+            _remote_bag_add(pid, str(iid), int(recv_items[iid]))
+        var w: Dictionary = peer_vitals[pid]["wallet"]
+        w["balance"] = maxi(0, int(w["balance"]) - give_gold + recv_gold)
+
+
+func _host_trade_execute(tid: int) -> void:
+    var t: Dictionary = trades.get(tid, {})
+    if t.is_empty():
+        return
+    var a := int(t["a"])
+    var b := int(t["b"])
+    # Revalidación final: ambos siguen vivos, cerca y con lo ofrecido.
+    if not _host_peer_alive(a) or not _host_peer_alive(b):
+        _host_trade_cancel(tid, 0, false, "un participante ya no está disponible")
+        return
+    if _host_trade_dist(a, b) > TRADE_REACH + 1.0:
+        _host_trade_cancel(tid, 0, false, "os alejasteis demasiado")
+        return
+    for p in [a, b]:
+        var err := _trade_offer_valid(p, t["offer_" + _trade_side(t, p)])
+        if err != "":
+            _host_trade_cancel(tid, 0, false, "la oferta de %s ya no es válida" % _group_name(p))
+            return
+    var oa: Dictionary = t["offer_a"]
+    var ob: Dictionary = t["offer_b"]
+    if not _trade_can_fit(a, oa, ob):
+        _notify_pid(a, "Mochila llena: no cabe lo que recibes", Color("ff8a72"), 3.0)
+        _host_trade_cancel(tid, 0, false, "%s no tiene espacio en la mochila" % _group_name(a))
+        return
+    if not _trade_can_fit(b, ob, oa):
+        _notify_pid(b, "Mochila llena: no cabe lo que recibes", Color("ff8a72"), 3.0)
+        _host_trade_cancel(tid, 0, false, "%s no tiene espacio en la mochila" % _group_name(b))
+        return
+    # Ejecución atómica sobre el estado autoritativo.
+    _trade_apply_side(a, oa, ob)
+    _trade_apply_side(b, ob, oa)
+    trades.erase(tid)
+    trade_of.erase(a)
+    trade_of.erase(b)
+    for p in [a, b]:
+        if p == 1 or not _host_pid_exists(p):
+            continue
+        var side := _trade_side(t, p)
+        var give: Dictionary = t["offer_" + side]
+        var receive: Dictionary = t["offer_" + ("b" if side == "a" else "a")]
+        trade_result_seq += 1
+        var seq := trade_result_seq
+        pending_trade_results[seq] = {
+            "receiver": p, "giver": b if p == a else a,
+            "items": (receive.get("items", {}) as Dictionary).duplicate(true),
+        }
+        var w: Dictionary = peer_vitals[p]["wallet"]
+        rpc_id(p, "s2c_trade_result", seq, (give.get("items", {}) as Dictionary).duplicate(true), int(give.get("gold", 0)), (receive.get("items", {}) as Dictionary).duplicate(true), int(receive.get("gold", 0)), int(w["balance"]), int(w["earned"]), int(w["spent"]))
+    _notify_pid(a, "Intercambio completado", Color("9ce8ec"), 3.0)
+    _notify_pid(b, "Intercambio completado", Color("9ce8ec"), 3.0)
+    _sfx_play("aureus", -3.0)
+    if a == 1 or b == 1:
+        refresh(0.0)
+    _host_trade_sync_pid(a)
+    _host_trade_sync_pid(b)
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_trade_result(seq: int, removed: Dictionary, rem_gold: int, added: Dictionary, add_gold: int, balance: int, earned: int, spent: int) -> void:
+    if net_mode != "join" or combat == null:
+        return
+    for iid in removed.keys():
+        var q := int(removed[iid])
+        if q > 0:
+            combat.remove_item(str(iid), q)
+    combat.set_wallet(balance, earned, spent)
+    var leftover := {}
+    for iid in added.keys():
+        var q2 := int(added[iid])
+        if q2 <= 0:
+            continue
+        var moved: int = combat.receive_item(str(iid), q2)
+        if moved < q2:
+            leftover[str(iid)] = q2 - moved
+    rpc_id(1, "c2s_trade_result", seq, leftover)
+    _sfx_play("take_all", -4.0)
+    _sfx_play("pickup", -3.0)
+    refresh(0.0)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_trade_result(seq: int, leftover: Dictionary) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not pending_trade_results.has(seq):
+        return
+    var pr: Dictionary = pending_trade_results[seq]
+    if int(pr.get("receiver", 0)) != sender:
+        return
+    pending_trade_results.erase(seq)
+    if not (leftover is Dictionary) or leftover.is_empty():
+        return
+    var giver := int(pr.get("giver", 0))
+    var items: Dictionary = pr.get("items", {})
+    for iid in leftover.keys():
+        var key := str(iid)
+        var q := clampi(int(leftover[iid]), 0, int(items.get(key, 0)))
+        if q <= 0 or not Combat.ITEMS.has(key):
+            continue
+        _remote_bag_remove(sender, key, q)
+        if giver == 1:
+            combat.receive_item(key, q)
+            refresh(0.0)
+        elif _host_pid_exists(giver):
+            _remote_bag_add(giver, key, q)
+            _notify_pid(giver, "%s no pudo recibir todo: %s x%d devuelto" % [_group_name(sender), str(Combat.ITEMS[key].get("name", key)), q], Color("ffb35c"), 3.0)
+
+
+func _host_trade_cancel(tid: int, by_pid: int, by_self: bool = false, reason: String = "") -> void:
+    var t: Dictionary = trades.get(tid, {})
+    if t.is_empty():
+        return
+    var a := int(t["a"])
+    var b := int(t["b"])
+    trades.erase(tid)
+    trade_of.erase(a)
+    trade_of.erase(b)
+    var msg := "Intercambio cancelado"
+    if reason != "":
+        msg += ": " + reason
+    for p in [a, b]:
+        if p == by_pid and by_self:
+            _notify_pid(p, "Has cancelado el intercambio", Color("b8ae94"), 2.4)
+        else:
+            _notify_pid(p, msg, Color("ffb35c") if reason != "" else Color("b8ae94"), 2.8)
+    _host_trade_sync_pid(a)
+    _host_trade_sync_pid(b)
+
+
+func _host_trade_forget(pid: int) -> void:
+    trade_invites.erase(pid)
+    for target in trade_invites.keys():
+        if int(trade_invites[target].get("from", 0)) == pid:
+            trade_invites.erase(target)
+            _host_trade_sync_pid(int(target))
+    if trade_of.has(pid):
+        _host_trade_cancel(int(trade_of[pid]), 0, false, "%s se desconectó" % _group_name(pid))
+    for seq in pending_trade_results.keys():
+        var pr: Dictionary = pending_trade_results[seq]
+        if int(pr.get("receiver", 0)) == pid or int(pr.get("giver", 0)) == pid:
+            pending_trade_results.erase(seq)
+
+
+func _host_trade_tick() -> void:
+    if net_mode != "host":
+        return
+    var now := Time.get_ticks_msec()
+    for target in trade_invites.keys():
+        var inv: Dictionary = trade_invites[target]
+        if int(inv.get("expires", 0)) <= now or not _host_pid_exists(int(target)) or not _host_pid_exists(int(inv.get("from", 0))):
+            trade_invites.erase(target)
+            _host_trade_sync_pid(int(target))
+    var tids: Array = trades.keys()
+    for tid in tids:
+        var t: Dictionary = trades.get(tid, {})
+        if t.is_empty():
+            continue
+        var a := int(t["a"])
+        var b := int(t["b"])
+        if not _host_pid_exists(a) or not _host_pid_exists(b):
+            _host_trade_cancel(int(tid), 0, false, "un participante se desconectó")
+        elif not _host_peer_alive(a) or not _host_peer_alive(b):
+            _host_trade_cancel(int(tid), 0, false, "un participante no está disponible")
+        elif _host_trade_dist(a, b) > TRADE_REACH + 2.0:
+            _host_trade_cancel(int(tid), 0, false, "os alejasteis demasiado")
 
 
 # ---------- validación de movimiento en el anfitrión (Fase 5) ----------
@@ -2910,6 +3945,7 @@ func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3,
                 combat.message_color = Color("ff8a72")
                 combat.message_time = 3.4
                 close_talk()
+                abort_local_trade()
                 _sfx_play("player_death", -2.0)
             combat.state = Combat.State.DYING
             combat.state_t = state_t

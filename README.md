@@ -4,9 +4,9 @@ MMORPG cooperativo HD-2D en **Godot 4.8** (GDScript), con interfaz en español. 
 
 ## Estado
 
-**Implementado**: mundo HD-2D con día/noche y clima, héroe de 8 direcciones con aspecto y equipo visible, combate, muerte y reaparición, criaturas con IA y animaciones (reposo, caminar, correr, ataque, golpe y muerte), cadáveres con desvanecimiento y polvo, botín temporal con ventana propia, Aureus, efectos de sonido, **Fase 3 (versión mínima)**: 2 NPC con diálogo (Torvald y Maren), misión de caza "La amenaza de Grendar" con recompensa de 60 Aureus, tienda de herrero (compra y venta) e historias de Grendar y Brokhar, **Fase 4 (versión mínima)**: experiencia y niveles (1–10) que suben PV, ataque y defensa, barra de XP en el HUD y ventana de subida de nivel, **Fase 5 (versión mínima)**: guardado persistente local por perfil en una base SQLite 3 (`aetherion.db`; aspecto, inventario, equipo, Aureus, misiones, nivel y XP) con autoguardado cada 10 s y al cerrar, chat global y de grupo (`Y`; `/g ` para el grupo), grupos de hasta 4 jugadores (`P`), validación de movimiento en el anfitrión (velocidad, suelo pisable, correcciones y teletransportes solo autorizados), multijugador ENet autoritativo y build automático. El detalle está en [`docs/MECANICAS.md`](docs/MECANICAS.md) y la lista completa por fases en la sección 28 ("Estado de implementación") de [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md).
+**Implementado**: mundo HD-2D con día/noche y clima, héroe de 8 direcciones con aspecto y equipo visible, combate, muerte y reaparición, criaturas con IA y animaciones (reposo, caminar, correr, ataque, golpe y muerte), cadáveres con desvanecimiento y polvo, botín temporal con ventana propia, Aureus, efectos de sonido, **Fase 3 (versión mínima)**: 2 NPC con diálogo (Torvald y Maren), misión de caza "La amenaza de Grendar" con recompensa de 60 Aureus, tienda de herrero (compra y venta) e historias de Grendar y Brokhar, **Fase 4 (versión mínima)**: experiencia y niveles (1–10) que suben PV, ataque y defensa, barra de XP en el HUD y ventana de subida de nivel, **Fase 5 (versión mínima)**: guardado persistente local por perfil en una base SQLite 3 (`aetherion.db`; aspecto, inventario, equipo, Aureus, misiones, nivel y XP) con autoguardado cada 10 s y al cerrar, chat global y de grupo (`Y`; `/g ` para el grupo), grupos de hasta 4 jugadores (`P`), validación de movimiento en el anfitrión (velocidad, suelo pisable, correcciones y teletransportes solo autorizados), **cuentas de cliente** con guardado en el anfitrión/servidor (`--user`/`--pass`), **comercio seguro** entre jugadores (`I`), **servidor dedicado** sin ventana (`--server`), multijugador ENet autoritativo y build automático. El detalle está en [`docs/MECANICAS.md`](docs/MECANICAS.md) y la lista completa por fases en la sección 28 ("Estado de implementación") de [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md).
 
-**Pendiente**: cuentas y guardado de clientes en el anfitrión/servidor, comercio seguro, servidor dedicado, más NPC, misiones y tiendas, clases, profesiones, fabricación, comercio entre jugadores y reputación, mazmorras y nuevas regiones.
+**Pendiente**: más NPC, misiones y tiendas, clases, profesiones, fabricación y reputación, mazmorras y nuevas regiones, y mejoras de la Fase 5 (TLS y límite de intentos de contraseña, gestión de cuentas en el juego, registro de intercambios, amigos, reconexión y servicio de sistema para el servidor dedicado).
 
 ## Documentación
 
@@ -26,11 +26,17 @@ tools/Godot_v4.8-stable_win64_console.exe --path game
 # Anfitrión (abre el puerto 7777)
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --host --name Ana
 
-# Cliente
+# Servidor dedicado sin ventana (acepta clientes con o sin cuenta)
+tools/Godot_v4.8-stable_win64_console.exe --headless --path game -- --server
+
+# Cliente con cuenta guardada en el anfitrión/servidor (se crea en el primer inicio de sesión)
+tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto --user beto --pass clave1234
+
+# Cliente invitado (sin --user, sin guardado)
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto
 ```
 
-Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter o clic sobre un NPC para hablar, X botín, E personaje/equipo, O aspecto, Y chat (Enter envía; `/g ` escribe al grupo), P ventana de grupo, Esc cerrar ventanas, H ocultar HUD. La lista completa está en `docs/MECANICAS.md`.
+Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter o clic sobre un NPC para hablar, X botín, E personaje/equipo, O aspecto, Y chat (Enter envía; `/g ` escribe al grupo), P ventana de grupo, I ventana de comercio, Esc cerrar ventanas, H ocultar HUD. La lista completa está en `docs/MECANICAS.md`.
 
 ## Contenido
 
@@ -44,7 +50,7 @@ Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter o clic sobre
 
 ## Pruebas
 
-`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless. `tools/live_npc_check.gd` se ejecuta con ventana real (sin `--headless`) para probar la Fase 3 en vivo con teclado y ratón inyectados y capturas; `tools/live_net_check.gd` prueba un anfitrión headless con un cliente de red con ventana real (teletransporte autorizado, caminata legal, tienda, chat y grupo); `tools/live_levelup_check.gd` comprueba en ventana real el HUD con XP y la ventana de subida de nivel; `tools/test_save.gd` prueba el guardado persistente en base SQLite en 2 procesos (`SAVE_PHASE=write|read` con `AETHERION_SAVE_DIR`) y `tools/live_save_check.gd` lo comprueba en ventana real con capturas. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
+`tools/test_systems.gd` y `tools/test_net.gd` se copian a `game/` y se ejecutan con Godot en modo headless; `tools/test_server.gd` prueba el servidor dedicado en 2 procesos headless (`--server` + cliente con cuenta). `tools/live_npc_check.gd` se ejecuta con ventana real (sin `--headless`) para probar la Fase 3 en vivo con teclado y ratón inyectados y capturas; `tools/live_net_check.gd` prueba un anfitrión headless con un cliente de red con ventana real (teletransporte autorizado, caminata legal, tienda, chat, grupo y comercio seguro con su ventana); `tools/live_levelup_check.gd` comprueba en ventana real el HUD con XP y la ventana de subida de nivel; `tools/test_save.gd` prueba el guardado persistente en base SQLite en 2 procesos (`SAVE_PHASE=write|read` con `AETHERION_SAVE_DIR`) y `tools/live_save_check.gd` lo comprueba en ventana real con capturas. Las instrucciones están en `HANDOFF.md` y `docs/MECANICAS.md`.
 
 ## Arte
 

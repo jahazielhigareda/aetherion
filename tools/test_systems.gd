@@ -718,6 +718,67 @@ func _initialize() -> void:
     check(has_msg(scene, "solo funcionan en red") and scene.my_group_members().is_empty(), "group_do en un jugador avisa de que requiere red")
     check(scene.my_group_id() == 0 and scene.group_pending_invite().is_empty(), "sin grupo en un jugador")
 
+    # ---------- 12. Fase 5: cuentas de cliente y comercio (local / sin red) ----------
+    save_test_dir = "user://_test_saves/acc_%d" % Time.get_ticks_msec()
+    SaveGame.override_dir = save_test_dir
+    SaveGame.disabled = false
+    check(SaveGame.account_slug("ab") == "" and SaveGame.account_slug("Ana María!") == "anamara" and SaveGame.account_slug("Jugador_1") == "jugador_1", "cuenta segura (3-24, [a-z0-9_-])")
+    check(SaveGame.account_profile("Heroe_1") == "acc_heroe_1" and SaveGame.account_profile("") == "", "perfil de cuenta acc_<cuenta>")
+    var ac: Dictionary = SaveGame.account_create("Heroe_1", "clave123", "Héroe")
+    check(bool(ac.get("ok", false)) and bool(ac.get("created", false)) and SaveGame.account_exists("heroe_1"), "crear cuenta nueva")
+    check(not bool(SaveGame.account_create("heroe_1", "otra_clave").get("ok", true)), "no se duplica una cuenta")
+    check(not bool(SaveGame.account_create("otro", "abc").get("ok", true)), "contraseña demasiado corta rechazada")
+    var bad_auth: Dictionary = SaveGame.account_auth("heroe_1", "mala_clave")
+    check(not bool(bad_auth.get("ok", true)) and str(bad_auth.get("error", "")) == "Contraseña incorrecta", "contraseña incorrecta rechazada")
+    var au: Dictionary = SaveGame.account_auth("HEROE_1", "clave123")
+    check(bool(au.get("ok", false)) and not bool(au.get("created", true)) and str(au.get("profile", "")) == "acc_heroe_1" and str(au.get("name", "")) == "Héroe", "autenticación correcta devuelve perfil")
+    check(not bool(SaveGame.account_auth("no_existe", "clave123", false).get("ok", true)), "cuenta inexistente sin autocreación falla")
+    var ac2: Dictionary = SaveGame.account_auth("nueva_2", "clave456", true, "Nueva")
+    check(bool(ac2.get("ok", false)) and bool(ac2.get("created", false)) and SaveGame.account_exists("nueva_2"), "autocrea cuenta al primer inicio de sesión")
+    check(not bool(SaveGame.account_auth("nueva_2", "clave4569", true).get("ok", true)), "cuenta existente con contraseña errónea no se autocrea")
+    var acc_db := FileAccess.get_file_as_bytes(SaveGame.db_path())
+    check(acc_db.size() > 4096 and acc_db.slice(0, 15).get_string_from_utf8() == "SQLite format 3", "cuentas en la misma base SQLite 3")
+    check(SaveGame.write("acc_heroe_1", {"version": SaveGame.VERSION, "name": "Héroe", "level": 3, "xp": 12, "aureus": 44, "inventory": [{"id": "daga", "qty": 1}], "look": {"outfit": "mago"}}) and int(SaveGame.read("acc_heroe_1").get("level", 0)) == 3, "perfil de cuenta guardado y leído en SQLite")
+    check(bool(SaveGame.account_auth("heroe_1", "clave123").get("ok", false)) and SaveGame.exists("acc_heroe_1"), "cuenta y perfil conviven en la base")
+    check(SaveGame.delete("acc_heroe_1") and bool(SaveGame.account_auth("heroe_1", "clave123").get("ok", false)) and not SaveGame.exists("acc_heroe_1"), "borrar el perfil no borra la cuenta")
+    check(SaveGame.account_remove("heroe_1") and not SaveGame.account_exists("heroe_1") and SaveGame.account_exists("nueva_2"), "account_remove borra solo su cuenta")
+    # compatibilidad con una base anterior de 5 tablas (sin accounts)
+    var SqliteStore = load("res://sqlite_store.gd")
+    var legacy_tables := {"meta": [{"key": "schema", "value": "1"}], "profiles": [], "inventory": [], "equipped": [], "quests": []}
+    var legacy_path := save_test_dir.path_join("legacy.db")
+    check(SqliteStore.write_file(legacy_path, SaveGame.SCHEMA_V1, legacy_tables), "base anterior de 5 tablas creada para la prueba")
+    var db_abs := ProjectSettings.globalize_path(SaveGame.db_path())
+    DirAccess.remove_absolute(db_abs)
+    DirAccess.copy_absolute(ProjectSettings.globalize_path(legacy_path), db_abs)
+    var legacy_auth: Dictionary = SaveGame.account_auth("legacy_1", "clave789", true, "Legado")
+    check(bool(legacy_auth.get("ok", false)) and SaveGame.account_exists("legacy_1"), "base anterior sin accounts se migra al crear una cuenta")
+    # comercio en un jugador: avisos y ventana
+    clear_msg(scene)
+    check(scene.trade_state().get("state", "") == "none" and scene.nearest_trade_player() == 0 and scene.trade_players_near().is_empty(), "sin comercio ni jugadores cerca en un jugador")
+    var ev_i := InputEventKey.new()
+    ev_i.keycode = KEY_I
+    ev_i.pressed = true
+    scene._unhandled_key_input(ev_i)
+    check(has_msg(scene, "El comercio solo funciona en red") and not scene.trade_win.visible, "I en un jugador avisa de que el comercio requiere red")
+    clear_msg(scene)
+    scene.trade_do("request", {"target": 2})
+    check(has_msg(scene, "El comercio solo funciona en red") and scene.trade_state().get("state", "") == "none", "trade_do en un jugador avisa y no crea intercambio")
+    check(scene.trade_bag_entries() is Array and scene.bag_slots_needed({"hierba_silvestre": 198, "daga": 2}) == 4, "mochila comerciable y cálculo de espacios")
+    scene.trade_win.open()
+    check(scene.trade_win.visible and scene.any_modal_open(), "ventana de comercio abierta cuenta como ventana")
+    scene.trade_win.close()
+    check(not scene.trade_win.visible, "ventana de comercio se cierra")
+    # modo servidor dedicado: sin perfil local, sin jugador 1, nombre del servidor
+    scene.dedicated = true
+    check(not scene.saves_enabled() and not scene._host_pid_exists(1) and scene.chat_name_for(1) == "Servidor" and scene.group_players().is_empty(), "servidor dedicado: sin jugador local ni perfil, nombre Servidor")
+    scene.dedicated = false
+    SaveGame.disabled = true
+    var da2 := DirAccess.open(save_test_dir)
+    if da2 != null:
+        for fn in da2.get_files():
+            da2.remove(fn)
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(save_test_dir))
+
     print("== RESULTADO: %d comprobaciones, %d fallos == " % [checks, fails])
     print("TESTS ", "PASS" if fails == 0 else "FAIL")
     quit(0 if fails == 0 else 1)

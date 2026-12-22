@@ -72,19 +72,21 @@ El proyecto ya dispone de:
 - Chat global y chat de grupo.
 - Grupos de hasta 4 jugadores.
 - Validación de movimiento y velocidad en el anfitrión.
+- Cuentas de cliente guardadas en el anfitrión/servidor.
+- Comercio seguro entre jugadores.
+- Servidor dedicado sin ventana.
 
-La documentación técnica existente registra pruebas de 199/199 comprobaciones correctas para sistemas individuales y resultados positivos en pruebas de red con dos procesos (anfitrión 76/76 y cliente 132/132). Estos resultados deben volver a comprobarse después de realizar modificaciones.
+La documentación técnica existente registra pruebas de 223/223 comprobaciones correctas para sistemas individuales, pruebas de red con dos procesos (anfitrión 108/108 y cliente 158/158), prueba del servidor dedicado (servidor 13/13 y cliente 10/10) y verificación en ventana real con cliente de red (37/37). Estos resultados deben volver a comprobarse después de realizar modificaciones.
 
 ## 2.2. Limitaciones actuales
 
 Todavía existen aspectos que deben desarrollarse:
 
-- No hay cuentas de usuario.
-- El guardado es local por perfil en una base SQLite 3 (Fase 5); no hay guardado de clientes en el anfitrión ni en un servidor.
-- La base de datos es local (SQLite 3 en el archivo de guardado); no hay base de datos compartida de servidor.
+- Las cuentas son básicas: usuario y contraseña (SHA-256 con sal en la base SQLite del servidor), sin TLS, sin límite de intentos, sin recuperación ni gestión de cuentas dentro del juego; la cuenta se crea sola en el primer inicio de sesión. Los invitados sin `--user` no guardan.
+- El guardado usa una base SQLite 3 local al proceso anfitrión/servidor (tabla `accounts` y perfiles `acc_<cuenta>`); no hay base de datos externa compartida ni servicio de sistema para el servidor dedicado.
 - Las misiones y tiendas NPC son mínimas (1 misión no repetible y 1 tienda); la progresión es solo de experiencia y niveles.
-- No hay comercio entre jugadores ni comercio seguro.
-- No hay servidor dedicado preparado para producción.
+- El comercio seguro es 1 a 1, solo en red y a ≤ 3,5 m: ofrece objetos de la mochila (no equipados) y Aureus; no hay registro persistente de intercambios ni comercio con NPC fuera de la tienda.
+- El servidor dedicado es un modo sin ventana del anfitrión (`--server`), sin consola de administración ni servicio del sistema; la sala no persiste el estado del mundo ni las criaturas.
 - La validación de movimiento del anfitrión limita velocidad y puntos no pisables, pero no comprueba la trayectoria completa ni las estadísticas declaradas por el cliente; no hay amigos ni reconexión.
 - Las criaturas no disponen de navegación avanzada.
 - Las animaciones de ataque y daño de las criaturas son provisionales.
@@ -980,10 +982,11 @@ Antes de modificar cualquier archivo:
 
 La documentación registra:
 
-- 199/199 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, experiencia y niveles de la Fase 4, guardado persistente en SQLite, chat y grupos en un jugador de la Fase 5).
-- Pruebas de anfitrión y cliente (76 y 132 comprobaciones, con misiones, tienda, progresión, validación de movimiento, chat y grupos validados por el anfitrión).
+- 223/223 comprobaciones de sistemas individuales (incluye NPC, misiones y tienda de la Fase 3, experiencia y niveles de la Fase 4, guardado persistente en SQLite, chat y grupos, cuentas de cliente, comercio en un jugador y modo dedicado de la Fase 5).
+- Pruebas de anfitrión y cliente (108 y 158 comprobaciones, con misiones, tienda, progresión, validación de movimiento, chat, grupos, cuentas de cliente y comercio seguros validados por el anfitrión).
+- Prueba del servidor dedicado (`tools/test_server.gd`, 2 procesos: servidor 13/13 y cliente 10/10 con cuenta).
 - Persistencia en base SQLite en dos procesos (`tools/test_save.gd`, 20/20: escritura al cerrar y carga en un proceso nuevo); archivo validado con Python `sqlite3` (`PRAGMA integrity_check` = `ok`, tablas y filas legibles por SQL).
-- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16), de guardado en dos procesos (`tools/live_save_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 29/29, incluidos chat y grupo).
+- Verificación en vivo con ventana real de la Fase 3 (`tools/live_npc_check.gd`, 40/40), de la Fase 4 (`tools/live_levelup_check.gd`, 16/16), de guardado en dos procesos (`tools/live_save_check.gd`, 16/16) y con cliente de red con ventana (`tools/live_net_check.gd`, 37/37, incluidos chat, grupo y comercio seguro con su ventana).
 - Comprobaciones de muerte.
 - Reaparición.
 - Protección.
@@ -1121,7 +1124,7 @@ Estado: aplicada en versión mínima el 22 de diciembre de 2026 (experiencia y n
 - Grupos.
 - Comercio seguro.
 
-Estado: aplicada en versión mínima el 22 de diciembre de 2026 (guardado persistente local por perfil, chat, grupos y validación de movimiento; cuentas, persistencia de clientes en el anfitrión, comercio seguro y servidor dedicado pendientes; ver `HANDOFF.md` y la sección 28).
+Estado: aplicada en versión mínima el 22 de diciembre de 2026 (guardado persistente por perfil en SQLite, chat, grupos, validación de movimiento, cuentas de cliente con guardado en el anfitrión/servidor, comercio seguro y servidor dedicado sin ventana; ver `HANDOFF.md` y la sección 28).
 
 ## Fase 6 — Historia y expansión
 
@@ -1228,13 +1231,13 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 
 ### Guardado persistente (Fase 5, versión mínima)
 - `game/save_game.gd` + `game/sqlite_store.gd`: una base SQLite 3 por carpeta de guardado en `user://saves/aetherion.db` (`AETHERION_SAVE_DIR` cambia la carpeta; `AETHERION_NO_SAVE=1` o `SaveGame.disabled` la desactiva; `SaveGame.override_dir` aísla pruebas; `db_path()` sustituye a `path_for`). El perfil sale del nombre (`--name`): minúsculas, `[a-z0-9_-]`, máximo 32 caracteres; vacío → `viajero`.
-- Almacenamiento SQLite 3 real escrito en GDScript por `game/sqlite_store.gd` (cabecera, `sqlite_master`, páginas hoja 0x0D e interiores 0x05, registros y varints; 4096 bytes por página; temporal + renombrado), sin JSON. Tablas: `meta(key, value)`, `profiles` (datos y aspecto), `inventory(profile, slot, id, qty)`, `equipped(profile, slot, id)` y `quests(profile, id, status, kills)`. Varios perfiles comparten la base y `write`/`delete` conservan los demás.
+- Almacenamiento SQLite 3 real escrito en GDScript por `game/sqlite_store.gd` (cabecera, `sqlite_master`, páginas hoja 0x0D e interiores 0x05, registros y varints; 4096 bytes por página; temporal + renombrado), sin JSON. Tablas: `meta(key, value)`, `profiles` (datos y aspecto), `inventory(profile, slot, id, qty)`, `equipped(profile, slot, id)`, `quests(profile, id, status, kills)` y `accounts(account, pass_salt, pass_hash, name, created_at)`. Varios perfiles comparten la base y `write`/`delete` conservan los demás; las bases antiguas de 5 tablas se leen con `SCHEMA_V1` y se completan con `accounts: []`.
 - Guarda: nombre, fecha, aspecto, inventario, equipo, monedero (Aureus, ganados, gastados), misiones, nivel, XP y derrotas. No guarda la posición en el mundo.
 - Autoguardado cada 10 s y al cerrar (`_exit_tree` / cierre de ventana). Carga al arrancar tras iniciar la red, con aviso "Partida cargada: Nombre · Nivel N · N Aureus" y vida llena.
 - Saneado al cargar: solo objetos de `ITEMS` apilados hasta `stack` y máximo 35 espacios; equipo solo en ranuras válidas con el objeto en el inventario y sin repetir; nivel 1–`max_level` y XP del tramo (`set_progress`); monedero ≥ 0; misiones `none/active/done` con derrotas limitadas a `need`; aspecto validado contra las listas `LOOK_*_NAMES`. Base ausente o corrupta, o perfil de otra versión, se ignora.
-- Un jugador y anfitrión cargan y guardan su propio perfil; los clientes de red (`--join`) no leen ni escriben la base local (su estado lo gobierna el anfitrión durante la partida).
+- Un jugador y anfitrión cargan y guardan su propio perfil; los clientes de red (`--join`) no leen ni escriben la base local: con `--user/--pass` el anfitrión/servidor guarda su perfil en la misma base (`acc_<cuenta>`) y sin cuenta juegan como invitados sin persistencia.
 - El panel de ambiente del HUD muestra "• Guardado: <perfil>" (o "no").
-- Pruebas: `tools/test_systems.gd` secciones 10 y 11 (199/199), `tools/test_save.gd` 20/20 en 2 procesos y `tools/live_save_check.gd` 16/16 en ventana real; archivo validado con Python `sqlite3` 3.50.4 (`integrity_check` = `ok`, tablas y filas legibles, prueba de estrés multinivel).
+- Pruebas: `tools/test_systems.gd` secciones 10, 11 y 12 (223/223), `tools/test_save.gd` 20/20 en 2 procesos y `tools/live_save_check.gd` 16/16 en ventana real; archivo validado con Python `sqlite3` 3.50.4 (`integrity_check` = `ok`, tablas y filas legibles, prueba de estrés multinivel).
 
 ### Chat, grupos y validación de movimiento (Fase 5)
 - Chat (`game/chat_window.gd`): registro de las últimas 8 líneas con envoltura y colores (global crema, grupo cian), campo de texto con `Y`; `Enter` envía, `Esc` cierra; el personaje no se mueve con el chat abierto. Historial de 40 entradas (`chat_log`), máximo 140 caracteres (`sanitize_chat_text` quita controles) y 350 ms entre mensajes de un cliente. Canal global y canal de grupo con prefijo `/g `.
@@ -1243,26 +1246,38 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Ventana de grupo: panel 600×590 con "TU GRUPO (n/4)" (miembros y ★ líder), fila de invitación con Aceptar/Rechazar, lista JUGADORES con Invitar / En tu grupo / Otro grupo, Salir del grupo y Cerrar; botones con clic (`action_rect(id)`, `on_press(pos)`); `P` o `Esc` la cierran; incluida en `any_modal_open()`. El HUD añade "Grupo: N jugadores" y los controles "Y: chat · P: grupo".
 - Validación de movimiento en el anfitrión: constantes `NET_MAX_SPEED = 12.5` m/s, `NET_MOVE_MARGIN = 0.75` m, `NET_LAG_CREDIT = 0.35` s y `NET_WARP_GRACE_MS = 600`. `_valid_peer_pos` exige coordenadas finitas, altura razonable, `ground()` pisable y que `town.blocked()` sea falso. `_host_accept_position` acepta un `c2s_state` si el desplazamiento horizontal no supera `12.5 × tiempo + 0.75 m` (con hasta 0.35 s de crédito de retraso) y el punto es válido; si no, conserva la última posición válida, suma `move_rejects` y envía `s2c_pos_correct(prev, true)` (aviso "Posición corregida por el anfitrión"). Los estados no `ALIVE` ignoran la posición. La primera posición inválida de un cliente lo manda al punto de reaparición.
 - Teletransportes ordenados: `host_teleport_peer(pid, pos)` (reaparición, `R`/`N` de clientes y pruebas) fija la posición aceptada, actualiza `net_states` y el actor remoto, da 600 ms de gracia (`peer_grace`) para estados en vuelo y envía `s2c_pos_correct(pos, false)` sin aviso. `c2s_warp(index)` valida remitente, estado `ALIVE` e índice de `world.spots`; `R` y `N` en un cliente llaman a `c2s_warp` en vez de moverse en local. En un jugador y anfitrión `warp(index)` sigue siendo local.
-- Pruebas: `tools/test_systems.gd` sección 11 (199/199 total), `tools/test_net.gd` fases I y M (anfitrión 76/76, cliente 132/132) y `tools/live_net_check.gd` 29/29 con capturas 34 y 36–38 de chat, invitación, grupo y chat de grupo revisadas.
+- Pruebas: `tools/test_systems.gd` 223/223 total, `tools/test_net.gd` fases I y M (anfitrión 108/108, cliente 158/158) y `tools/live_net_check.gd` 37/37 con capturas 34, 36–40 de chat, invitación, grupo, chat de grupo y comercio revisadas.
+
+### Cuentas de cliente, comercio seguro y servidor dedicado (Fase 5)
+- Cuentas (`save_game.gd`): tabla `accounts(account, pass_salt, pass_hash, name, created_at)` en la misma base SQLite; `SCHEMA_V1` (5 tablas) se sigue leyendo y se completa con `accounts: []`. Contraseña con SHA-256 + sal aleatoria; API `account_slug` (3–24, `[a-z0-9_-]`), `account_profile` (`acc_<cuenta>`), `account_hash`, `account_exists`, `account_create`, `account_auth(account, password, auto_create, display_name)` y `account_remove`.
+- Login de clientes (`preview.gd`): flags `--user <cuenta>` y `--pass <clave>`; `c2s_login` → el anfitrión/servidor rechaza cuentas ya conectadas, autocrea la cuenta si no existe (perfil inicial nivel 1 con `Combat.START_ITEMS` y equipo por defecto) o lee `acc_<cuenta>` y lo aplica (`_host_account_apply`: nombre, monedero, `progress_remote`, `remote_bags`, `equipped`, `quests_remote`); `s2c_login(ok, error, display_name, data, created)`. El cliente aplica con `SaveGame.apply` + `_apply_save_look` y avisa «Cuenta creada: …» o «Sesión iniciada: … · Nivel N · N Aureus»; el HUD muestra «Cuenta: …». Sin `--user` se juega como invitado sin persistencia.
+- Persistencia de clientes: `_host_account_profile_data` reconstruye el perfil desde el estado autoritativo (incluye aspecto `look_from_code`, equipo y derrotas); `_host_save_account`/`_host_save_accounts` guardan al desconectarse, cada 10 s, al salir y al cerrar la ventana. `saves_enabled()` es falso en modo dedicado y `accounts_enabled()` es verdadero en anfitrión y servidor dedicado con guardado activo.
+- Comercio seguro (`trade_window.gd` + `preview.gd`): tecla `I`; autoridad del anfitrión con `trades`, `trade_of`, `trade_invites` (20 s), `trade_seq` y `pending_trade_results`; `TRADE_REACH = 3.5` m, `TRADE_OFFER_TYPES = 6`; acciones `request`, `accept`, `decline`, `offer_item`, `offer_gold`, `confirm`, `cancel` por `c2s_trade` → `s2c_trade`; se ofrecen objetos de la mochila (no equipados) y Aureus; cualquier cambio reinicia las confirmaciones; al confirmar ambos se valida de nuevo (vivos, cerca, oferta válida, hueco con `bag_slots_needed`) y se ejecuta de forma atómica (`_trade_apply_side`); `s2c_trade_result`/`c2s_trade_result` aplican el resultado y devuelven sobrantes si no cupo. `_host_trade_tick` cada 0,5 s caduca invitaciones y cancela por muerte, distancia o desconexión; `abort_local_trade()` al morir; `_host_trade_forget` en `on_peer_left`.
+- Ventana INTERCAMBIO (`trade_window.gd`, 720×590): TU OFERTA (quitar objeto, botones -10/-1/+1/+10 de Aureus), OFERTA DE <nombre>, TU MOCHILA paginada de 6 filas, Confirmar, Cancelar intercambio y estado de confirmaciones; se cierra sola cuando el estado pasa a `none`; incluida en `any_modal_open()`.
+- Servidor dedicado: `--server`/`--dedicated` activa `dedicated = true`, `net_mode = "host"`, nombre «Servidor» e imprime «AETHERION servidor dedicado en el puerto 7777». No tiene jugador local: no difunde estado de pid 1, no lo lista en grupos/jugadores, `_host_pid_exists(1)` es falso, `chat_name_for(1)`/`_group_name(1)` = «Servidor», `broadcast_own_state()` no hace nada y las criaturas no atacan al jugador local; `host_status_text()` = «servidor dedicado, puerto 7777 (N conectados)». Se ejecuta con `Godot --headless --path game -- --server` y guarda las cuentas de los clientes en su base SQLite.
+- Pruebas: `tools/test_systems.gd` 223/223 (sección 12), `tools/test_net.gd` anfitrión 108/108 + cliente 158/158 (fases N y O), `tools/test_server.gd` servidor 13/13 + cliente 10/10, `tools/live_net_check.gd` 37/37 en ventana real con capturas 39–40 revisadas (ventana INTERCAMBIO y oferta con 10 Aureus).
 
 ### Interfaz y sonido
 - HUD con tarjeta de estado, PV, ataque, defensa, Aureus, nivel, XP con barra, estado, protección, ambiente, red (y perfil de guardado) y ayuda de teclas; aviso de interacción con NPC; `H` oculta el HUD.
 - Ventana de personaje (Equipo y Aspecto) con muñeco, 8 ranuras, mochila 7×5, nivel y XP, y detalle del objeto.
-- Ventana DIÁLOGO, ventana TIENDA (COMPRAR, VENDER · MOCHILA paginada, Aureus, mochila, detalle al pasar el cursor) y ventana SUBIDA DE NIVEL.
+- Ventana DIÁLOGO, ventana TIENDA (COMPRAR, VENDER · MOCHILA paginada, Aureus, mochila, detalle al pasar el cursor), ventana SUBIDA DE NIVEL y ventana INTERCAMBIO (`trade_window.gd`: oferta propia con Aureus -10/-1/+1/+10 y objetos, oferta ajena, mochila paginada, Confirmar y Cancelar intercambio; `I` la abre/cierra).
 - Notificaciones en cola, mensajes de daño, muerte, reaparición, botín y error.
 - 13 efectos de sonido sintetizados (ataque, impacto, criatura herida/muerta/ataque, jugador herido/muerto, reaparición, recoger, Aureus, abrir botín, TOMAR TODO y error).
 
 ### Multijugador
 - ENet en el puerto 7777, hasta 7 clientes, anfitrión autoritativo.
 - Sincronización a 10 Hz de jugadores y criaturas; 2 Hz de mundo y botín.
-- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones, tienda (incluida la venta remota con espejo de mochila `remote_bags`), experiencia/nivel (`progress_remote`, `s2c_progress`), movimiento (velocidad, suelo pisable, `town.blocked` y correcciones `s2c_pos_correct`), chat (`c2s_chat`/`s2c_chat`) y grupos (`c2s_group`/`s2c_group`).
+- Validación del anfitrión: ataques, daño, muerte, reaparición, botín con reservas y rollback, monedero, misiones, tienda (incluida la venta remota con espejo de mochila `remote_bags`), experiencia/nivel (`progress_remote`, `s2c_progress`), movimiento (velocidad, suelo pisable, `town.blocked` y correcciones `s2c_pos_correct`), chat (`c2s_chat`/`s2c_chat`), grupos (`c2s_group`/`s2c_group`), cuentas (`c2s_login`/`s2c_login`) y comercio (`c2s_trade`/`s2c_trade`, `s2c_trade_result`/`c2s_trade_result`).
 - Chat global y de grupo con `chat_log` de 40 entradas y `c2s_chat`/`s2c_chat`; grupos de hasta 4 con `groups`, `peer_group`, `group_invites` y `s2c_group`; ventanas `chat_window.gd` y `group_window.gd` (`Y` chat, `P` grupo).
 - Movimiento validado (`NET_MAX_SPEED`, `NET_MOVE_MARGIN`, `NET_LAG_CREDIT`, `peer_grace`, `move_rejects`, `s2c_pos_correct`, `c2s_warp`, `host_teleport_peer`): el cliente propone su posición y el anfitrión acepta o corrige.
+- Cuentas de cliente: `--user/--pass` → `c2s_login` → `s2c_login`; tabla `accounts`, perfil `acc_<cuenta>`, una sesión por cuenta; el anfitrión/servidor guarda el perfil del cliente cada 10 s y al desconectarse; sin `--user` son invitados sin persistencia.
+- Comercio seguro: `trades`, `trade_invites` (20 s), `TRADE_REACH = 3.5` m, `TRADE_OFFER_TYPES = 6`; ofertas de mochila (no equipados) y Aureus; cualquier cambio reinicia las confirmaciones; validación final y ejecución atómica; `abort_local_trade()` al morir y cancelación al alejarse o desconectarse.
+- Servidor dedicado (`--server`/`--dedicated`): anfitrión sin ventana ni jugador local (`--headless --path game -- --server`).
 - Sincronización de tiempo, clima, criaturas (posición, estado, animación, embestida, destello y desvanecimiento) y jugadores remotos (aspecto, nombre, muerte y reaparición).
 - Misiones por cliente (`quests_remote`, `c2s_quest`/`s2c_quest`), compras (`c2s_shop_buy` → `s2c_shop_buy` → `c2s_shop_buy_result` con reembolso) y ventas (`c2s_shop_sell` → `s2c_shop_sell`).
 - Progresión por cliente (`progress_remote`, `s2c_progress`): el anfitrión suma la XP de las criaturas que el cliente remata y le envía nivel y XP; el cliente solo aplica lo recibido.
-- Guardado local solo para un jugador y anfitrión; los clientes de red no cargan ni guardan su personaje en el anfitrión.
-- Pruebas automáticas: `tools/test_systems.gd` (199 comprobaciones), `tools/test_net.gd` (anfitrión 76 + cliente 132) y `tools/test_save.gd` (20, dos procesos).
+- Guardado local para un jugador y anfitrión; los clientes con `--user` guardan su perfil en el anfitrión/servidor; sin `--user` son invitados sin persistencia. El modo dedicado no guarda perfil local.
+- Pruebas automáticas: `tools/test_systems.gd` (223 comprobaciones), `tools/test_net.gd` (anfitrión 108 + cliente 158), `tools/test_server.gd` (servidor 13 + cliente 10) y `tools/test_save.gd` (20, dos procesos).
 
 ### Herramientas y proyecto
 - Documentación: `README.md`, `docs/MECANICAS.md`, `docs/DISENO_MAESTRO.md`, `HANDOFF.md` y `AGENTS.md`.
@@ -1273,18 +1288,17 @@ Actualizado el 22 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Animaciones de ataque y golpe de criaturas: derivadas de la pose de reposo por desplazamiento y escala, sin fotogramas dibujados a mano ni arma en movimiento.
 - Sin música ni sonido ambiental; solo efectos de sonido.
 - Fase 3 en versión mínima: 2 NPC fijos sin horarios, 1 misión no repetible y 1 tienda; desde la Fase 5 las misiones y el inventario sí se guardan en local para un jugador y el anfitrión.
-- Fase 4 en versión mínima: solo experiencia y niveles; sin clases, profesiones, fabricación, comercio entre jugadores ni reputación. El nivel y la XP se guardan en local desde la Fase 5.
-- Fase 5 en versión mínima: guardado persistente local por perfil (un jugador y anfitrión), chat global y de grupo, grupos de hasta 4 jugadores y validación de movimiento en el anfitrión; sin cuentas, sin persistencia de clientes en el anfitrión, sin comercio seguro ni servidor dedicado. No guarda la posición en el mundo ni el estado del mundo/criaturas; el perfil depende del nombre (`--name`).
-- En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) que suma botín y compras confirmados y resta ventas; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra, el hueco se resuelve con confirmación del cliente y reembolso.
+- Fase 4 en versión mínima: solo experiencia y niveles; sin clases, profesiones, fabricación ni reputación (el comercio entre jugadores es una versión mínima de la Fase 5). El nivel y la XP se guardan desde la Fase 5.
+- Fase 5 en versión mínima: guardado persistente en SQLite (un jugador y anfitrión; clientes con cuenta en el anfitrión/servidor), chat global y de grupo, grupos de hasta 4 jugadores, validación de movimiento en el anfitrión, cuentas de cliente básicas (sin TLS ni límite de intentos; invitados sin persistencia), comercio seguro 1 a 1 (objetos de mochila no equipados y Aureus) y servidor dedicado sin ventana (`--server`). No guarda la posición en el mundo, el estado del mundo/criaturas ni los intercambios en curso si cae el servidor; el perfil local depende del nombre (`--name`).
+- En red, el anfitrión lleva un espejo de la mochila vendible de cada cliente (`remote_bags`) que suma botín y compras confirmados y resta ventas; no conoce los objetos equipados, así que un cliente modificado podría vender una vez un objeto equipado que hubiera obtenido sin perderlo. En la compra, el hueco se resuelve con confirmación del cliente y reembolso. El comercio seguro valida cada oferta contra ese espejo y el monedero del anfitrión.
 - El equipo de los jugadores remotos no se dibuja (solo su aspecto).
 - IA de criaturas sin navegación ni colisiones.
 - Anticheat limitado: el anfitrión valida velocidad (12,5 m/s con margen), suelo pisable, `town.blocked` en el punto de llegada y teletransportes solo por `c2s_warp`, pero no comprueba la trayectoria intermedia; el cliente sigue declarando sus estadísticas con topes.
-- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas), Fase 5 (`tools/live_save_check.gd`, 16/16 en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 29/29: teletransporte al punto 1, caminata legal hasta Torvald, anfitrión visible, diálogo, misión, compra y venta validados, chat global y de grupo; capturas 34 y 36–38 revisadas). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
+- Verificado en ventana real el 22 de diciembre de 2026 con teclado y ratón inyectados: Fase 2 (`tools/live_check.gd`, 39/39: animaciones, polvo, cadáver, ventana de botín y los 13 sonidos), Fase 3 (`tools/live_npc_check.gd`, 40/40: diálogo, misión, tienda, historias, 10 sonidos y capturas revisadas), Fase 4 (`tools/live_levelup_check.gd`, 16/16: HUD con nivel y barra de XP, ventana de personaje con nivel, ventana de subida de nivel, cierre con clic y Esc, tope de nivel máximo; capturas revisadas), Fase 5 (`tools/live_save_check.gd`, 16/16 en dos procesos: guardado al cerrar y carga con nivel 2, 18 XP, 150 Aureus, inventario, daga equipada, misión activa y aspecto; capturas revisadas) y cliente de red con ventana real (`tools/live_net_check.gd`, 37/37: teletransporte al punto 1, caminata legal hasta Torvald, anfitrión visible, diálogo, misión, compra y venta validados, chat global y de grupo, y comercio seguro con ventana: oferta de daga del anfitrión, 10 Aureus ofrecidos con clic en +10, confirmación y cierre; capturas 39–40 revisadas). El servidor dedicado se verificó en arranque real (`--headless -- --server`) y con la prueba de 2 procesos `tools/test_server.gd` (13/13 y 10/10). Faltan escucha humana, ratón físico real y dos PCs distintas; las pruebas de red usan dos procesos locales.
 - El build de Windows/Linux se genera con normalidad en GitHub Actions, pero no se ha descargado ni ejecutado el artefacto resultante.
 
 ## No implementado
-- Cuentas, guardado persistente de clientes en el anfitrión/servidor, base de datos compartida de servidor y servidor dedicado.
-- Amigos, canales privados, comercio entre jugadores y reconexión.
+- Base de datos compartida de servidor, TLS y cuentas gestionadas (límite de intentos, recuperación, gestión en el juego), amigos, canales privados, registro de intercambios, reconexión y servicio de sistema para el servidor dedicado.
 - Más NPC, tiendas y misiones (secundarias, cooperativas, dinámicas), misiones persistentes y horarios de NPC.
-- Clases, profesiones, fabricación, comercio entre jugadores, reputación y facciones.
+- Clases, profesiones, fabricación, reputación y facciones.
 - Historia de Kaelen, Vaelor y Zareth; los siete Vínculos; mazmorras, santuarios, jefes de región y las demás regiones.
