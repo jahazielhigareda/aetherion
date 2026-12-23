@@ -8,10 +8,13 @@ MMORPG cooperativo HD-2D en **Godot 4.8** (GDScript), con interfaz en español. 
 
 **Pendiente**: más NPC, misiones y tiendas, clases, profesiones, fabricación y reputación, mazmorras y nuevas regiones, y mejoras de la Fase 5 (TLS y límite de intentos de contraseña, gestión de cuentas en el juego, registro de intercambios, amigos, reconexión y servicio de sistema para el servidor dedicado).
 
+**Propuesta pendiente (sin implementar)**: **Asset Factory**, una fábrica de assets independiente del juego (ComfyUI local, Python/Pillow y Blender opcional) con carpetas separadas para originales, procesados y aprobados, validación automática y aprobación humana; primero se hace una auditoría (Fase 0). Documento completo en [`docs/ASSET_FACTORY_MASTER.md`](docs/ASSET_FACTORY_MASTER.md) y resumen en la sección 29 de [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md).
+
 ## Documentación
 
 - [`docs/MECANICAS.md`](docs/MECANICAS.md) — todas las mecánicas, fórmulas, datos y API interna.
 - [`docs/DISENO_MAESTRO.md`](docs/DISENO_MAESTRO.md) — documento maestro de diseño, historia, mecánicas y hoja de ruta.
+- [`docs/ASSET_FACTORY_MASTER.md`](docs/ASSET_FACTORY_MASTER.md) — propuesta de la fábrica de assets (Asset Factory), pendiente de auditoría y aprobación.
 - [`HANDOFF.md`](HANDOFF.md) — estado de desarrollo y pendientes.
 - [`AGENTS.md`](AGENTS.md) — contexto rápido para agentes.
 
@@ -54,4 +57,4 @@ Teclas: WASD/flechas o clic en el suelo para mover, Shift correr, Espacio o J at
 
 ## Arte
 
-Los sprites, texturas e iconos se generan con los scripts `tools/make_*.py` y se importan después con `--headless --import --path game`. Los efectos pixel-art vienen de [pixelfx](https://github.com/patch-gg/pixelfx) (MIT, © 2026 Patch y Hugo Duprez; créditos en el juego y en `licenses/pixelfx/`); las hojas PNG+JSON se exportan en desarrollo con Node (`tools/render.mjs` del repo pixelfx, sin dependencia en el juego) y viven en `game/assets/fx/pixelfx/`.
+Los sprites, texturas e iconos se generan con los scripts `tools/make_*.py` y se importan después con `--headless --import --path game`. Los efectos pixel-art vienen de [pixelfx](https://github.com/patch-gg/pixelfx) (MIT, © 2026 Patch y Hugo Duprez; créditos en el juego y en `licenses/pixelfx/`); las hojas PNG+JSON se exportan en desarrollo con Node (`tools/render.mjs` del repo pixelfx, sin dependencia en el juego) y viven en `game/assets/fx/pixelfx/`. La **Asset Factory** propuesta (aún no implementada) sustituirá este flujo por una fábrica en `tools/asset_factory/` con `art/source/`, `art/processed/`, `art/approved/` y `art/manifests/`, usando ComfyUI local y aprobación humana; ver `docs/ASSET_FACTORY_MASTER.md`.

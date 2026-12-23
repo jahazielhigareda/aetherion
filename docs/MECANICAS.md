@@ -942,6 +942,13 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 - Tras regenerar arte: `tools/Godot_v4.8-stable_win64_console.exe --headless --import --path game`.
 - Vistas previas en `docs/`: `creatures_preview.png`, `creatures_combat_preview.png`, `monsters_x4.png`, `hero_sheet_x4.png`, `wardrobe_preview.png`, `wardrobe_mounts.png`, `equipment_preview.png`, `ui_preview.png`, y capturas `shot_*.png` (combate, loot, char_window, death, world_loot, gear, etc.).
 
+### Fábrica de assets (Asset Factory) — propuesta (23/12/2026)
+
+- **Estado**: propuesta recibida; pendiente de auditoría (Fase 0) y aprobación explícita; **sin implementar** (aún no existen `art/`, `.agents/skills/` ni `tools/asset_factory/`). Documento completo: `docs/ASSET_FACTORY_MASTER.md`; resumen y estructura adaptada: `docs/DISENO_MAESTRO.md` (sección 29).
+- **Qué será**: fábrica independiente del gameplay en `tools/asset_factory/` (Python 3.11+, Pillow, API HTTP/WebSocket de ComfyUI local, Blender opcional) que genera, procesa, valida y documenta assets en `art/source/` (originales inmutables), `art/processed/` (regenerable), `art/approved/` (solo con aprobación humana) y `art/manifests/`, con workflows reales exportados de ComfyUI; estado inicial `pending_review`.
+- **Reglas**: no reescribir sistemas existentes; no inventar nodos, IDs, modelos ni parámetros de ComfyUI; no aprobar automáticamente; batch size 1 y workflows ligeros (RTX 3060 de 6 GB); modelos pesados y cachés fuera de Git.
+- **Convenciones actuales a respetar**: celdas pixel-art de 32 px (aspecto y equipo a pie en hojas de 14 columnas × 8 filas, 448×256; montado con celdas de 48 px, 672×384), criaturas de 20 columnas (640×256: reposo 0–1, caminar 2–5, correr 6–9, muerte 10–13, ataque 14–17, golpe 18–19), 8 direcciones (S, SE, E, NE, N, NW, W, SW), filtro NEAREST e importación con `--headless --import --path game`; generadores actuales en `tools/make_*.py`.
+
 ---
 
 ## 14. Pruebas existentes
@@ -985,6 +992,8 @@ Ver sección 5. Colores y marcos compartidos con el HUD.
 13. **Pasos y efectos del personaje (Fases A–E)**: verificado con contadores, propiedades y pico real del bus SFX en WASAPI, pero sin escucha humana del balance; los 24 efectos propios son WAV sintetizados (`<cue>.wav`, sin marcadores); cada arma y el ataque sin arma tienen su WAV de ataque y el impacto es mágico para el bastón arcano, contundente para el mazo (`impacto_mazo`) y físico propio para el resto (`impacto_arma`); el tintineo de equipo pesado suena en local y en remoto (marca `heavy` sincronizada por los RPC de estado existentes); la tarima del embarcadero es pisable sobre sus tablones (el resto del estanque sigue bloqueado y sin charcos).
 
 14. **Efectos pixel-art (pixelfx)**: las hojas se dibujan en local desde eventos ya sincronizados (sin RPC nuevas); el arte viene de pixelfx (MIT, © 2026 Patch y Hugo Duprez) y los créditos están en el juego y en `licenses/pixelfx/`; las variantes rúnicas son 7 hojas propias (~8,5 MB) que se cargan bajo demanda; los efectos no se probaron en equipos lentos ni con muchos jugadores simultáneos; el respaldo a las hojas antiguas solo cubre impacto y humo.
+
+15. **Fábrica de assets (Asset Factory)**: solo propuesta (sección 13 y `docs/DISENO_MAESTRO.md`, sección 29); no implementada. Pasos pendientes: auditoría (Fase 0), aprobación, esqueleto Python y prueba de conexión con ComfyUI local (no se detectó ComfyUI en ejecución al revisar), procesamiento y QA, personaje de prueba Forest Guardian y ampliación. Mientras no haya aprobación, el arte se sigue generando con los scripts `tools/make_*.py` y las hojas de pixelfx.
 
 ---
 

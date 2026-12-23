@@ -1400,3 +1400,67 @@ Actualizado el 23 de diciembre de 2026. Resume solo lo que existe hoy en el proy
 - Más NPC, tiendas y misiones (secundarias, cooperativas, dinámicas), misiones persistentes y horarios de NPC.
 - Clases, profesiones, fabricación, reputación y facciones.
 - Historia de Kaelen, Vaelor y Zareth; los siete Vínculos; mazmorras, santuarios, jefes de región y las demás regiones.
+
+---
+
+# 29. FÁBRICA DE ASSETS (ASSET FACTORY) — PROPUESTA
+
+Estado: **propuesta recibida el 23/12/2026, pendiente de auditoría (Fase 0) y de aprobación explícita. Nada implementado todavía.** El documento completo está en `docs/ASSET_FACTORY_MASTER.md`; las reglas permanentes para agentes, en `AGENTS.md`.
+
+## Objetivo
+
+Fábrica de assets independiente del gameplay que genera, procesa, valida, documenta y prepara recursos coherentes con la dirección artística HD-2D de AETHERION (personajes, criaturas, entornos, objetos, VFX, UI y variantes) sin poner en riesgo los sistemas actuales. La prioridad es un pipeline pequeño que consiga **un asset completo, consistente, validado e importable en Godot**; después se amplía por familias.
+
+## Principios
+
+1. Preservar el juego existente: no reescribir sistemas, escenas ni archivos funcionales.
+2. Inspeccionar antes de actuar; separar arte de gameplay.
+3. No sobrescribir originales; `art/source/` es inmutable.
+4. Aprobación humana obligatoria: ningún asset pasa a producción automáticamente.
+5. Reproducibilidad: guardar prompts, seeds, modelos, workflows y parámetros.
+6. Validación automatizada (dimensiones, transparencia, frames, pivotes, nombres, manifiesto, duplicados, preview).
+7. Escalado gradual (primero un personaje y un workflow ligero).
+8. No inventar configuraciones: ni IDs de nodos, ni nombres de modelos, ni endpoints de ComfyUI sin comprobar.
+9. Control de costes: sin modelos enormes ni servicios de pago antes de validar el benchmark.
+
+## Arquitectura
+
+- **Freebuff CLI** (agente interactivo): analiza el repositorio, diseña la arquitectura, escribe código y documentación, prepara workflows y revisa resultados; no es el motor de generación ni una cola automática.
+- **Skills del proyecto** en `.agents/skills/`: `art-director`, `generate-character`, `generate-environment`, `generate-items`, `generate-vfx` y `asset-qa` (instrucciones especializadas, no trabajadores autónomos).
+- **Python Asset Factory** en `tools/asset_factory/`: cliente de la API de ComfyUI (HTTP `/prompt`, WebSocket `/ws`, historial y cola), gestor de workflows, procesamiento de imagen, spritesheets, validador, manifiestos, importador y pruebas.
+- **ComfyUI local** como motor de generación (API real y workflows exportados y probados), **Pillow** para procesos deterministas y **Blender** opcional para geometría, escenarios, props, cámaras y renders HD-2D.
+- **Godot 4.8** sigue siendo el motor del juego: la fábrica solo prepara recursos para importar; no cambia escenas ni scripts de gameplay.
+
+## Estructura adaptada al repositorio real
+
+El proyecto Godot ya existente es `game/` (no se crea un directorio `godot/` ni se mueve nada). La estructura propuesta, una vez aprobada la Fase 1, es:
+
+- `art/art_bible/` y `art/references/`: reglas y referencias visuales aprobadas.
+- `art/source/<familia>/` (`characters`, `creatures`, `environments`, `items`, `vfx`, `ui`): resultados originales, nunca se sobrescriben.
+- `art/processed/`: recursos limpiados, recortados o ensamblados; regenerables.
+- `art/approved/`: solo assets aprobados por una persona.
+- `art/manifests/`: manifiestos JSON de cada asset, sincronizados.
+- `tools/asset_factory/`: `main.py`, `config/`, `comfy_client.py`, `workflow_manager.py`, `processor.py`, `spritesheet.py`, `validator.py`, `manifest.py`, `importer.py`, `workflows/` y `tests/`.
+- `.agents/skills/<nombre>/SKILL.md`: las seis skills del proyecto.
+- En la raíz, cuando se aprueben como entregables: `ART_DIRECTION.md`, `FACTORY_ARCHITECTURE.md`, `ASSET_PIPELINE.md`, `MODEL_COMPATIBILITY.md` y `ASSET_SCHEMA.json`.
+- Entorno Python local `.venv` (Python 3.11+ con Pillow, Requests y WebSocket Client); pesos de modelos, cachés y temporales grandes fuera de Git (`.gitignore`).
+- Configuración local de la fábrica en `tools/asset_factory/config/` (host y puerto de ComfyUI, rutas y tiempos), sin secretos.
+
+## Fases
+
+- **Fase 0 — Auditoría** (sin tocar gameplay): estructura, Godot, convenciones de sprites y animación, sistemas protegidos, `.gitignore`, Python y ComfyUI. Entregable: informe y propuesta adaptada; **requiere aprobación** antes de seguir.
+- **Fase 1 — Esqueleto**: estructura mínima, entorno virtual, Pillow/Requests/WebSocket Client, configuración local, comprobación de conexión con ComfyUI, envío de un workflow real de prueba y guardado del resultado en `art/source/`; pruebas básicas.
+- **Fase 2 — Procesamiento y QA**: procesar sin tocar el original, preview, validación de formato/dimensiones/alfa, manifiesto e informe QA en `pending_review`.
+- **Fase 3 — Personaje de prueba (Forest Guardian)**: concepto y silueta aprobados, cuatro direcciones (N, S, E, O), idle y walk, pivotes, spritesheets, manifiesto, QA y revisión humana; importación en una escena de prueba aislada de Godot. Attack, hit y death esperan a que idle y walk funcionen.
+- **Fase 4 — Ampliación**: NPC, criaturas, enemigos, items, props, tilesets, VFX, UI y entornos, una familia por vez con el mismo QA.
+- **Fase 5 — Automatización avanzada**: cola de trabajos, versionado de workflows, comparación de variantes, tablero local, lotes limitados, informes de coste/tiempo y revisión visual, siempre con aprobación humana.
+
+## Aceptación de la primera versión
+
+Comprueba ComfyUI activo; envía un workflow exportado y probado; recupera el resultado; guarda el original sin sobrescribirlo; procesa una imagen; crea un manifiesto válido; valida dimensiones y transparencia; produce preview; construye un spritesheet de prueba; emite un informe QA; mantiene `pending_review`; no modifica gameplay ni escenas existentes; y el primer personaje se ve bien en una escena aislada de Godot.
+
+## Convenciones actuales de arte que debe respetar
+
+- Celdas pixel-art de 32 px: aspecto y equipo a pie en hojas de 14 columnas × 8 filas (448×256); montado con celdas de 48 px (672×384).
+- Héroes y criaturas con 8 filas de dirección (S, SE, E, NE, N, NW, W, SW): `hero_sheet.png` tiene 10 columnas (320×256); las criaturas tienen 20 columnas (640×256): reposo 0–1, caminar 2–5, correr 6–9, muerte 10–13, ataque 14–17 y golpe 18–19.
+- Pivote en los pies, filtro NEAREST e importación con `tools/Godot_v4.8-stable_win64_console.exe --headless --import --path game`.
