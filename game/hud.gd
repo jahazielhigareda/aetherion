@@ -10,6 +10,7 @@ const Texts = preload("res://texts.gd")
 
 const TUTORIAL_CARD := Rect2(18.0, 186.0, 356.0, 176.0)
 const TUTORIAL_DEMO := Rect2(18.0, 374.0, 356.0, 232.0)
+const AMBER_CARD := Rect2(18.0, 486.0, 356.0, 108.0)
 const TOUR_PANEL := Rect2(170.0, 54.0, 940.0, 612.0)
 const TOUR_STAGE := Rect2(214.0, 150.0, 852.0, 296.0)
 const BOND_COLORS := [Color("f4d696"), Color("8fe08a"), Color("ff8a5c"), Color("7cc4ff"), Color("c9a2ff"), Color("9ce8ec"), Color("8a7a9c")]
@@ -39,6 +40,9 @@ var tutorial_tour := -1
 var tutorial_tour_count := 0
 var tutorial_tour_t := 0.0
 var tutorial_tour_hover := ""
+var amber_card_visible := false
+var amber_tip := ""
+var amber_pointer: Dictionary = {}
 
 var font: Font
 var sb_frame: StyleBoxTexture
@@ -140,6 +144,8 @@ func _draw() -> void:
     draw_tutorial()
     draw_tutorial_demo()
     draw_tutorial_pointer()
+    draw_amber_pointer()
+    draw_amber_helper()
     draw_footer(W, H)
     draw_tutorial_tour()
 
@@ -631,6 +637,103 @@ func draw_tutorial_pointer() -> void:
     var cx := clampf(edge.x - dirv.x * 130.0 - chip_w * 0.5, 12.0, 1268.0 - chip_w)
     var cy := clampf(edge.y - dirv.y * 74.0 - chip_h * 0.5, 86.0, 636.0)
     draw_chip(Rect2(cx, cy, chip_w, chip_h), label, 13)
+
+
+# ---------- Ámbar: compañero guía local ----------
+
+func draw_amber_badge(c: Vector2, r: float = 25.0) -> void:
+    var now := Time.get_ticks_msec() * 0.001
+    var orange := Color("f08a2e")
+    var orange_d := Color("c96a1e")
+    var cream := Color("ffe9c4")
+    var ear_in := Color("3a1c10")
+    draw_circle(c, r + 5.0, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.14 + 0.05 * sin(now * 2.5)))
+    draw_circle(c, r + 2.0, C_OUTLINE)
+    draw_circle(c, r, Color(0.11, 0.075, 0.05, 0.98))
+    draw_arc(c, r, 0.0, TAU, 32, C_GOLD, 2.0, true)
+    # Orejas
+    draw_colored_polygon(PackedVector2Array([c + Vector2(-16.0, -13.0), c + Vector2(-13.0, -22.0), c + Vector2(-5.0, -15.0)]), orange)
+    draw_colored_polygon(PackedVector2Array([c + Vector2(16.0, -13.0), c + Vector2(13.0, -22.0), c + Vector2(5.0, -15.0)]), orange)
+    draw_colored_polygon(PackedVector2Array([c + Vector2(-12.5, -15.0), c + Vector2(-11.5, -19.5), c + Vector2(-8.0, -15.5)]), ear_in)
+    draw_colored_polygon(PackedVector2Array([c + Vector2(12.5, -15.0), c + Vector2(11.5, -19.5), c + Vector2(8.0, -15.5)]), ear_in)
+    # Cara
+    draw_colored_polygon(PackedVector2Array([c + Vector2(-18.0, -12.0), c + Vector2(18.0, -12.0), c + Vector2(15.0, 3.0), c + Vector2(8.0, 11.0), c + Vector2(0.0, 16.0), c + Vector2(-8.0, 11.0), c + Vector2(-15.0, 3.0)]), orange)
+    draw_colored_polygon(PackedVector2Array([c + Vector2(-15.0, 2.0), c + Vector2(-8.0, 5.0), c + Vector2(-8.0, 11.0), c + Vector2(-15.0, 3.0)]), orange_d)
+    draw_colored_polygon(PackedVector2Array([c + Vector2(15.0, 2.0), c + Vector2(8.0, 5.0), c + Vector2(8.0, 11.0), c + Vector2(15.0, 3.0)]), orange_d)
+    # Hocico y mejillas
+    draw_colored_polygon(PackedVector2Array([c + Vector2(-10.0, 5.0), c + Vector2(10.0, 5.0), c + Vector2(0.0, 16.0)]), cream)
+    # Ojos y nariz
+    draw_circle(c + Vector2(-7.0, -3.0), 2.2, C_OUTLINE)
+    draw_circle(c + Vector2(7.0, -3.0), 2.2, C_OUTLINE)
+    draw_circle(c + Vector2(-6.2, -3.8), 0.7, C_GOLD_XL)
+    draw_circle(c + Vector2(7.8, -3.8), 0.7, C_GOLD_XL)
+    draw_circle(c + Vector2(0.0, 10.5), 2.7, C_OUTLINE)
+
+
+func draw_amber_helper() -> void:
+    if not amber_card_visible or amber_tip == "":
+        return
+    var card := AMBER_CARD
+    draw_style_box(sb_frame, card)
+    draw_amber_badge(Vector2(card.position.x + 44.0, card.position.y + 58.0), 25.0)
+    var cx := card.position.x + 82.0
+    var cw := card.position.x + card.size.x - 18.0 - cx
+    text_left(Texts.t("amber.title").to_upper(), cx, card.position.y + 12.0, 11, C_GOLD_L, 3)
+    var cy := card.position.y + 31.0
+    for line in wrap_lines([amber_tip], cw, 13):
+        text_left(str(line), cx, cy, 13, C_CREAM, 3)
+        cy += 18.0
+
+
+func draw_amber_pointer() -> void:
+    if amber_pointer.is_empty() or not amber_card_visible:
+        return
+    var label := str(amber_pointer.get("label", ""))
+    if label == "":
+        return
+    var now := Time.get_ticks_msec() * 0.001
+    var pulse := 0.5 + 0.5 * sin(now * 4.5)
+    var pos: Vector2 = amber_pointer.get("pos", Vector2.ZERO)
+    var behind := bool(amber_pointer.get("behind", false))
+    var is_foe := str(amber_pointer.get("kind", "")) == "creature"
+    var accent := Color("ffb54a") if is_foe else C_GOLD_L
+    var accent_xl := Color("ffe6b0") if is_foe else C_GOLD_XL
+    var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+    var chip_w := tw + 34.0
+    var chip_h := 30.0
+    var onscreen := not behind and Rect2(80.0, 96.0, 1120.0, 520.0).has_point(pos)
+    if onscreen:
+        draw_arc(pos, 27.0 + 6.0 * pulse, 0.0, TAU, 32, Color(accent.r, accent.g, accent.b, 0.28 + 0.32 * pulse), 2.0, true)
+        draw_arc(pos, 42.0 + 9.0 * pulse, 0.0, TAU, 32, Color(accent.r, accent.g, accent.b, 0.10 + 0.12 * pulse), 1.5, true)
+        for k in 3:
+            var ph := fposmod(now * 1.6 + float(k) * 0.33, 1.0)
+            var cyv := pos.y - 92.0 + ph * 32.0
+            var alpha := clampf(0.30 + 0.70 * (1.0 - absf(ph - 0.5) * 1.3), 0.0, 1.0)
+            var col := Color(accent_xl.r, accent_xl.g, accent_xl.b, alpha)
+            draw_polyline(PackedVector2Array([Vector2(pos.x - 12.0, cyv - 8.0), Vector2(pos.x, cyv + 3.0), Vector2(pos.x + 12.0, cyv - 8.0)]), C_OUTLINE, 6.0, true)
+            draw_polyline(PackedVector2Array([Vector2(pos.x - 12.0, cyv - 8.0), Vector2(pos.x, cyv + 3.0), Vector2(pos.x + 12.0, cyv - 8.0)]), col, 3.5, true)
+        var chip_x := clampf(pos.x - chip_w * 0.5, 12.0, size.x - 12.0 - chip_w)
+        var chip_y := clampf(pos.y - 132.0, 86.0, 594.0)
+        if chip_y < 250.0 and size.x > 1100.0:
+            chip_x = minf(chip_x, size.x - 414.0 - chip_w)
+        draw_chip(Rect2(chip_x, chip_y, chip_w, chip_h), label, 13, accent_xl)
+        return
+    var dirv := pos - Vector2(640.0, 360.0)
+    if behind:
+        dirv = -dirv
+    if dirv.length() < 0.01:
+        dirv = Vector2.DOWN
+    dirv = dirv.normalized()
+    var edge := Vector2(clampf(640.0 + dirv.x * 575.0, 60.0, 1220.0), clampf(360.0 + dirv.y * 285.0, 80.0, 640.0))
+    var tip := edge + dirv * (6.0 + 8.0 * pulse)
+    var left := dirv.rotated(2.45) * 24.0
+    var right := dirv.rotated(-2.45) * 24.0
+    draw_colored_polygon(PackedVector2Array([tip + dirv * 10.0, tip + left * 1.28, tip + right * 1.28]), C_OUTLINE)
+    draw_colored_polygon(PackedVector2Array([tip, tip + left, tip + right]), accent_xl)
+    draw_circle(edge - dirv * 28.0, 6.0 + 2.0 * pulse, Color(accent.r, accent.g, accent.b, 0.6))
+    var cx := clampf(edge.x - dirv.x * 130.0 - chip_w * 0.5, 12.0, 1268.0 - chip_w)
+    var cy := clampf(edge.y - dirv.y * 74.0 - chip_h * 0.5, 86.0, 594.0)
+    draw_chip(Rect2(cx, cy, chip_w, chip_h), label, 13, accent_xl)
 
 
 # ---------- Fase E: tour inicial animado ----------

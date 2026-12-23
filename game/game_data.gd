@@ -55,6 +55,12 @@ static func sfx() -> Dictionary:
     return s if s is Dictionary else {}
 
 
+# Efectos pixelfx (Fase B): catálogo en data.json -> fx.
+static func fx() -> Dictionary:
+    var f = all().get("fx", {})
+    return f if f is Dictionary else {}
+
+
 # Pasos por superficie (Fase A): superficies, zonas y superficie por defecto.
 static func footsteps() -> Dictionary:
     var f = all().get("footsteps", {})

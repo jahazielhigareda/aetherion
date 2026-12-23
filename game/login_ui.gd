@@ -37,6 +37,10 @@ const PROBE_TIMEOUT := 3.0
 const CHAR_SEL_ROWS := ["body", "hair", "beard"]
 const INTRO_SLIDE_COUNT := 6
 const INTRO_BOND_COLORS := [Color("f4d696"), Color("8fe08a"), Color("ff8a5c"), Color("7cc4ff"), Color("c9a2ff"), Color("9ce8ec"), Color("8a7a9c")]
+# Fase D (pixelfx): círculos rúnicos teñidos con la paleta de cada Primordial, en el orden de los Vínculos.
+const INTRO_FX_IDS := ["rune_solkar", "rune_sylvara", "rune_ignath", "rune_thalassa", "rune_chronar", "rune_aeralis", "rune_umbros"]
+const INTRO_FX_Y := 532.0
+const INTRO_FX_STEP := 80.0
 
 var game = null
 var font: Font
@@ -110,6 +114,7 @@ var char_pending_delete := 0
 var intro_slide := 0
 var intro_mode := "options"
 var intro_char_id := 0
+var intro_fx: Array = []
 var modal_delete := false
 var sheet_cache := {}
 
@@ -977,7 +982,12 @@ func toggle_help(force = null) -> void:
 
 func _process(delta: float) -> void:
     if not visible:
+        _stop_intro_fx()
         return
+    if screen == "intro" and trans_mode == "" and not help_open:
+        _start_intro_fx()
+    else:
+        _stop_intro_fx()
     hover_pos = get_local_mouse_position()
     if screen == "boot":
         if trans_mode == "":
@@ -1821,6 +1831,7 @@ func enter_game() -> void:
     last_submit = {}
     last_action = ""
     _sfx("confirm", -5.0)
+    _stop_intro_fx()
     visible = false
     if game != null:
         game.ui_enter_game_after_login()
@@ -1872,6 +1883,40 @@ func intro_finish() -> void:
     else:
         _sfx("confirm", -4.0)
         open_screen("options")
+
+
+# Posición en pantalla del círculo rúnico de cada Vínculo (bajo la fila de rombos).
+func intro_fx_pos(i: int) -> Vector2:
+    return Vector2(W * 0.5 + (float(i) - 3.0) * INTRO_FX_STEP, INTRO_FX_Y)
+
+
+# Crea los siete círculos rúnicos en la capa de efectos de pantalla de FxManager.
+func _start_intro_fx() -> void:
+    if intro_fx.size() == INTRO_FX_IDS.size() and is_instance_valid(intro_fx[0]) and (intro_fx[0] as CanvasItem).visible:
+        return
+    _stop_intro_fx()
+    var fm = get_node_or_null("/root/FxManager")
+    if fm == null:
+        return
+    for i in INTRO_FX_IDS.size():
+        var fx = fm.play_screen(str(INTRO_FX_IDS[i]), intro_fx_pos(i), {"loop": true})
+        if fx != null:
+            intro_fx.append(fx)
+
+
+func _stop_intro_fx() -> void:
+    if intro_fx.is_empty():
+        return
+    var fm = get_node_or_null("/root/FxManager")
+    if fm != null:
+        for h in intro_fx:
+            if h != null:
+                fm.stop(h)
+    intro_fx.clear()
+
+
+func _exit_tree() -> void:
+    _stop_intro_fx()
 
 
 func show_recovery_key(user: String, key: String, flow: String) -> void:

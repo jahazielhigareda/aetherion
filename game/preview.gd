@@ -16,6 +16,7 @@ const AuthStore = preload("res://auth_store.gd")
 const CharacterLooks = preload("res://character_looks.gd")
 const CHAR_PALETTE_SHADER = preload("res://shaders/char_palette.gdshader")
 const ClientOptions = preload("res://client_options.gd")
+const Texts = preload("res://texts.gd")
 const LoginUi = preload("res://login_ui.gd")
 const ChatWindow = preload("res://chat_window.gd")
 const GroupWindow = preload("res://group_window.gd")
@@ -37,6 +38,45 @@ const TUTORIAL_STEPS := ["move", "camera", "equip", "talk_torvald", "quest", "at
 const TUTORIAL_MOVE_DIST := 2.5
 const TUTORIAL_CAMERA_PX := 40.0
 const TUTORIAL_TOUR_COUNT := 5
+# Ámbar: compañero guía local (consejos y objetivo; sin RPC ni estado de red).
+const AMBER_TIP_SECONDS := 12.0
+const AMBER_FOLLOW_DIST := 9.0
+const AMBER_TROT_SPEED := 4.9
+const AMBER_WANDER_SPEED := 2.3
+const AMBER_RUN_SPEED := 8.8
+const AMBER_SCOUT_EVERY := 5.5
+const AMBER_SCOUT_TIME := 1.6
+const AMBER_SCOUT_DIST := 3.4
+const AMBER_WANDER_EVERY := 3.4
+const AMBER_HOP_TIME := 0.42
+const AMBER_HOP_EVERY := 4.5
+const AMBER_TRICK_EVERY := 7.0
+const AMBER_TRICK_SPIN := 0.9
+const AMBER_TRICK_JUMP := 0.9
+const AMBER_TRICK_BOW := 1.1
+const AMBER_TRICK_SIT := 3.2
+const AMBER_TRICKS := ["spin", "jump", "bow", "sit"]
+const AMBER_SCARE_DIST := 6.0
+const AMBER_SCARE_TIME := 2.6
+const AMBER_SCARE_COOLDOWN := 1.6
+const AMBER_GENERAL_TIPS := ["amber.tip.loot", "amber.tip.attack", "amber.tip.shop", "amber.tip.fields"]
+# Luces de área: luz cálida tenue y halo circular suave en el suelo para ver al personaje y a Ámbar.
+const LIGHT_AREA_COLOR := Color(1.0, 0.89, 0.72)
+const LIGHT_AREA_SHADOW := 0.20
+const PLAYER_LIGHT_ENERGY := 0.85
+const PLAYER_LIGHT_RANGE := 3.6
+const PLAYER_AURA_SIZE := 5.6
+const AMBER_LIGHT_ENERGY := 0.75
+const AMBER_LIGHT_RANGE := 2.9
+const AMBER_AURA_SIZE := 4.6
+const MENU_AMBER_AURA_SIZE := 5.4
+const MENU_AMBER_LIGHT_ENERGY := 0.34
+const MENU_AMBER_LIGHT_RANGE := 3.2
+# Navegación del clic: rejilla de 0,5 m sobre los suelos y A* con la validez de walk().
+const NAV_CELL := 0.5
+const NAV_R := 0.25
+const NAV_MAX_EXPAND := 6000
+const NAV_DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
 const NET_MAX_SPEED := 12.5
 const NET_MOVE_MARGIN := 0.75
 const NET_LAG_CREDIT := 0.35
@@ -105,6 +145,18 @@ var motion := "idle"
 var click_move_active := false
 var click_target := Vector3.ZERO
 var click_stuck_t := 0.0
+var click_path: Array = []
+var click_path_index := 0
+var click_repaths := 0
+var nav_cache: PackedFloat32Array = PackedFloat32Array()
+var nav_blocked: PackedByteArray = PackedByteArray()
+var nav_min_x := 0.0
+var nav_min_z := 0.0
+var nav_cols := 0
+var nav_rows := 0
+var nav_rcols := 0
+var nav_rrows := 0
+var nav_ready := false
 var net_mode := ""
 var net_port := NET_PORT
 var net_peer: ENetMultiplayerPeer
@@ -146,6 +198,9 @@ var attack_dir := 0
 var swing_on := false
 var swing := 0.0
 var fx_list: Array = []
+# Fase C: efectos pixelfx locales (anillo de clic y braseros de faroles).
+var click_fx: Node3D = null
+var lamp_fx: Array = []
 var cam_shake := 0.0
 var hit_frames: SpriteFrames
 var poof_frames: SpriteFrames
@@ -164,6 +219,38 @@ var sfx_cues
 var local_attack_weapon := ""
 var last_bell_day := -1
 var amber_growl_t := 0.0
+# Ámbar: compañero guía local. Solo lo ve el jugador de este proceso.
+var amber_helper: Node3D = null
+var amber_helper_light: OmniLight3D = null
+var amber_helper_aura: MeshInstance3D = null
+var amber_helper_aura_mat: StandardMaterial3D = null
+var amber_tip_index := 0
+var amber_tip_t := 0.0
+var amber_helper_anim_t := 0.0
+var amber_helper_sprite: AnimatedSprite3D = null
+var amber_helper_anim := ""
+var amber_helper_state := "follow"
+var amber_helper_state_t := 0.0
+var amber_helper_goal := Vector3.ZERO
+var amber_helper_pause_t := 0.0
+var amber_helper_scout_t := 0.0
+var amber_helper_wander_t := 0.0
+var amber_helper_hop_t := 0.0
+var amber_helper_hop_cd := 0.0
+var amber_helper_last_tip := ""
+var amber_helper_ground_y := 0.0
+var amber_helper_scared_t := 0.0
+var amber_helper_scare_cd := 0.0
+var amber_helper_trick := ""
+var amber_helper_trick_t := 0.0
+var amber_helper_trick_cd := 0.0
+var amber_helper_heart_t := 0.0
+var amber_helper_emote_t := 0.0
+var amber_helper_sfx_cd := 0.0
+var amber_helper_last_hp := 0.0
+var amber_helper_heart: Sprite3D = null
+var amber_helper_mark: Sprite3D = null
+var amber_helper_cower := false
 
 # configuración, muerte y reaparición
 var timings: Dictionary = {}
@@ -232,9 +319,12 @@ var menu_mode := false
 var pause_open := false
 var menu_t := 0.0
 var amber_fox: Node3D = null
-var amber_tail_glow: Sprite3D = null
 var menu_fireflies: GPUParticles3D = null
-var amber_light: OmniLight3D = null
+var amber_aura: MeshInstance3D = null
+var amber_aura_mat: StandardMaterial3D = null
+var player_light: OmniLight3D = null
+var player_aura: MeshInstance3D = null
+var player_aura_mat: StandardMaterial3D = null
 var pending_auth_action := "login"
 var pending_recovery_key := ""
 var pending_recover_password := ""
@@ -338,6 +428,7 @@ func _ready():
     combat.recalc()
     apply_shoot_look()
     rebuild_look()
+    _ensure_player_light()
     life = Life.new()
     life.name = "Vida"
     add_child(life)
@@ -450,6 +541,7 @@ func begin_standard_game() -> void:
         life.remote = true
         life.server_driven = true
         life.local_pid = local_actor_id()
+    _setup_lantern_fx()
 
 
 # ---------- Fase B: fondo del menú y flujo de pantallas ----------
@@ -472,6 +564,12 @@ func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void
     menu_mode = true
     pause_open = false
     click_move_active = false
+    _stop_click_fx()
+    _stop_lamp_fx()
+    amber_tip_index = 0
+    amber_tip_t = 0.0
+    if amber_helper != null:
+        amber_helper.visible = false
     menu_t = 0.0
     tutorial_reset()
     if first_time:
@@ -488,6 +586,9 @@ func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void
         fade_rect.color = Color(0.02, 0.03, 0.05, 0.0)
     if hud != null:
         hud.visible = false
+        hud.amber_card_visible = false
+        hud.amber_tip = ""
+        hud.amber_pointer = {}
     _close_menu_windows()
     if actor != null:
         actor.visible = false
@@ -585,7 +686,9 @@ func _leave_menu_background() -> void:
         life.storm_amount = 0.0
         life.apply_lighting(0.0)
         life.apply_particles()
+    _amber_helper_tick(0.0)
     _flush_notices()
+    _setup_lantern_fx()
 
 
 func _ensure_amber_fox() -> void:
@@ -597,41 +700,34 @@ func _ensure_amber_fox() -> void:
     add_child(amber_fox)
     var sprite := AnimatedSprite3D.new()
     if life != null:
-        sprite.sprite_frames = life.build_creature_frames("res://assets/lobo_sheet.png")
+        sprite.sprite_frames = life.build_creature_frames("res://assets/ambar_sheet.png")
     sprite.pixel_size = 0.048
     sprite.offset = Vector2(0, 15)
     sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
     sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
     sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
     sprite.shaded = true
-    sprite.modulate = Color(1.0, 0.62, 0.26)
     sprite.play("idle_0")
     amber_fox.add_child(sprite)
-    amber_light = OmniLight3D.new()
-    amber_light.position = Vector3(0.24, 0.42, 0.0)
-    amber_light.light_color = Color(1.0, 0.55, 0.20)
-    amber_light.light_energy = 1.45
-    amber_light.omni_range = 3.0
-    amber_light.omni_attenuation = 1.2
-    amber_fox.add_child(amber_light)
-    var grad := Gradient.new()
-    grad.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
-    grad.colors = PackedColorArray([Color(1.0, 0.80, 0.38, 0.95), Color(1.0, 0.52, 0.16, 0.55), Color(1.0, 0.45, 0.12, 0.0)])
-    var tex := GradientTexture2D.new()
-    tex.gradient = grad
-    tex.fill = GradientTexture2D.FILL_RADIAL
-    tex.fill_from = Vector2(0.5, 0.5)
-    tex.fill_to = Vector2(1.0, 0.5)
-    tex.width = 64
-    tex.height = 64
-    amber_tail_glow = Sprite3D.new()
-    amber_tail_glow.texture = tex
-    amber_tail_glow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    amber_tail_glow.pixel_size = 0.016
-    amber_tail_glow.position = Vector3(0.46, 0.36, 0.02)
-    amber_tail_glow.modulate = Color(1.0, 0.68, 0.28, 0.85)
-    amber_tail_glow.shaded = false
-    amber_fox.add_child(amber_tail_glow)
+    # Halo suave en el suelo y luz de área cálida elevada: el pelaje se ve bien
+    # sin el foco naranja pegado de antes, que lo quemaba.
+    var menu_aura := _make_ground_aura(MENU_AMBER_AURA_SIZE, LIGHT_AREA_SHADOW * 0.85, Color(1.0, 0.86, 0.68))
+    amber_aura = menu_aura["node"]
+    amber_aura_mat = menu_aura["mat"]
+    amber_aura.name = "AuraMenu"
+    var fox_floor_y := _surface_floor_y(amber_fox.position.x, amber_fox.position.z)
+    amber_aura.position = Vector3(0.0, fox_floor_y + 0.02 - amber_fox.position.y, 0.0)
+    amber_fox.add_child(amber_aura)
+    var menu_light := OmniLight3D.new()
+    menu_light.name = "LuzAreaMenu"
+    menu_light.position = Vector3(0.35, 1.35, 0.85)
+    menu_light.light_color = LIGHT_AREA_COLOR
+    menu_light.light_energy = MENU_AMBER_LIGHT_ENERGY
+    menu_light.omni_range = MENU_AMBER_LIGHT_RANGE
+    menu_light.omni_attenuation = 1.0
+    menu_light.light_specular = 0.1
+    menu_light.shadow_enabled = false
+    amber_fox.add_child(menu_light)
 
 
 func _ensure_menu_fireflies() -> void:
@@ -691,12 +787,8 @@ func _menu_background_tick(delta: float) -> void:
     cam.fov = 34.0
     if rig != null:
         rig.focus([Vector3(0.0, 0.0, 1.0)], 2.2, false, delta)
-    if amber_tail_glow != null:
-        var pulse := 0.64 + 0.15 * sin(menu_t * 2.4)
-        amber_tail_glow.modulate = Color(1.0, 0.70, 0.30, pulse)
-        amber_tail_glow.scale = Vector3.ONE * (0.92 + 0.10 * sin(menu_t * 2.4))
-    if amber_light != null:
-        amber_light.light_energy = 1.35 + 0.30 * sin(menu_t * 2.4)
+    if amber_aura_mat != null:
+        amber_aura_mat.albedo_color = Color(1.0, 1.0, 1.0, LIGHT_AREA_SHADOW * 0.85 * (0.45 + 0.55 * _light_area_night()))
     amber_growl_t -= delta
     if amber_growl_t <= 0.0:
         amber_growl_t = randf_range(7.0, 12.0)
@@ -1464,6 +1556,85 @@ func make_shadow() -> MeshInstance3D:
     m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     return m
 
+# ---------- luces de área (jugador y Ámbar) ----------
+# Luz cálida tenue que ilumina al personaje y un halo circular suave en el suelo:
+# deja ver al personaje y a Ámbar en un área concreta sin puntos naranjas chillones.
+
+func _light_area_night() -> float:
+    if life == null:
+        return 0.6
+    var ph: Dictionary = life.day_phase()
+    return clampf(float(ph.get("night", 0.0)), 0.0, 1.0)
+
+
+func _make_ground_aura(size: float, alpha: float, color: Color = LIGHT_AREA_COLOR) -> Dictionary:
+    var grad := Gradient.new()
+    grad.offsets = PackedFloat32Array([0.0, 0.42, 0.78, 1.0])
+    grad.colors = PackedColorArray([
+        Color(color.r, color.g, color.b, alpha),
+        Color(color.r, color.g, color.b, alpha * 0.62),
+        Color(color.r, color.g, color.b, alpha * 0.16),
+        Color(color.r, color.g, color.b, 0.0),
+    ])
+    var tex := GradientTexture2D.new()
+    tex.gradient = grad
+    tex.fill = GradientTexture2D.FILL_RADIAL
+    tex.fill_from = Vector2(0.5, 0.5)
+    tex.fill_to = Vector2(1.0, 0.5)
+    tex.width = 128
+    tex.height = 128
+    var mat := StandardMaterial3D.new()
+    mat.albedo_texture = tex
+    mat.albedo_color = Color.WHITE
+    mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+    mat.disable_receive_shadows = true
+    var quad := QuadMesh.new()
+    quad.size = Vector2(size, size)
+    var mi := MeshInstance3D.new()
+    mi.mesh = quad
+    mi.rotation_degrees.x = -90.0
+    mi.material_override = mat
+    mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    return {"node": mi, "mat": mat}
+
+
+func _ensure_player_light() -> void:
+    if actor == null or player_light != null:
+        return
+    player_light = OmniLight3D.new()
+    player_light.name = "LuzJugador"
+    player_light.position = Vector3(0.0, 1.15, 0.0)
+    player_light.light_color = LIGHT_AREA_COLOR
+    player_light.light_energy = PLAYER_LIGHT_ENERGY
+    player_light.omni_range = PLAYER_LIGHT_RANGE
+    player_light.omni_attenuation = 1.1
+    player_light.light_specular = 0.15
+    player_light.shadow_enabled = false
+    actor.add_child(player_light)
+    var aura := _make_ground_aura(PLAYER_AURA_SIZE, LIGHT_AREA_SHADOW)
+    player_aura = aura["node"]
+    player_aura_mat = aura["mat"]
+    player_aura.name = "AuraJugador"
+    player_aura.position = Vector3(0.0, 0.02, 0.0)
+    actor.add_child(player_aura)
+
+
+func _update_player_light() -> void:
+    if player_light == null:
+        return
+    var nk := _light_area_night()
+    # El sprite mira a la cámara: la luz se acerca al lado de la cámara para
+    # iluminar la cara visible del personaje y no solo la parte de arriba.
+    var cb := Vector3(sin(yaw), 0.0, cos(yaw))
+    player_light.position = Vector3(cb.x * 0.55, 1.15, cb.z * 0.55)
+    player_light.light_energy = PLAYER_LIGHT_ENERGY * (0.45 + 0.55 * nk)
+    if player_aura_mat != null:
+        player_aura_mat.albedo_color = Color(1.0, 1.0, 1.0, LIGHT_AREA_SHADOW * (0.4 + 0.6 * nk))
+
 func apply_hero_anim(sprite: AnimatedSprite3D, anim_name: String, dir: int) -> void:
     var want := "%s_%d" % [anim_name, dir]
     if sprite.sprite_frames == null or not sprite.sprite_frames.has_animation(want):
@@ -1974,6 +2145,19 @@ func hit_fx_frames() -> SpriteFrames:
 
 func spawn_hit_fx(pos: Vector3, target_h: float, killed: bool) -> void:
     # destello de impacto sobre la criatura golpeada
+    cam_shake = maxf(cam_shake, 0.34 if killed else 0.18)
+    # Fase C: doble tajo, destello de golpe y crítico pixelfx (locales; el golpe ya viaja por red).
+    var fm = get_node_or_null("/root/FxManager")
+    var pix := false
+    if fm != null:
+        fm.play_at("double_slash", pos + Vector3(0, target_h * 0.05, 0))
+        if fm.play_at("hit_spark", pos + Vector3(0, target_h * 0.58, 0)) != null:
+            pix = true
+        if killed:
+            fm.play_at("crit_hit", pos + Vector3(0, target_h * 0.2, 0))
+    if pix:
+        return
+    # Respaldo: hoja antigua hit.png si falta la hoja pixelfx.
     var fx := AnimatedSprite3D.new()
     fx.sprite_frames = hit_fx_frames()
     fx.animation = "fx"
@@ -1988,7 +2172,6 @@ func spawn_hit_fx(pos: Vector3, target_h: float, killed: bool) -> void:
     add_child(fx)
     fx.play("fx")
     fx_list.append({"node": fx, "t": 0.2})
-    cam_shake = maxf(cam_shake, 0.34 if killed else 0.18)
 
 func poof_fx_frames() -> SpriteFrames:
     if poof_frames != null:
@@ -2008,6 +2191,11 @@ func poof_fx_frames() -> SpriteFrames:
 
 func spawn_poof_fx(pos: Vector3, target_h: float) -> void:
     # nube de polvo cuando la criatura cae al suelo (pasa a DEAD)
+    # Fase C: humo pixelfx (local, desde el evento ya sincronizado).
+    var fm = get_node_or_null("/root/FxManager")
+    if fm != null and fm.play_at("poof", pos + Vector3(0, target_h * 0.1, 0)) != null:
+        return
+    # Respaldo: hoja antigua poof.png.
     var fx := AnimatedSprite3D.new()
     fx.sprite_frames = poof_fx_frames()
     fx.animation = "poof"
@@ -2025,6 +2213,57 @@ func spawn_poof_fx(pos: Vector3, target_h: float) -> void:
 
 func _on_creature_dust(pos: Vector3, target_h: float) -> void:
     spawn_poof_fx(pos, target_h)
+
+# ---------- efectos pixelfx locales (Fase C) ----------
+
+func _stop_click_fx() -> void:
+    if click_fx != null:
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            fm.stop(click_fx)
+        click_fx = null
+
+
+func _start_click_fx(dest: Vector3) -> void:
+    _stop_click_fx()
+    var fm = get_node_or_null("/root/FxManager")
+    if fm == null:
+        return
+    fm.play_at("click_wave", dest, {"loop": false})
+    click_fx = fm.play_at("click_rune", dest, {"loop": true})
+
+
+func _stop_lamp_fx() -> void:
+    if lamp_fx.is_empty():
+        return
+    var fm = get_node_or_null("/root/FxManager")
+    for f in lamp_fx:
+        if fm != null and f != null:
+            fm.stop(f)
+    lamp_fx.clear()
+
+
+func _setup_lantern_fx() -> void:
+    if dedicated or town == null or not lamp_fx.is_empty():
+        return
+    var fm = get_node_or_null("/root/FxManager")
+    if fm == null:
+        return
+    # Braseros en bucle junto a los faroles del Camino Sur (locales y decorativos).
+    for p in [[-3.1, 15.0], [3.15, 19.9], [-3.1, 22.9]]:
+        var gx2 := float(p[0])
+        var gz2 := float(p[1])
+        var gy2 := float(ground(gx2, gz2, 0.0))
+        if is_inf(gy2):
+            gy2 = 0.0
+        var fx = fm.play_at("brazier", Vector3(gx2, gy2, gz2), {"loop": true})
+        if fx != null:
+            lamp_fx.append(fx)
+
+
+func _fx_cleanup() -> void:
+    _stop_click_fx()
+    _stop_lamp_fx()
 
 # ---------- muerte y reaparición del jugador ----------
 
@@ -2055,6 +2294,9 @@ func start_player_death() -> void:
     combat.message_color = Color("ff8a72")
     combat.message_time = 3.4
     _sfx_play("player_death", -2.0)
+    var fm = get_node_or_null("/root/FxManager")
+    if fm != null:
+        fm.play_at("disintegrate", point)
     _audio_stinger("defeat")
     if net_mode == "host":
         broadcast_own_state("DYING")
@@ -2104,6 +2346,9 @@ func _update_player_death(delta: float) -> void:
             if p >= 0.5 and not respawn_mid_done:
                 respawn_mid_done = true
                 warp_point(respawn_pos)
+                var fm = get_node_or_null("/root/FxManager")
+                if fm != null:
+                    fm.play_at("respawn_beam", point)
                 combat.hp = hp_new
                 combat.hurt_cd = 0.0
                 if life != null:
@@ -2135,6 +2380,11 @@ func local_actor_id() -> int:
     return 1
 
 func _on_loot_created(bag: Dictionary) -> void:
+    if not dedicated:
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            var bp: Vector3 = bag.get("pos", Vector3.ZERO)
+            fm.play_at("coin_spin", bp + Vector3(0, 1.55, 0), {"loop": false, "duration": 1.6})
     if net_mode == "host" and life != null:
         rpc("s2c_loot_sync", life.loot_snapshot())
         rpc("s2c_notify", "%s ha soltado botín" % str(bag.get("name", "")), Color("ffd27a"), 2.6)
@@ -2217,6 +2467,9 @@ func open_loot(bag_id: String) -> void:
     loot_open_id = bag_id
     loot_win.open(bag_id)
     _sfx_play("loot_open", -4.0)
+    var fm = get_node_or_null("/root/FxManager")
+    if fm != null:
+        fm.play_at("chest_open", bp)
     refresh(0.0)
 
 func close_loot() -> void:
@@ -2292,6 +2545,10 @@ func _local_take(bag_id: String, index: int) -> bool:
             _sfx_play("error", -4.0)
             notify("Inventario lleno: el objeto sigue en el botín", Color("ff8a72"), 3.0)
     if moved > 0:
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            var bp: Vector3 = bag.get("pos", Vector3.ZERO)
+            fm.play_at("collect_burst", bp + Vector3(0, 0.45, 0))
         life.remove_bag_if_empty(bag_id, "empty")
     return moved > 0
 
@@ -2324,6 +2581,10 @@ func _notify_take_all_client_result() -> void:
     var left: int = int(loot_batch["left"])
     loot_batch["active"] = false
     loot_batch["t"] = 0.0
+    if got > 0:
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            fm.play_at("collect_burst", point + Vector3(0, 0.45, 0))
     _notify_take_all_result(got, aureus_got, left)
 
 func _finish_batch_if_done() -> void:
@@ -2381,6 +2642,10 @@ func request_loot_take_all(bag_id: String) -> void:
             got += 1
         if moved < qty0:
             left += 1
+    if got > 0:
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            fm.play_at("collect_burst", bp + Vector3(0, 0.45, 0))
     _notify_take_all_result(got, aureus_got, left)
     life.remove_bag_if_empty(bag_id, "empty")
 
@@ -2627,7 +2892,381 @@ func click_ground_point(screen_pos: Vector2) -> Vector3:
     return best_pos
 
 
-# Desplazamiento con clic: caminar con la misma velocidad que WASD (sin correr).
+# --- Navegación del clic: rejilla de 0,5 m sobre los suelos y A* con la validez de walk() ---
+
+func _nav_ensure_grid() -> void:
+    if nav_ready or world.is_empty():
+        return
+    var min_x := INF
+    var min_z := INF
+    var max_x := -INF
+    var max_z := -INF
+    for f in world.floors:
+        min_x = minf(min_x, float(f.x))
+        min_z = minf(min_z, float(f.z))
+        max_x = maxf(max_x, float(f.X))
+        max_z = maxf(max_z, float(f.Z))
+    if is_inf(min_x) or is_inf(max_x):
+        return
+    nav_min_x = min_x
+    nav_min_z = min_z
+    nav_cols = maxi(1, int(ceil((max_x - min_x) / NAV_CELL)))
+    nav_rows = maxi(1, int(ceil((max_z - min_z) / NAV_CELL)))
+    nav_cache.resize(nav_cols * nav_rows)
+    nav_cache.fill(NAN)
+    # Rejilla fina de obstáculos (0,25 m) con sólidos y props inflados por el radio del personaje.
+    nav_rcols = nav_cols * 2
+    nav_rrows = nav_rows * 2
+    nav_blocked.resize(nav_rcols * nav_rrows)
+    nav_blocked.fill(0)
+    var pad := radius + 0.002
+    for s in world.solids:
+        _nav_mark_rect(float(s.x) - pad, float(s.X) + pad, float(s.z) - pad, float(s.Z) + pad)
+    if town != null:
+        for b in town.blockers:
+            if b.has("c"):
+                _nav_mark_circle(float(b["c"].x), float(b["c"].y), float(b["r"]) + pad)
+            else:
+                var hc: Vector2 = b["h"]
+                var bc: Vector2 = b["r2"]
+                _nav_mark_rect(bc.x - hc.x - pad, bc.x + hc.x + pad, bc.y - hc.y - pad, bc.y + hc.y + pad)
+    nav_ready = true
+
+
+func _nav_index(i: int, j: int) -> int:
+    return j * nav_cols + i
+
+
+func _nav_cell_of(x: float, z: float) -> Vector2i:
+    var i := clampi(int(floor((x - nav_min_x) / NAV_CELL)), 0, nav_cols - 1)
+    var j := clampi(int(floor((z - nav_min_z) / NAV_CELL)), 0, nav_rows - 1)
+    return Vector2i(i, j)
+
+
+func _nav_center(i: int, j: int) -> Vector2:
+    return Vector2(nav_min_x + (float(i) + 0.5) * NAV_CELL, nav_min_z + (float(j) + 0.5) * NAV_CELL)
+
+
+func _nav_mark_rect(x0: float, x1: float, z0: float, z1: float) -> void:
+    if nav_rcols <= 0 or nav_rrows <= 0:
+        return
+    var i0 := clampi(int(floor((x0 - nav_min_x - NAV_R) / NAV_R)), 0, nav_rcols - 1)
+    var i1 := clampi(int(ceil((x1 - nav_min_x - NAV_R) / NAV_R)), 0, nav_rcols - 1)
+    var j0 := clampi(int(floor((z0 - nav_min_z - NAV_R) / NAV_R)), 0, nav_rrows - 1)
+    var j1 := clampi(int(ceil((z1 - nav_min_z - NAV_R) / NAV_R)), 0, nav_rrows - 1)
+    for j in range(j0, j1 + 1):
+        var cz := nav_min_z + NAV_R + float(j) * NAV_R
+        if cz < z0 or cz > z1:
+            continue
+        for i in range(i0, i1 + 1):
+            var cx := nav_min_x + NAV_R + float(i) * NAV_R
+            if cx >= x0 and cx <= x1:
+                nav_blocked[j * nav_rcols + i] = 1
+
+
+func _nav_mark_circle(cx: float, cz: float, r: float) -> void:
+    var rr := r * r
+    var i0 := clampi(int(floor((cx - r - nav_min_x - NAV_R) / NAV_R)), 0, nav_rcols - 1)
+    var i1 := clampi(int(ceil((cx + r - nav_min_x - NAV_R) / NAV_R)), 0, nav_rcols - 1)
+    var j0 := clampi(int(floor((cz - r - nav_min_z - NAV_R) / NAV_R)), 0, nav_rrows - 1)
+    var j1 := clampi(int(ceil((cz + r - nav_min_z - NAV_R) / NAV_R)), 0, nav_rrows - 1)
+    for j in range(j0, j1 + 1):
+        var pz := nav_min_z + NAV_R + float(j) * NAV_R
+        var dz := pz - cz
+        for i in range(i0, i1 + 1):
+            var px := nav_min_x + NAV_R + float(i) * NAV_R
+            var dx := px - cx
+            if dx * dx + dz * dz <= rr:
+                nav_blocked[j * nav_rcols + i] = 1
+
+
+func _nav_raster_blocked(x: float, z: float) -> bool:
+    if nav_blocked.is_empty():
+        return false
+    var i := clampi(int(round((x - nav_min_x - NAV_R) / NAV_R)), 0, nav_rcols - 1)
+    var j := clampi(int(round((z - nav_min_z - NAV_R) / NAV_R)), 0, nav_rrows - 1)
+    return nav_blocked[j * nav_rcols + i] == 1
+
+
+# Altura del suelo pisable en un punto (el muelle tiene su propia altura).
+func _nav_center_height(x: float, z: float) -> float:
+    if town != null and town.on_dock(x, z):
+        return town.DOCK_Y
+    for f in world.floors:
+        if inside(f, x, z):
+            return level(f, x, z)
+    return INF
+
+
+func _nav_pond_at(x: float, z: float) -> bool:
+    if town == null or town.on_dock(x, z):
+        return false
+    var pond_c: Vector2 = town.POND_CENTER
+    var px: float = (x - pond_c.x) / float(town.POND_RX)
+    var pz: float = (z - pond_c.y) / float(town.POND_RZ)
+    return px * px + pz * pz < 1.1
+
+
+# Altura pisable del centro de una celda (INF si no se puede pisar); se guarda en caché.
+func _nav_cell_height(i: int, j: int) -> float:
+    var idx := _nav_index(i, j)
+    var cached: float = nav_cache[idx]
+    if not is_nan(cached):
+        return cached
+    var h := INF
+    var c := _nav_center(i, j)
+    var ch := _nav_center_height(c.x, c.y)
+    if not is_inf(ch) and not _nav_raster_blocked(c.x, c.y) and not _nav_pond_at(c.x, c.y):
+        var ok := true
+        for r in rim:
+            var rx := c.x + r.x
+            var rz := c.y + r.y
+            var rh := _nav_center_height(rx, rz)
+            if is_inf(rh) or absf(rh - ch) > max_step + 0.0001 or _nav_pond_at(rx, rz):
+                ok = false
+                break
+        if ok:
+            h = ch
+    nav_cache[idx] = h
+    return h
+
+
+# Comprobación exacta (la misma que walk()) para el destino final del clic.
+func _nav_point_height(x: float, z: float, h: float) -> float:
+    var gy := ground(x, z, h)
+    if is_inf(gy) or is_nan(gy):
+        return INF
+    if town != null and town.blocked(x, z):
+        return INF
+    for r in rim:
+        if is_inf(ground(x + r.x, z + r.y, gy)) or (town != null and town.blocked(x + r.x, z + r.y)):
+            return INF
+    return gy
+
+
+# Altura libre para muestrear un segmento del camino (rápida, con la rejilla de obstáculos).
+func _nav_fast_height(x: float, z: float, h: float) -> float:
+    if _nav_raster_blocked(x, z) or _nav_pond_at(x, z):
+        return INF
+    var gy := _nav_center_height(x, z)
+    if is_inf(gy) or absf(gy - h) > max_step + 0.0001:
+        return INF
+    for r in rim:
+        var rh := _nav_center_height(x + r.x, z + r.y)
+        if is_inf(rh) or absf(rh - gy) > max_step + 0.0001 or _nav_pond_at(x + r.x, z + r.y):
+            return INF
+    return gy
+
+
+func _nav_segment_clear(a: Vector3, b: Vector3) -> bool:
+    var d := Vector2(b.x - a.x, b.z - a.z)
+    var dist := d.length()
+    if dist <= 0.001:
+        return true
+    var count := maxi(1, ceili(dist / 0.2))
+    var prev_y := a.y
+    for k in range(1, count + 1):
+        var t := float(k) / float(count)
+        var gy := _nav_fast_height(a.x + d.x * t, a.z + d.y * t, prev_y)
+        if is_inf(gy):
+            return false
+        prev_y = gy
+    return absf(prev_y - b.y) <= max_step + 0.0001
+
+
+func _nav_nearest_valid(cell: Vector2i, max_r: int) -> Vector2i:
+    if not is_inf(_nav_cell_height(cell.x, cell.y)):
+        return cell
+    for r in range(1, max_r + 1):
+        for dj in range(-r, r + 1):
+            for di in range(-r, r + 1):
+                if maxi(absi(di), absi(dj)) != r:
+                    continue
+                var ni := cell.x + di
+                var nj := cell.y + dj
+                if ni < 0 or nj < 0 or ni >= nav_cols or nj >= nav_rows:
+                    continue
+                if not is_inf(_nav_cell_height(ni, nj)):
+                    return Vector2i(ni, nj)
+    return Vector2i(-1, -1)
+
+
+func _nav_heap_push(ids: Array, fs: Array, id: int, fval: float) -> void:
+    ids.append(id)
+    fs.append(fval)
+    var k := ids.size() - 1
+    while k > 0:
+        var parent := (k - 1) / 2
+        if float(fs[parent]) <= float(fs[k]):
+            break
+        var ti = ids[parent]
+        ids[parent] = ids[k]
+        ids[k] = ti
+        var tf = fs[parent]
+        fs[parent] = fs[k]
+        fs[k] = tf
+        k = parent
+
+
+func _nav_heap_pop(ids: Array, fs: Array) -> int:
+    var top: int = ids[0]
+    var last_id: int = ids[ids.size() - 1]
+    var last_f: float = fs[fs.size() - 1]
+    ids.pop_back()
+    fs.pop_back()
+    if not ids.is_empty():
+        ids[0] = last_id
+        fs[0] = last_f
+        var k := 0
+        var n := ids.size()
+        while true:
+            var l := k * 2 + 1
+            var r := l + 1
+            var sm := k
+            if l < n and float(fs[l]) < float(fs[sm]):
+                sm = l
+            if r < n and float(fs[r]) < float(fs[sm]):
+                sm = r
+            if sm == k:
+                break
+            var ti = ids[k]
+            ids[k] = ids[sm]
+            ids[sm] = ti
+            var tf = fs[k]
+            fs[k] = fs[sm]
+            fs[sm] = tf
+            k = sm
+    return top
+
+
+# A* sobre la rejilla. Si el destino no es pisable, termina en el punto alcanzable más cercano.
+func _nav_astar(from: Vector3, to: Vector3) -> Array:
+    _nav_ensure_grid()
+    if not nav_ready:
+        return []
+    var total := nav_cols * nav_rows
+    var start_c := _nav_cell_of(from.x, from.z)
+    if is_inf(_nav_cell_height(start_c.x, start_c.y)):
+        start_c = _nav_nearest_valid(start_c, 3)
+        if start_c.x < 0:
+            return []
+    var start_i := _nav_index(start_c.x, start_c.y)
+    var goal := Vector2(to.x, to.z)
+    var g := PackedFloat32Array()
+    g.resize(total)
+    g.fill(INF)
+    var came := PackedInt32Array()
+    came.resize(total)
+    came.fill(-1)
+    var closed := PackedByteArray()
+    closed.resize(total)
+    closed.fill(0)
+    var heap_ids: Array = []
+    var heap_f: Array = []
+    var start_center := _nav_center(start_c.x, start_c.y)
+    g[start_i] = 0.0
+    _nav_heap_push(heap_ids, heap_f, start_i, start_center.distance_to(goal))
+    var goal_idx := -1
+    var best_idx := start_i
+    var best_dist := start_center.distance_to(goal)
+    var expanded := 0
+    while not heap_ids.is_empty() and expanded < NAV_MAX_EXPAND:
+        var cur: int = _nav_heap_pop(heap_ids, heap_f)
+        if closed[cur] == 1:
+            continue
+        closed[cur] = 1
+        expanded += 1
+        var ci: int = cur % nav_cols
+        var cj: int = int(cur / nav_cols)
+        var ch := _nav_cell_height(ci, cj)
+        var cx := _nav_center(ci, cj)
+        var dgoal := cx.distance_to(goal)
+        if dgoal < best_dist:
+            best_dist = dgoal
+            best_idx = cur
+        if dgoal <= 0.55:
+            goal_idx = cur
+            break
+        for di in NAV_DIRS:
+            var ni: int = ci + di.x
+            var nj: int = cj + di.y
+            if ni < 0 or nj < 0 or ni >= nav_cols or nj >= nav_rows:
+                continue
+            var nidx := _nav_index(ni, nj)
+            if closed[nidx] == 1:
+                continue
+            var nh := _nav_cell_height(ni, nj)
+            if is_inf(nh) or absf(nh - ch) > max_step + 0.0001:
+                continue
+            var diag: bool = di.x != 0 and di.y != 0
+            if diag:
+                var h1 := _nav_cell_height(ci + di.x, cj)
+                var h2 := _nav_cell_height(ci, cj + di.y)
+                if is_inf(h1) or is_inf(h2) or absf(h1 - ch) > max_step + 0.0001 or absf(h2 - ch) > max_step + 0.0001:
+                    continue
+            var nc := _nav_center(ni, nj)
+            var step_cost := (NAV_CELL * (1.41421356 if diag else 1.0)) + absf(nh - ch) * 0.15
+            var tentative := g[cur] + step_cost
+            if tentative < g[nidx]:
+                g[nidx] = tentative
+                came[nidx] = cur
+                _nav_heap_push(heap_ids, heap_f, nidx, tentative + nc.distance_to(goal))
+    if goal_idx < 0:
+        goal_idx = best_idx
+    var cells: Array = []
+    var walk_i := goal_idx
+    var guard := 0
+    while walk_i >= 0 and guard <= total:
+        cells.append(walk_i)
+        if walk_i == start_i:
+            break
+        walk_i = came[walk_i]
+        guard += 1
+    cells.reverse()
+    if cells.is_empty() or int(cells[0]) != start_i:
+        return []
+    var pts: Array = []
+    for cidx in cells:
+        var ii: int = int(cidx) % nav_cols
+        var jj: int = int(int(cidx) / nav_cols)
+        var c2 := _nav_center(ii, jj)
+        pts.append(Vector3(c2.x, _nav_cell_height(ii, jj), c2.y))
+    return pts
+
+
+# Allana el camino con línea de visión y añade el destino exacto si se puede pisar.
+func _click_build_path() -> bool:
+    click_path = []
+    click_path_index = 0
+    var raw := _nav_astar(point, click_target)
+    if raw.is_empty():
+        click_path = [click_target]
+        return false
+    var smoothed: Array = []
+    var anchor: Vector3 = point
+    var idx := 0
+    while idx < raw.size():
+        var far := idx
+        for k in range(raw.size() - 1, idx, -1):
+            if _nav_segment_clear(anchor, raw[k]):
+                far = k
+                break
+        smoothed.append(raw[far])
+        anchor = raw[far]
+        idx = far + 1
+    var last_pt: Vector3 = smoothed[smoothed.size() - 1]
+    if Vector2(last_pt.x - click_target.x, last_pt.z - click_target.z).length() > 0.05:
+        var dest_ok := not is_inf(_nav_point_height(click_target.x, click_target.z, click_target.y))
+        if dest_ok and _nav_segment_clear(anchor, click_target):
+            smoothed.append(click_target)
+    while not smoothed.is_empty() and Vector2(smoothed[0].x - point.x, smoothed[0].z - point.z).length() < 0.05:
+        smoothed.remove_at(0)
+    click_path = smoothed
+    click_path_index = 0
+    return not click_path.is_empty()
+
+
+# Desplazamiento con clic: sigue el camino trazado a velocidad de caminar (sin correr).
 func try_click_move(screen_pos: Vector2) -> bool:
     if menu_mode or pause_open or tutorial_tour >= 0 or not player_can_act() or cam == null:
         return false
@@ -2639,19 +3278,26 @@ func try_click_move(screen_pos: Vector2) -> bool:
     if is_inf(dest.x):
         return false
     click_target = dest
-    click_move_active = true
     click_stuck_t = 0.0
+    click_repaths = 0
+    _click_build_path()
+    click_move_active = true
     overview = false
+    _start_click_fx(dest)
     return true
 
 
 func _click_move_step(delta: float) -> bool:
     if pause_open or tutorial_tour >= 0 or not player_can_act() or (chat_win != null and chat_win.is_open()) or any_modal_open():
         return false
-    var rem := Vector2(click_target.x - point.x, click_target.z - point.z)
-    var dist := rem.length()
-    if dist <= 0.01:
+    if click_path.is_empty() or click_path_index >= click_path.size():
         return false
+    var target: Vector3 = click_path[click_path_index]
+    var rem := Vector2(target.x - point.x, target.z - point.z)
+    var dist := rem.length()
+    if dist <= 0.05:
+        click_path_index += 1
+        return click_path_index < click_path.size()
     var world_dir := rem / dist
     var cam_right := Vector2(cos(yaw), -sin(yaw))
     var cam_back := Vector2(sin(yaw), cos(yaw))
@@ -2669,11 +3315,17 @@ func _click_move_step(delta: float) -> bool:
     var moved := Vector2(point.x - before.x, point.z - before.z).length()
     if moved < step * 0.35:
         click_stuck_t += delta
+        if click_stuck_t >= 0.25:
+            click_stuck_t = 0.0
+            click_repaths += 1
+            if click_repaths > 3:
+                return false
+            _click_build_path()
     else:
         click_stuck_t = 0.0
-    if click_stuck_t >= 0.35:
-        return false
-    return Vector2(click_target.x - point.x, click_target.z - point.z).length() > 0.01
+        if dist - moved <= 0.06 or step >= dist - 0.0001:
+            click_path_index += 1
+    return click_path_index < click_path.size()
 
 
 func show_dialogue_node(node: String) -> void:
@@ -3250,6 +3902,8 @@ func _physics_process(delta):
     elif click_move_active:
         if not _click_move_step(delta):
             click_move_active = false
+    if not click_move_active:
+        _stop_click_fx()
     if any_npc_window_open():
         var tp := npc_pos(talk_npc_id)
         if talk_npc_id == "" or Vector2(tp.x - point.x, tp.z - point.z).length() > TALK_REACH + 1.0:
@@ -3329,12 +3983,14 @@ func _physics_process(delta):
             _host_save_accounts()
     _bell_tick()
     _tutorial_tick(delta)
+    _amber_helper_tick(delta)
     refresh(delta)
 
 func refresh(delta: float):
     if menu_mode:
         return
     actor.position = point
+    _update_player_light()
     var alive_state: bool = combat == null or combat.state == Combat.State.ALIVE
     if look_root != null:
         var st: int = combat.state if combat != null else Combat.State.ALIVE
@@ -3454,6 +4110,14 @@ func refresh(delta: float):
             elif hud.tutorial_tour_skip_rect().has_point(mpos):
                 hud.tutorial_tour_hover = "skip"
         hud.tutorial_pointer = _tutorial_pointer_data()
+        var amber_on := amber_helper_card_on()
+        hud.amber_card_visible = amber_on
+        hud.amber_tip = ""
+        if amber_on:
+            var amber_info := amber_tip_info()
+            if not amber_info.is_empty():
+                hud.amber_tip = Texts.t(str(amber_info.get("key", "")))
+        hud.amber_pointer = amber_pointer_data() if amber_on and not any_modal_open() else {}
         if npc_win != null:
             var hl := ""
             if tutorial_active() and tutorial_tour < 0 and tutorial_step_id() == "quest" and npc_win.visible and npc_win.is_open():
@@ -3873,6 +4537,571 @@ func _update_tutorial_fx(delta: float) -> void:
                 tutorial_target_marker.modulate = Color(1, 1, 1, 0.85 + 0.15 * sin(now * 4.0))
 
 
+# ---------- Ámbar: compañero guía local ----------
+# Solo existe en este proceso y sigue al jugador local. No se envía por red ni se
+# dibuja sobre jugadores remotos: cada jugador ve únicamente su propio zorro.
+
+func amber_helper_active() -> bool:
+    return not menu_mode and not dedicated and combat != null and life != null
+
+
+func amber_helper_card_on() -> bool:
+    return amber_helper_active() and not tutorial_active() and tutorial_tour < 0 and not pause_open
+
+
+func _ensure_amber_helper() -> void:
+    if amber_helper != null:
+        return
+    amber_helper = Node3D.new()
+    amber_helper.name = "AmbarCompanero"
+    amber_helper.visible = false
+    add_child(amber_helper)
+    var sprite := AnimatedSprite3D.new()
+    if life != null:
+        sprite.sprite_frames = life.build_creature_frames("res://assets/ambar_sheet.png")
+    sprite.pixel_size = 0.044
+    sprite.offset = Vector2(0, 15)
+    sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+    sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+    sprite.shaded = true
+    sprite.play("idle_0")
+    amber_helper_sprite = sprite
+    amber_helper_anim = "idle_0"
+    amber_helper.add_child(sprite)
+    amber_helper_light = OmniLight3D.new()
+    amber_helper_light.position = Vector3(0.0, 1.15, 0.0)
+    amber_helper_light.light_color = LIGHT_AREA_COLOR
+    amber_helper_light.light_energy = AMBER_LIGHT_ENERGY
+    amber_helper_light.omni_range = AMBER_LIGHT_RANGE
+    amber_helper_light.omni_attenuation = 1.1
+    amber_helper_light.light_specular = 0.15
+    amber_helper_light.shadow_enabled = false
+    amber_helper.add_child(amber_helper_light)
+    var helper_aura := _make_ground_aura(AMBER_AURA_SIZE, LIGHT_AREA_SHADOW * 0.85, Color(1.0, 0.86, 0.68))
+    amber_helper_aura = helper_aura["node"]
+    amber_helper_aura_mat = helper_aura["mat"]
+    amber_helper_aura.name = "AuraAmbar"
+    amber_helper_aura.position = Vector3(0.0, -0.02, 0.0)
+    amber_helper.add_child(amber_helper_aura)
+    amber_helper_heart = Sprite3D.new()
+    amber_helper_heart.texture = _amber_heart_texture()
+    amber_helper_heart.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    amber_helper_heart.pixel_size = 0.024
+    amber_helper_heart.position = Vector3(0.0, 1.45, 0.0)
+    amber_helper_heart.shaded = false
+    amber_helper_heart.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    amber_helper_heart.visible = false
+    amber_helper.add_child(amber_helper_heart)
+    amber_helper_mark = Sprite3D.new()
+    amber_helper_mark.texture = _amber_mark_texture()
+    amber_helper_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    amber_helper_mark.pixel_size = 0.022
+    amber_helper_mark.position = Vector3(0.0, 1.52, 0.0)
+    amber_helper_mark.shaded = false
+    amber_helper_mark.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    amber_helper_mark.visible = false
+    amber_helper.add_child(amber_helper_mark)
+
+
+func amber_tip_info() -> Dictionary:
+    if combat == null or quests == null:
+        return {}
+    if combat.state != Combat.State.ALIVE:
+        return {"id": "respawn", "key": "amber.tip.respawn", "target": {}}
+    var qstatus: String = str(quests.status("caza_grendar"))
+    if qstatus == "none":
+        return {"id": "quest_offer", "key": "amber.tip.quest_offer", "target": {"kind": "npc", "id": "torvald"}}
+    if quests.is_ready("caza_grendar"):
+        return {"id": "quest_turnin", "key": "amber.tip.quest_turnin", "target": {"kind": "npc", "id": "torvald"}}
+    if float(combat.hp) <= maxf(1.0, float(combat.hp_max) * 0.25):
+        return {"id": "low_hp", "key": "amber.tip.low_hp", "target": {}}
+    if qstatus == "active":
+        return {"id": "quest_hunt", "key": "amber.tip.quest_hunt", "target": {"kind": "creature", "id": "orco_1"}}
+    var gkey := str(AMBER_GENERAL_TIPS[posmod(amber_tip_index, AMBER_GENERAL_TIPS.size())])
+    return {"id": "general", "key": gkey, "target": {}}
+
+
+func amber_pointer_data() -> Dictionary:
+    if cam == null or not amber_helper_card_on():
+        return {}
+    var info := amber_tip_info()
+    if info.is_empty():
+        return {}
+    var target: Dictionary = info.get("target", {})
+    if target.is_empty():
+        return {}
+    var kind := str(target.get("kind", ""))
+    if kind == "npc":
+        var nid := str(target.get("id", ""))
+        if nid != "torvald" or town == null or not town.npcs_named.has(nid):
+            return {}
+        var tp := npc_pos(nid)
+        var dist := Vector2(tp.x - point.x, tp.z - point.z).length()
+        var wp := tp + Vector3(0.0, 2.05, 0.0)
+        var nlabel := Texts.t("amber.torvald_label", {"dist": int(round(dist))})
+        return {"kind": "npc", "id": nid, "label": nlabel, "pos": cam.unproject_position(wp), "behind": cam.is_position_behind(wp), "dist": dist}
+    if kind == "creature":
+        var cid := str(target.get("id", ""))
+        if life == null or not life.creature_by_id.has(cid):
+            return {}
+        var c: Dictionary = life.creature_by_id[cid]
+        var node: Node3D = c["node"]
+        var cp: Vector3 = node.position
+        var dist2 := Vector2(cp.x - point.x, cp.z - point.z).length()
+        var wp2 := cp + Vector3(0.0, float(c.get("sprite_h", 2.0)) + 0.35, 0.0)
+        var clabel := Texts.t("amber.orc_label", {"dist": int(round(dist2))})
+        return {"kind": "creature", "id": cid, "label": clabel, "pos": cam.unproject_position(wp2), "behind": cam.is_position_behind(wp2), "dist": dist2}
+    return {}
+
+
+func amber_objective_point() -> Vector3:
+    if not amber_helper_active():
+        return Vector3.INF
+    var info := amber_tip_info()
+    var target: Dictionary = info.get("target", {})
+    if target.is_empty():
+        return Vector3.INF
+    var kind := str(target.get("kind", ""))
+    if kind == "npc":
+        var nid := str(target.get("id", ""))
+        if nid == "torvald" and town != null and town.npcs_named.has(nid):
+            return npc_pos(nid)
+        return Vector3.INF
+    if kind == "creature":
+        var cid := str(target.get("id", ""))
+        if life != null and life.creature_by_id.has(cid):
+            var c: Dictionary = life.creature_by_id[cid]
+            var node: Node3D = c["node"]
+            return node.position
+        return Vector3.INF
+    return Vector3.INF
+
+
+func _amber_row_for_dir(dir: Vector3) -> int:
+    if dir.length_squared() < 0.000001:
+        return 0
+    var cam_right := Vector3(cos(yaw), 0.0, -sin(yaw))
+    var cam_back := Vector3(sin(yaw), 0.0, cos(yaw))
+    var ang := atan2(dir.dot(cam_right), dir.dot(cam_back))
+    return posmod(int(round(ang / (PI / 4.0))), 8)
+
+
+func _amber_play(anim: String) -> void:
+    if amber_helper_sprite == null:
+        return
+    if anim != amber_helper_anim:
+        amber_helper_anim = anim
+        amber_helper_sprite.play(anim)
+
+
+func _amber_apply_anim(moving: bool, dir: Vector3, running: bool = false) -> void:
+    var row := _amber_row_for_dir(dir)
+    var anim := "idle_%d" % row
+    if moving:
+        anim = ("run_%d" if running else "walk_%d") % row
+    _amber_play(anim)
+
+
+func _amber_heart_texture() -> ImageTexture:
+    var img := Image.create(7, 6, false, Image.FORMAT_RGBA8)
+    img.fill(Color(0, 0, 0, 0))
+    var pat := [".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."]
+    for y in pat.size():
+        var line: String = pat[y]
+        for x in line.length():
+            if line[x] == "#":
+                img.set_pixel(x, y, Color(1.0, 0.78, 0.84) if (y == 1 and x == 1) else Color(1.0, 0.40, 0.52))
+    return ImageTexture.create_from_image(img)
+
+
+func _amber_mark_texture() -> ImageTexture:
+    var img := Image.create(5, 10, false, Image.FORMAT_RGBA8)
+    img.fill(Color(0, 0, 0, 0))
+    var pat := [".###.", ".###.", ".###.", ".###.", ".###.", ".###.", ".....", ".###.", ".###.", ".###."]
+    for y in pat.size():
+        var line: String = pat[y]
+        for x in line.length():
+            if line[x] == "#":
+                img.set_pixel(x, y, Color(1.0, 0.90, 0.45))
+    return ImageTexture.create_from_image(img)
+
+
+func _amber_trick_time(trick: String) -> float:
+    match trick:
+        "spin":
+            return AMBER_TRICK_SPIN
+        "jump":
+            return AMBER_TRICK_JUMP
+        "bow":
+            return AMBER_TRICK_BOW
+        "sit":
+            return AMBER_TRICK_SIT
+    return 0.0
+
+
+func _amber_scare_threat() -> Vector3:
+    if life == null:
+        return Vector3.INF
+    var best := Vector3.INF
+    var best_d := AMBER_SCARE_DIST
+    for cid in life.creature_by_id.keys():
+        var c: Dictionary = life.creature_by_id[cid]
+        if not bool(c.get("alive", false)):
+            continue
+        var node: Node3D = c.get("node")
+        if node == null or not is_instance_valid(node):
+            continue
+        var d := Vector2(node.position.x - point.x, node.position.z - point.z).length()
+        if d < best_d:
+            best_d = d
+            best = node.position
+    return best
+
+
+func _amber_start_wander(anchor: Vector3, cam_right: Vector3, cam_back: Vector3) -> bool:
+    for i in 8:
+        var off := cam_right * randf_range(-1.6, 1.2) + cam_back * randf_range(-0.3, 2.2)
+        var gx := anchor.x + off.x
+        var gz := anchor.z + off.z
+        var from_player := Vector2(gx - point.x, gz - point.z).length()
+        if from_player < 1.05 or from_player > 3.2:
+            continue
+        var g: float = ground(gx, gz, point.y)
+        if is_inf(g) or is_nan(g):
+            continue
+        amber_helper_goal = Vector3(gx, g, gz)
+        amber_helper_state = "wander"
+        amber_helper_state_t = 2.4
+        return true
+    return false
+
+
+func _amber_start_scout(obj: Vector3) -> bool:
+    var dv := Vector3(obj.x - point.x, 0.0, obj.z - point.z)
+    var dist := dv.length()
+    if dist < 2.2:
+        return false
+    var dir := dv / dist
+    for reach in [AMBER_SCOUT_DIST, 2.5, 1.7, 1.0]:
+        var gx := point.x + dir.x * float(reach)
+        var gz := point.z + dir.z * float(reach)
+        var g: float = ground(gx, gz, point.y)
+        if is_inf(g) or is_nan(g):
+            continue
+        amber_helper_goal = Vector3(gx, g, gz)
+        amber_helper_state = "scout"
+        amber_helper_state_t = AMBER_SCOUT_TIME
+        return true
+    return false
+
+
+func _amber_helper_tick(delta: float) -> void:
+    if not amber_helper_active():
+        if amber_helper != null:
+            amber_helper.visible = false
+        amber_helper_state = "follow"
+        amber_helper_state_t = 0.0
+        amber_helper_pause_t = 0.0
+        amber_helper_hop_t = 0.0
+        amber_helper_scared_t = 0.0
+        amber_helper_scare_cd = 0.0
+        amber_helper_trick = ""
+        amber_helper_trick_t = 0.0
+        amber_helper_cower = false
+        amber_helper_heart_t = 0.0
+        amber_helper_emote_t = 0.0
+        amber_helper_sfx_cd = 0.0
+        if amber_helper_heart != null:
+            amber_helper_heart.visible = false
+        if amber_helper_mark != null:
+            amber_helper_mark.visible = false
+        amber_helper_anim = ""
+        amber_helper_last_tip = ""
+        return
+    _ensure_amber_helper()
+    if amber_helper == null:
+        return
+    var was_visible := amber_helper.visible
+    amber_helper.visible = true
+    amber_tip_t += delta
+    if amber_tip_t >= AMBER_TIP_SECONDS:
+        amber_tip_t = fmod(amber_tip_t, AMBER_TIP_SECONDS)
+        amber_tip_index = (amber_tip_index + 1) % AMBER_GENERAL_TIPS.size()
+    amber_helper_anim_t += delta
+    var info := amber_tip_info()
+    var tip_id := str(info.get("id", ""))
+    if tip_id != amber_helper_last_tip:
+        amber_helper_last_tip = tip_id
+        if was_visible:
+            amber_helper_hop_t = AMBER_HOP_TIME
+            if tip_id == "quest_turnin":
+                amber_helper_heart_t = 1.4
+    var hp_now := float(combat.hp) if combat != null else 0.0
+    var took_hit := false
+    if was_visible and delta > 0.0 and amber_helper_last_hp > 0.0 and hp_now < amber_helper_last_hp - 0.5 and combat != null and combat.state == Combat.State.ALIVE:
+        took_hit = true
+    if not was_visible or delta > 0.0:
+        amber_helper_last_hp = hp_now
+    var cam_right := Vector3(cos(yaw), 0.0, -sin(yaw))
+    var cam_back := Vector3(sin(yaw), 0.0, cos(yaw))
+    var want := point - cam_right * 1.05 + cam_back * 0.12
+    var agy := point.y
+    var found: float = ground(want.x, want.z, point.y)
+    if is_inf(found):
+        want = point - cam_right * 0.55 + cam_back * 0.05
+        found = ground(want.x, want.z, point.y)
+    if not is_inf(found) and not is_nan(found):
+        agy = found
+    var anchor := Vector3(want.x, agy + 0.04, want.z)
+    var fx := amber_helper.position.x
+    var fz := amber_helper.position.z
+    var gap_anchor := Vector2(anchor.x - fx, anchor.z - fz).length()
+    var obj := amber_objective_point()
+    var has_obj := not is_inf(obj.x)
+    var player_moving := motion == "walk" or motion == "run"
+    var snapped := false
+    if delta <= 0.0 or not was_visible or amber_helper.position == Vector3.ZERO or gap_anchor > AMBER_FOLLOW_DIST:
+        amber_helper.position = anchor
+        amber_helper_ground_y = agy
+        amber_helper_state = "follow"
+        amber_helper_state_t = 0.0
+        amber_helper_pause_t = 0.0
+        amber_helper_scout_t = 1.4
+        amber_helper_wander_t = 1.6
+        amber_helper_hop_cd = 1.5
+        amber_helper_trick_cd = 2.5
+        amber_helper_trick = ""
+        amber_helper_trick_t = 0.0
+        amber_helper_scared_t = 0.0
+        amber_helper_cower = false
+        amber_helper_heart_t = 0.0
+        amber_helper_emote_t = 0.0
+        amber_helper_anim = ""
+        if amber_helper_sprite != null:
+            amber_helper_sprite.position = Vector3.ZERO
+        snapped = true
+    amber_helper_scout_t -= delta
+    amber_helper_wander_t -= delta
+    amber_helper_hop_cd -= delta
+    amber_helper_trick_cd -= delta
+    if amber_helper_scare_cd > 0.0:
+        amber_helper_scare_cd -= delta
+    if amber_helper_sfx_cd > 0.0:
+        amber_helper_sfx_cd -= delta
+    if amber_helper_heart_t > 0.0:
+        amber_helper_heart_t = maxf(0.0, amber_helper_heart_t - delta)
+    if amber_helper_emote_t > 0.0:
+        amber_helper_emote_t = maxf(0.0, amber_helper_emote_t - delta)
+    if not snapped and amber_helper_scared_t <= 0.0 and amber_helper_scare_cd <= 0.0:
+        var threat0 := _amber_scare_threat()
+        if not is_inf(threat0.x) or took_hit:
+            amber_helper_scared_t = AMBER_SCARE_TIME if not is_inf(threat0.x) else 1.4
+            amber_helper_scare_cd = AMBER_SCARE_COOLDOWN
+            amber_helper_trick = ""
+            amber_helper_trick_t = 0.0
+            amber_helper_state = "follow"
+            amber_helper_emote_t = 1.0
+            amber_helper_hop_t = AMBER_HOP_TIME
+            if amber_helper_sfx_cd <= 0.0:
+                cue_play("grunido_ambar")
+                amber_helper_sfx_cd = 3.0
+    var scared := amber_helper_scared_t > 0.0
+    if scared and not snapped:
+        amber_helper_scared_t = maxf(0.0, amber_helper_scared_t - delta)
+    var goal := anchor
+    var speed := 0.0
+    var running := false
+    if not snapped:
+        var dplayer := Vector2(point.x - fx, point.z - fz).length()
+        if scared:
+            amber_helper_trick = ""
+            amber_helper_trick_t = 0.0
+            var threat_now := _amber_scare_threat()
+            var hide := anchor
+            if not is_inf(threat_now.x):
+                var away := Vector3(point.x - threat_now.x, 0.0, point.z - threat_now.z)
+                if away.length() > 0.05:
+                    away = away.normalized()
+                else:
+                    away = -cam_back
+                var hx := point.x + away.x * 0.95
+                var hz := point.z + away.z * 0.95
+                var hg: float = ground(hx, hz, point.y)
+                if not is_inf(hg) and not is_nan(hg):
+                    hide = Vector3(hx, hg, hz)
+            amber_helper_goal = hide
+            var to_hide := Vector2(hide.x - fx, hide.z - fz).length()
+            if to_hide > 0.3:
+                goal = hide
+                speed = AMBER_RUN_SPEED + 1.0
+                running = true
+                amber_helper_cower = false
+            else:
+                amber_helper_cower = true
+        elif amber_helper_trick != "":
+            amber_helper_trick_t -= delta
+            if player_moving or amber_helper_trick_t <= 0.0:
+                amber_helper_trick = ""
+                amber_helper_trick_t = 0.0
+                amber_helper_trick_cd = AMBER_TRICK_EVERY + randf_range(0.0, 2.5)
+        else:
+            if (amber_helper_state == "wander" or amber_helper_state == "rest") and dplayer > 4.2:
+                amber_helper_state = "follow"
+            match amber_helper_state:
+                "scout":
+                    amber_helper_state_t -= delta
+                    var to_goal := Vector2(amber_helper_goal.x - fx, amber_helper_goal.z - fz).length()
+                    if amber_helper_state_t <= 0.0 or to_goal < 0.32 or dplayer > 4.6:
+                        amber_helper_state = "rest"
+                        amber_helper_pause_t = 0.65
+                        amber_helper_scout_t = AMBER_SCOUT_EVERY + randf_range(0.0, 2.0)
+                    else:
+                        goal = amber_helper_goal
+                        speed = AMBER_RUN_SPEED + 0.8
+                        running = true
+                "rest":
+                    amber_helper_pause_t -= delta
+                    if amber_helper_pause_t <= 0.0:
+                        amber_helper_state = "follow"
+                        amber_helper_wander_t = 1.2
+                "wander":
+                    amber_helper_state_t -= delta
+                    var to_goal2 := Vector2(amber_helper_goal.x - fx, amber_helper_goal.z - fz).length()
+                    if amber_helper_state_t <= 0.0 or to_goal2 < 0.22:
+                        amber_helper_state = "rest"
+                        amber_helper_pause_t = randf_range(1.0, 2.2)
+                        amber_helper_wander_t = AMBER_WANDER_EVERY + randf_range(0.0, 2.0)
+                    else:
+                        goal = amber_helper_goal
+                        speed = AMBER_WANDER_SPEED
+                _:
+                    if gap_anchor > 0.2:
+                        goal = anchor
+                        if gap_anchor > 2.3 or (player_moving and motion == "run" and gap_anchor > 0.8):
+                            speed = clampf(AMBER_RUN_SPEED + (gap_anchor - 2.3) * 2.2, AMBER_RUN_SPEED, 14.5)
+                            running = true
+                        else:
+                            speed = AMBER_TROT_SPEED
+                    if has_obj and amber_helper_scout_t <= 0.0:
+                        if _amber_start_scout(obj):
+                            goal = amber_helper_goal
+                            speed = AMBER_RUN_SPEED + 0.8
+                            running = true
+                        else:
+                            amber_helper_scout_t = 2.0
+                    elif not player_moving and amber_helper_state == "follow" and gap_anchor <= 0.35 and amber_helper_trick_cd <= 0.0 and (not has_obj or amber_helper_scout_t > 1.4):
+                        amber_helper_trick = str(AMBER_TRICKS[randi() % AMBER_TRICKS.size()])
+                        amber_helper_trick_t = _amber_trick_time(amber_helper_trick)
+                        if amber_helper_trick != "spin":
+                            amber_helper_heart_t = 1.3
+                    elif not player_moving and amber_helper_state == "follow" and (not has_obj or amber_helper_scout_t > 0.8) and gap_anchor <= 0.3 and amber_helper_wander_t <= 0.0:
+                        if _amber_start_wander(anchor, cam_right, cam_back):
+                            goal = amber_helper_goal
+                            speed = AMBER_WANDER_SPEED
+                        else:
+                            amber_helper_wander_t = 1.0
+    var moving := false
+    var move_dir := Vector3.ZERO
+    if speed > 0.0 and delta > 0.0:
+        var dv := Vector3(goal.x - fx, 0.0, goal.z - fz)
+        var dist := dv.length()
+        if dist > 0.02:
+            var dir := dv / dist
+            var step := minf(dist, speed * delta)
+            var nx := fx + dir.x * step
+            var nz := fz + dir.z * step
+            var ngy: float = ground(nx, nz, point.y)
+            if is_inf(ngy) or is_nan(ngy):
+                ngy = amber_helper_ground_y
+            amber_helper_ground_y = ngy
+            amber_helper.position.x = nx
+            amber_helper.position.z = nz
+            move_dir = dir
+            moving = step > 0.004
+    var trick := amber_helper_trick
+    if amber_helper_sprite != null:
+        amber_helper_sprite.position = Vector3.ZERO
+    if trick != "":
+        var tt := maxf(0.0, amber_helper_trick_t)
+        var tmax := maxf(0.001, _amber_trick_time(trick))
+        var prog := clampf(1.0 - tt / tmax, 0.0, 1.0)
+        match trick:
+            "spin":
+                var row := posmod(int(round(prog * TAU * 2.0 / (PI / 4.0))), 8)
+                _amber_play("run_%d" % row)
+            "jump":
+                _amber_play("run_0")
+            "bow":
+                _amber_play("idle_0")
+            "sit":
+                _amber_play("idle_0")
+    elif moving:
+        _amber_apply_anim(true, move_dir, running)
+    elif scared:
+        if amber_helper_sprite != null:
+            amber_helper_sprite.position = Vector3(0.035 * sin(amber_helper_anim_t * 55.0), 0.0, 0.0)
+        var face_dir := Vector3.ZERO
+        var thr_face := _amber_scare_threat()
+        if not is_inf(thr_face.x):
+            face_dir = Vector3(thr_face.x - amber_helper.position.x, 0.0, thr_face.z - amber_helper.position.z)
+        _amber_play("hurt_%d" % _amber_row_for_dir(face_dir))
+    else:
+        var look_dir := Vector3.ZERO
+        if has_obj and amber_helper_state == "rest":
+            look_dir = Vector3(obj.x - amber_helper.position.x, 0.0, obj.z - amber_helper.position.z)
+        _amber_apply_anim(false, look_dir)
+    if not snapped:
+        if amber_helper_hop_t > 0.0:
+            amber_helper_hop_t = maxf(0.0, amber_helper_hop_t - delta)
+        elif amber_helper_hop_cd <= 0.0 and not moving and not scared and trick == "":
+            amber_helper_hop_t = AMBER_HOP_TIME
+            amber_helper_hop_cd = AMBER_HOP_EVERY + randf_range(0.0, 2.0)
+    var hop := 0.0
+    if amber_helper_hop_t > 0.0:
+        hop = 0.17 * sin((1.0 - amber_helper_hop_t / AMBER_HOP_TIME) * PI)
+    var bob := 0.0
+    if moving:
+        bob = 0.05 * absf(sin(amber_helper_anim_t * (11.0 if running else 8.0)))
+    else:
+        bob = 0.016 * sin(amber_helper_anim_t * 2.4)
+    if trick != "":
+        var tt2 := maxf(0.0, amber_helper_trick_t)
+        var tmax2 := maxf(0.001, _amber_trick_time(trick))
+        var prog2 := clampf(1.0 - tt2 / tmax2, 0.0, 1.0)
+        match trick:
+            "spin":
+                hop += 0.07 * absf(sin(prog2 * TAU * 2.0))
+            "jump":
+                hop += 0.30 * absf(sin(prog2 * TAU))
+            "bow":
+                hop -= 0.075 * absf(sin(prog2 * TAU))
+            "sit":
+                bob = 0.012 * sin(amber_helper_anim_t * 5.0)
+    amber_helper.position.y = amber_helper_ground_y + 0.04 + bob + hop
+    if amber_helper_aura != null:
+        amber_helper_aura.position.y = amber_helper_ground_y + 0.02 - amber_helper.position.y
+    if amber_helper_light != null:
+        amber_helper_light.light_energy = AMBER_LIGHT_ENERGY * (0.45 + 0.55 * _light_area_night()) + 0.04 * sin(amber_helper_anim_t * 5.0)
+        # Igual que el jugador: la luz va hacia la cámara para que el zorro
+        # (billboard) reciba luz de frente y se vea naranja y claro de noche.
+        amber_helper_light.position = Vector3(cam_back.x * 0.5, 1.15, cam_back.z * 0.5)
+    if amber_helper_aura_mat != null:
+        amber_helper_aura_mat.albedo_color = Color(1.0, 1.0, 1.0, LIGHT_AREA_SHADOW * 0.85 * (0.4 + 0.6 * _light_area_night()))
+    if amber_helper_heart != null:
+        amber_helper_heart.visible = amber_helper_heart_t > 0.0 and not scared
+        if amber_helper_heart.visible:
+            var hp_t := amber_helper_heart_t
+            amber_helper_heart.position = Vector3(0.08 * sin(amber_helper_anim_t * 3.0), 1.45 + 0.22 * (1.2 - minf(hp_t, 1.2)), 0.0)
+            amber_helper_heart.modulate = Color(1.0, 1.0, 1.0, clampf(hp_t * 2.4, 0.0, 1.0))
+            amber_helper_heart.scale = Vector3.ONE * (0.9 + 0.18 * sin(amber_helper_anim_t * 10.0))
+    if amber_helper_mark != null:
+        amber_helper_mark.visible = (amber_helper_scared_t > 0.0 or amber_helper_emote_t > 0.0) and not snapped
+        if amber_helper_mark.visible:
+            amber_helper_mark.position = Vector3(0.04 * sin(amber_helper_anim_t * 42.0), 1.55 + 0.04 * absf(sin(amber_helper_anim_t * 22.0)), 0.0)
+            amber_helper_mark.modulate = Color(1.0, 1.0, 1.0, 1.0)
+
+
 # ---------- guardado persistente (Fase 5) ----------
 
 func saves_enabled() -> bool:
@@ -3942,6 +5171,7 @@ func _apply_save_look(saved) -> void:
 
 
 func _exit_tree() -> void:
+    _fx_cleanup()
     if saves_enabled() and combat != null and quests != null:
         save_now()
     if net_mode == "host":
@@ -6295,7 +7525,19 @@ func s2c_hit(attacker_pid: int, res: Dictionary) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_loot_sync(list: Array) -> void:
     if net_mode == "join" and life != null:
+        var known := {}
+        for bid in life.loot_bags.keys():
+            known[str(bid)] = true
         life.apply_loot_snapshot(list)
+        if not dedicated:
+            var fm = get_node_or_null("/root/FxManager")
+            if fm != null:
+                for entry in list:
+                    if entry is Dictionary:
+                        var bid_new := str(entry.get("id", ""))
+                        if bid_new != "" and not known.has(bid_new):
+                            var ep: Vector3 = entry.get("pos", Vector3.ZERO)
+                            fm.play_at("coin_spin", ep + Vector3(0, 1.55, 0), {"loop": false, "duration": 1.6})
 
 @rpc("authority", "call_remote", "reliable")
 func s2c_loot_removed(bag_id: String, reason: String) -> void:
@@ -6332,6 +7574,15 @@ func s2c_loot_grant(pickup_id: int, item_id: String, qty: int) -> void:
         _sfx_play("pickup", -2.0)
     else:
         _sfx_play("error", -4.0)
+    if moved > 0 and not bool(loot_batch["active"]):
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            var gp: Vector3 = point + Vector3(0, 0.45, 0)
+            if loot_open_id != "" and life != null:
+                var gbag: Dictionary = life.bag_by_id(loot_open_id)
+                if not gbag.is_empty() and gbag.get("pos") is Vector3:
+                    gp = (gbag["pos"] as Vector3) + Vector3(0, 0.45, 0)
+            fm.play_at("collect_burst", gp)
     if bool(loot_batch["active"]):
         if moved > 0:
             loot_batch["got"] = int(loot_batch["got"]) + 1
@@ -6496,6 +7747,9 @@ func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3,
                 close_talk()
                 abort_local_trade()
                 _sfx_play("player_death", -2.0)
+                var fm = get_node_or_null("/root/FxManager")
+                if fm != null:
+                    fm.play_at("disintegrate", point)
             combat.state = Combat.State.DYING
             combat.state_t = state_t
         elif state_code == "DEAD":
@@ -6806,9 +8060,15 @@ func apply_remote_state(pid: int, state_code: String, pname: String, pos: Vector
     if not remote_actors.has(pid):
         return
     var r: Dictionary = remote_actors[pid]
+    var was_dead: bool = bool(r.get("dead", false))
     r["state"] = state_code
     if pname != "":
         r["name"] = pname
+    if state_code == "DYING" and not was_dead:
+        var rp: Vector3 = r.get("pos", Vector3.ZERO)
+        var fm = get_node_or_null("/root/FxManager")
+        if fm != null:
+            fm.play_at("disintegrate", rp)
     if state_code == "DYING" or state_code == "DEAD":
         r["dead"] = true
         r["anim"] = "death"

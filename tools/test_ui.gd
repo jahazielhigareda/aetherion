@@ -244,13 +244,37 @@ func run_logic() -> void:
     ui.click_action("opt_fullscreen")
     ui.click_action("opt_intro")
     check(await wait_screen("intro", 2.0), "Ver introduccion abre la introduccion")
+    await process_frame
+    await process_frame
+    var fx_mgr = root.get_node_or_null("FxManager")
+    var intro_fx_ids: Array = fx_mgr.active_ids() if fx_mgr != null else []
+    var intro_fx_ok: bool = fx_mgr != null and ui.intro_fx.size() == 7 and int(fx_mgr.active_count()) == 7
+    for fid in ui.INTRO_FX_IDS:
+        if not intro_fx_ids.has(fid):
+            intro_fx_ok = false
+    check(intro_fx_ok, "introduccion muestra los 7 circulos runicos de los Primordiales")
+    check(ui.INTRO_FX_IDS.size() == ui.INTRO_BOND_COLORS.size() and ui.INTRO_FX_IDS[0] == "rune_solkar" and ui.INTRO_FX_IDS[6] == "rune_umbros", "las 7 variantes siguen el orden de los Vinculos")
+    check(ui.intro_fx_pos(0) == Vector2(400.0, 532.0) and ui.intro_fx_pos(6) == Vector2(880.0, 532.0), "circulos runicos en fila bajo los siete Vinculos")
+    var first_fx = ui.intro_fx[0] if not ui.intro_fx.is_empty() else null
+    check(first_fx != null and first_fx is Sprite2D and (first_fx as Sprite2D).scale == Vector2(0.6, 0.6) and (first_fx as Sprite2D).material is CanvasItemMaterial, "primer circulo runico en pantalla a escala 0.6 y mezcla aditiva")
     check(ui.intro_slide == 0 and ui.intro_mode == "options", "introduccion empieza en la primera diapositiva")
     ui.click_action("intro_next")
     check(ui.intro_slide == 1, "Siguiente avanza la introduccion")
     ui.click_action("intro_prev")
     check(ui.intro_slide == 0, "Anterior retrocede la introduccion")
+    ui.toggle_help(true)
+    await process_frame
+    await process_frame
+    check(ui.intro_fx.is_empty() and int(fx_mgr.active_count()) == 0, "la ayuda sobre la introduccion detiene los circulos runicos")
+    ui.toggle_help(false)
+    await process_frame
+    await process_frame
+    check(ui.intro_fx.size() == 7 and int(fx_mgr.active_count()) == 7, "al cerrar la ayuda vuelven los 7 circulos runicos")
     ui.click_action("intro_skip")
     check(await wait_screen("options", 2.0), "Saltar introduccion vuelve a opciones")
+    await process_frame
+    await process_frame
+    check(ui.intro_fx.is_empty() and int(fx_mgr.active_count()) == 0, "los circulos runicos se detienen al salir de la introduccion")
     ui.click_action("opt_reset")
     check(int(ClientOptions.get_value("sfx_volume")) == 80 and int(ClientOptions.get_value("ambience_volume")) == 70 and str(ClientOptions.get_value("resolution")) == "1280x720", "restablecer opciones vuelve a valores por defecto")
     check(absf(float(ClientOptions.get_value("ui_scale")) - 1.0) < 0.001 and bool(ClientOptions.get_value("fullscreen")) == false, "restablecer tambien escala y pantalla")
@@ -500,6 +524,9 @@ func run_logic() -> void:
     ui.characters = [{"id": 9, "name": "Nova", "level": 1, "appearance": {}, "intro_seen": 0}]
     ui.on_char_result(true, "selected", "", {"character": {"id": 9, "name": "Nova", "intro_seen": 0}})
     check(await wait_screen("intro", 2.0), "personaje nuevo abre la introduccion antes de entrar")
+    await process_frame
+    await process_frame
+    check(ui.intro_fx.size() == 7 and int(fx_mgr.active_count()) == 7, "la introduccion del personaje nuevo muestra los 7 circulos runicos")
     check(ui.intro_mode == "character" and ui.intro_char_id == 9 and ui.intro_slide == 0, "introduccion ligada al personaje nuevo")
     check(int(ui.characters[0].get("intro_seen", 0)) == 1, "la lista marca la introduccion como vista")
     check(ui.action_dict("intro_prev").is_empty(), "primera diapositiva sin boton Anterior")
@@ -512,6 +539,8 @@ func run_logic() -> void:
     await process_frame
     await process_frame
     check(ui.intro_char_id == 0 and not ui.visible, "al terminar la introduccion se entra en la partida")
+    var runes_left: bool = ui.intro_fx.size() > 0 or (fx_mgr != null and (fx_mgr.active_ids().has("rune_solkar") or fx_mgr.active_ids().has("rune_umbros")))
+    check(not runes_left, "al entrar en la partida se retiran los circulos runicos")
 
     # --- Fase E: tutorial guiado (con los disparadores reales del juego) ---
     check(scene.TUTORIAL_STEP_COUNT == 6 and scene.TUTORIAL_STEPS == ["move", "camera", "equip", "talk_torvald", "quest", "attack"], "tutorial con 6 pasos en orden")
@@ -772,6 +801,337 @@ func run_logic() -> void:
     check(tut_click_ok and scene.tutorial_step == 1 and scene.tutorial_step_id() == "camera", "caminar con clic completa el paso Muévete del tutorial (step %d, activo %s, estado %s, tour %d, pausa %s, modal %s, punto %s)" % [scene.tutorial_step, str(scene.click_move_active), str(scene.combat.state), scene.tutorial_tour, str(scene.pause_open), str(scene.any_modal_open()), str(scene.point)])
     scene.click_move_active = false
     scene.tutorial_reset()
+
+    # --- Trazado de camino del clic: rodea obstáculos en vez de quedarse bloqueado ---
+    scene.menu_mode = false
+    ui.visible = false
+    scene.close_talk()
+    scene.close_loot()
+    if scene.win != null and scene.win.visible:
+        scene.win.close()
+    scene.equip_open = false
+    scene.pause_open = false
+    scene.tutorial_reset()
+    scene.combat.set_state(0, 0.0)
+    scene.combat.hp = scene.combat.hp_max
+    scene.yaw = 0.0
+    scene.point = Vector3(-4, 0, 1)
+    scene.overview = false
+    scene.refresh(0.0)
+    var goal_f := Vector3(4, 0, 1)
+    var goal_screen: Vector2 = scene.cam.unproject_position(goal_f)
+    var fountain_click_ok: bool = scene.try_click_move(goal_screen)
+    var path_start: Array = scene.click_path.duplicate()
+    var detour := 0.0
+    for wp in path_start:
+        detour = maxf(detour, absf(float(wp.z) - 1.0))
+    for fi in 400:
+        scene._physics_process(0.05)
+        if not scene.click_move_active:
+            break
+    scene._physics_process(0.05)
+    check(fountain_click_ok and path_start.size() >= 2 and detour > 1.5, "el clic traza un camino que rodea la fuente (puntos %d, rodeo %.2f m)" % [path_start.size(), detour])
+    check(Vector2(scene.point.x - goal_f.x, scene.point.z - goal_f.z).length() < 0.2 and not scene.click_move_active, "el personaje llega bordeando la fuente sin quedarse bloqueado (%s)" % str(scene.point))
+    scene.click_move_active = false
+
+    # --- Ámbar: compañero guía local (solo lo ve el jugador local) ---
+    var amber_missing: Array = []
+    for ak in ["amber.title", "amber.tip.respawn", "amber.tip.quest_offer", "amber.tip.quest_hunt", "amber.tip.quest_turnin", "amber.tip.low_hp", "amber.tip.loot", "amber.tip.attack", "amber.tip.shop", "amber.tip.fields", "amber.torvald_label", "amber.orc_label"]:
+        if not Texts.has(ak) or Texts.is_empty_text(ak):
+            amber_missing.append(ak)
+    check(amber_missing.is_empty(), "textos de Ámbar completos en es.json (%s)" % str(amber_missing))
+    scene.menu_mode = false
+    ui.visible = false
+    scene.pause_open = false
+    scene.click_move_active = false
+    scene.equip_open = false
+    if scene.npc_win != null and scene.npc_win.visible:
+        scene.close_talk()
+    scene.tutorial_reset()
+    scene.combat.set_state(0, 0.0)
+    scene.combat.hp = scene.combat.hp_max
+    scene.quests.states.clear()
+    scene.point = Vector3(0, 0, 8)
+    scene.yaw = 0.0
+    scene.amber_tip_index = 0
+    scene.amber_tip_t = 0.0
+    scene._amber_helper_tick(0.0)
+    scene._amber_helper_tick(0.1)
+    scene.refresh(0.0)
+    check(scene.amber_helper != null and scene.amber_helper.visible and scene.amber_helper.name == "AmbarCompanero", "Ámbar aparece como compañero local en la partida")
+    check(scene.amber_helper.get_parent() == scene and scene.amber_helper.get_parent() != scene.remotes_root and not scene.remote_actors.values().has(scene.amber_helper), "el zorro es local: no pertenece a jugadores remotos ni a la red")
+    check(scene.amber_helper_light != null and scene.amber_helper_light.omni_range >= 2.6 and scene.amber_helper_light.light_energy > 0.2 and scene.amber_helper_light.light_energy <= 0.8, "luz de área de Ámbar amplia y suave (radio %.1f, energía %.2f)" % [scene.amber_helper_light.omni_range, scene.amber_helper_light.light_energy])
+    check(scene.amber_helper_aura != null and scene.amber_helper_aura.get_parent() == scene.amber_helper and scene.amber_helper_aura_mat != null and scene.amber_helper_aura_mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and absf(scene.amber_helper_aura.position.y + scene.amber_helper.position.y - (scene.amber_helper_ground_y + 0.02)) < 0.03, "halo de luz de área de Ámbar pegado al suelo")
+    check(scene.player_light != null and scene.player_light.get_parent() == scene.actor and scene.player_light.omni_range >= 3.2 and scene.player_light.light_energy > 0.2 and scene.player_light.light_energy <= 0.8, "el personaje principal tiene su luz de área (radio %.1f, energía %.2f)" % [scene.player_light.omni_range, scene.player_light.light_energy])
+    check(scene.player_aura != null and scene.player_aura.get_parent() == scene.actor and scene.player_aura_mat != null and scene.player_aura_mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and scene.player_aura.position.y > 0.0 and scene.player_aura.position.y < 0.05, "halo de luz de área del personaje en el suelo")
+    var menu_area_light := scene.amber_fox.get_node_or_null("LuzAreaMenu") as OmniLight3D if scene.amber_fox != null else null
+    check(scene.amber_aura != null and scene.amber_aura.get_parent() == scene.amber_fox and scene.amber_aura_mat != null and scene.amber_aura_mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and menu_area_light != null and menu_area_light.omni_range >= 3.0 and menu_area_light.light_energy > 0.2 and menu_area_light.light_energy <= 0.5 and menu_area_light.position.y >= 1.2 and not menu_area_light.shadow_enabled, "el zorro del menú usa luz de área suave y elevada (sin foco pegado que queme el pelaje)")
+    scene._amber_helper_tick(0.0)
+    var amber_aura_world_y: float = scene.amber_helper_aura.position.y + scene.amber_helper.position.y if scene.amber_helper_aura != null else -99.0
+    check(absf(amber_aura_world_y - (scene.amber_helper_ground_y + 0.02)) < 0.03, "el halo de Ámbar se queda en el suelo aunque el zorro salte")
+    scene._amber_helper_tick(0.0)
+    var amber_sprite: AnimatedSprite3D = null
+    for ch in scene.amber_helper.get_children():
+        if ch is AnimatedSprite3D:
+            amber_sprite = ch
+            break
+    var amber_atlas: AtlasTexture = null
+    if amber_sprite != null and amber_sprite.sprite_frames != null and amber_sprite.sprite_frames.has_animation("idle_0"):
+        amber_atlas = amber_sprite.sprite_frames.get_frame_texture("idle_0", 0) as AtlasTexture
+    check(amber_atlas != null and amber_atlas.atlas != null and amber_atlas.atlas.resource_path == "res://assets/ambar_sheet.png", "Ámbar usa su hoja propia de zorro (no la del lobo)")
+    check(amber_sprite != null and amber_sprite.modulate == Color(1.0, 1.0, 1.0), "el zorro lleva su color propio, sin teñir")
+    check(amber_atlas != null and amber_atlas.region == Rect2(0, 0, 32, 32), "la pose de reposo de Ámbar es la celda frontal 32x32")
+    var amber_gap := Vector2(scene.amber_helper.position.x - scene.point.x, scene.amber_helper.position.z - scene.point.z).length()
+    check(amber_gap > 0.6 and amber_gap < 1.6 and absf(scene.amber_helper.position.y - scene.point.y) < 0.6, "Ámbar sigue al jugador a su lado (dist %.2f, alto %.2f)" % [amber_gap, scene.amber_helper.position.y - scene.point.y])
+    check(scene.hud.amber_card_visible and scene.hud.amber_tip == Texts.t("amber.tip.quest_offer"), "tarjeta de Ámbar con el consejo de hablar con Torvald")
+    check(not scene.hud.amber_pointer.is_empty() and str(scene.hud.amber_pointer.get("kind", "")) == "npc" and str(scene.hud.amber_pointer.get("id", "")) == "torvald" and str(scene.hud.amber_pointer.get("label", "")).find("Torvald") >= 0, "Ámbar señala a Torvald con su distancia")
+    scene.quests.states["caza_grendar"] = {"status": "active", "kills": 0}
+    scene.refresh(0.0)
+    check(scene.hud.amber_tip == Texts.t("amber.tip.quest_hunt") and str(scene.hud.amber_pointer.get("id", "")) == "orco_1" and str(scene.hud.amber_pointer.get("kind", "")) == "creature", "con la misión activa Ámbar señala a Grendar en los campos")
+    scene.quests.states["caza_grendar"] = {"status": "active", "kills": 1}
+    scene.refresh(0.0)
+    check(scene.hud.amber_tip == Texts.t("amber.tip.quest_turnin") and str(scene.hud.amber_pointer.get("id", "")) == "torvald", "al derrotar a Grendar Ámbar señala de vuelta a Torvald")
+    scene.quests.states["caza_grendar"] = {"status": "active", "kills": 0}
+    scene.combat.hp = 1.0
+    scene.refresh(0.0)
+    check(scene.hud.amber_tip == Texts.t("amber.tip.low_hp") and scene.hud.amber_pointer.is_empty(), "con poca vida Ámbar avisa y no señala objetivo")
+    scene.combat.hp = scene.combat.hp_max
+    scene.quests.states["caza_grendar"] = {"status": "done", "kills": 1}
+    scene.amber_tip_index = 0
+    scene.amber_tip_t = 0.0
+    scene.refresh(0.0)
+    check(scene.hud.amber_tip == Texts.t("amber.tip.loot") and scene.hud.amber_pointer.is_empty(), "sin misión activa Ámbar da consejos generales (botín)")
+    scene._amber_helper_tick(scene.AMBER_TIP_SECONDS + 0.05)
+    scene.refresh(0.0)
+    check(scene.amber_tip_index == 1 and scene.hud.amber_tip == Texts.t("amber.tip.attack"), "Ámbar cambia de consejo cada pocos segundos")
+    scene.combat.set_state(2, 1.0)
+    scene.refresh(0.0)
+    check(scene.hud.amber_tip == Texts.t("amber.tip.respawn") and scene.hud.amber_pointer.is_empty(), "derrotado, Ámbar anima a esperar la reaparición")
+    scene.combat.set_state(0, 0.0)
+    scene.combat.hp = scene.combat.hp_max
+    scene.quests.states.clear()
+    scene.tutorial_begin("in_progress", 0)
+    scene.refresh(0.0)
+    check(not scene.hud.amber_card_visible and scene.hud.amber_tip == "" and scene.hud.amber_pointer.is_empty(), "durante el tutorial Ámbar no tapa la tarjeta del tutorial")
+    scene.tutorial_reset()
+    scene.refresh(0.0)
+    scene.equip_open = true
+    scene.refresh(0.0)
+    check(scene.hud.amber_card_visible and scene.hud.amber_pointer.is_empty(), "con una ventana modal abierta Ámbar no señala al mundo")
+    scene.equip_open = false
+    scene.yaw = 0.0
+    var far_pt := Vector3.INF
+    for cand in [Vector3(0, 0, 20), Vector3(0, 0, 22), Vector3(0, 0, -4), Vector3(0, 0, 24), Vector3(0, 0, -6)]:
+        if Vector2(cand.x - scene.point.x, cand.z - scene.point.z).length() <= 9.0:
+            continue
+        if not is_inf(scene.ground(cand.x - 1.05, cand.z + 0.12, 0.0)) and not is_inf(scene.ground(cand.x, cand.z, 0.0)):
+            far_pt = Vector3(cand.x, float(scene.ground(cand.x, cand.z, 0.0)), cand.z)
+            break
+    check(not is_inf(far_pt.x), "punto lejano libre para probar a Ámbar")
+    if not is_inf(far_pt.x):
+        scene.point = far_pt
+        scene._amber_helper_tick(0.0)
+    var amber_far := Vector2(scene.amber_helper.position.x - scene.point.x, scene.amber_helper.position.z - scene.point.z).length()
+    check(amber_far > 0.6 and amber_far < 1.6, "si Ámbar se queda lejos vuelve al lado del jugador sin perderse (dist %.2f)" % amber_far)
+    # Dinamismo: animaciones en 8 direcciones, paseo, salida al objetivo, salto y cola
+    scene.quests.states.clear()
+    scene.quests.states["caza_grendar"] = {"status": "done", "kills": 1}
+    scene.yaw = 0.0
+    scene.motion = "idle"
+    scene.point = Vector3(0, 0, 8)
+    scene._amber_helper_tick(0.0)
+    scene._amber_helper_tick(0.05)
+    check(scene.amber_helper_sprite != null and str(scene.amber_helper_sprite.animation) == scene.amber_helper_anim and scene.amber_helper_anim.begins_with("idle_"), "en reposo Ámbar usa su animación de reposo")
+    scene._amber_apply_anim(true, Vector3(1, 0, 0), false)
+    check(scene.amber_helper_anim == "walk_2" and str(scene.amber_helper_sprite.animation) == "walk_2", "Ámbar camina mirando a la derecha (fila E)")
+    scene._amber_apply_anim(true, Vector3(0, 0, -1), true)
+    check(scene.amber_helper_anim == "run_4", "Ámbar corre de espaldas (fila N)")
+    scene._amber_apply_anim(true, Vector3(0, 0, 1), false)
+    check(scene.amber_helper_anim == "walk_0", "Ámbar camina de frente (fila S)")
+    scene._amber_helper_tick(0.0)
+    var wander_from: Vector3 = scene.amber_helper.position
+    var wander_tries := 0
+    while scene.amber_helper_state != "wander" and wander_tries < 20:
+        scene.amber_helper_wander_t = 0.0
+        scene.amber_helper_state = "follow"
+        scene.amber_helper_scout_t = 0.0
+        scene._amber_helper_tick(0.05)
+        wander_tries += 1
+    check(scene.amber_helper_state == "wander" and scene.amber_helper_anim.begins_with("walk_"), "con el jugador quieto y sin objetivo Ámbar se pasea alrededor")
+    for i in 5:
+        scene._amber_helper_tick(0.05)
+    check(Vector2(scene.amber_helper.position.x - wander_from.x, scene.amber_helper.position.z - wander_from.z).length() > 0.15, "el paseo mueve de verdad a Ámbar")
+    scene.quests.states.clear()
+    scene.point = Vector3(0, 0, 8)
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_state = "follow"
+    scene.amber_helper_scout_t = 0.0
+    var scout_obj: Vector3 = scene.amber_objective_point()
+    var scout_from: Vector3 = scene.amber_helper.position
+    var dist_obj_before := Vector2(scout_obj.x - scout_from.x, scout_obj.z - scout_from.z).length()
+    scene._amber_helper_tick(0.1)
+    check(scene.amber_helper_state == "scout" and scene.amber_helper_anim.begins_with("run_"), "con objetivo Ámbar sale corriendo hacia él")
+    for i in 8:
+        scene._amber_helper_tick(0.1)
+    var scout_now: Vector3 = scene.amber_helper.position
+    var dist_obj_after := Vector2(scout_obj.x - scout_now.x, scout_obj.z - scout_now.z).length()
+    var scout_player := Vector2(scout_now.x - scene.point.x, scout_now.z - scene.point.z).length()
+    check(dist_obj_after < dist_obj_before - 0.35 and scout_player > 0.9, "Ámbar se adelanta hacia el objetivo (avance %.1f m)" % (dist_obj_before - dist_obj_after))
+    scene.amber_helper_state_t = 0.0
+    scene._amber_helper_tick(0.1)
+    check(scene.amber_helper_state == "rest" or scene.amber_helper_state == "follow", "tras la salida Ámbar se detiene y vuelve al lado del jugador")
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_anim_t = 0.0
+    scene._amber_helper_tick(0.0)
+    var amber_sprites := 0
+    for ch in scene.amber_helper.get_children():
+        if ch is Sprite3D:
+            amber_sprites += 1
+    check(amber_sprites == 2, "Ámbar usa luz de área sin focos de cola que parezcan fuego (sprites %d)" % amber_sprites)
+    scene.quests.states.clear()
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_state = "follow"
+    scene.amber_helper_scout_t = 5.0
+    scene.amber_helper_wander_t = 5.0
+    scene.amber_helper_hop_t = 0.0
+    scene.amber_helper_hop_cd = 0.0
+    scene._amber_helper_tick(0.05)
+    var hop_y0: float = scene.amber_helper.position.y
+    check(scene.amber_helper_hop_t > 0.0, "Ámbar salta de vez en cuando estando quieto")
+    scene._amber_helper_tick(0.15)
+    check(scene.amber_helper.position.y > hop_y0 + 0.04, "el salto separa a Ámbar del suelo")
+    scene.amber_helper_hop_t = 0.0
+    scene.amber_helper_hop_cd = 9.0
+    scene.quests.states["caza_grendar"] = {"status": "active", "kills": 0}
+    scene._amber_helper_tick(0.05)
+    check(scene.amber_helper_hop_t > 0.0, "Ámbar salta cuando cambia el consejo")
+    # Susto al recibir un golpe
+    scene.point = Vector3(0, 0, 8)
+    scene.motion = "idle"
+    scene.yaw = 0.0
+    scene.quests.states.clear()
+    scene.quests.states["caza_grendar"] = {"status": "done", "kills": 1}
+    scene.combat.hp = scene.combat.hp_max
+    scene.amber_helper_scare_cd = 0.0
+    scene.amber_helper_scared_t = 0.0
+    scene.amber_helper_trick = ""
+    scene.amber_helper_trick_cd = 5.0
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_wander_t = 9.0
+    scene.amber_helper_trick_cd = 9.0
+    scene._amber_helper_tick(0.1)
+    scene.combat.hp = scene.combat.hp_max - 20.0
+    scene._amber_helper_tick(0.05)
+    check(scene.amber_helper_scared_t > 0.0 and scene.amber_helper_mark.visible and scene.amber_helper_anim.begins_with("hurt_"), "si el jugador recibe un golpe Ámbar se asusta, tiembla y le sale un !")
+    scene.combat.hp = scene.combat.hp_max
+    scene._amber_helper_tick(2.0)
+    scene._amber_helper_tick(0.1)
+    check(scene.amber_helper_scared_t <= 0.0 and not scene.amber_helper_mark.visible and scene.amber_helper_anim.begins_with("idle_"), "tras el susto Ámbar se calma y vuelve a su reposo")
+    # Susto por monstruo cerca
+    scene.quests.states.clear()
+    scene.point = Vector3(0, 0, 8)
+    scene._amber_helper_tick(0.0)
+    var scare_cid := ""
+    for cid in scene.life.creature_by_id.keys():
+        var cc: Dictionary = scene.life.creature_by_id[cid]
+        if bool(cc.get("alive", false)) and cc.get("node") != null:
+            scare_cid = str(cid)
+            break
+    check(scare_cid != "", "hay una criatura viva para probar el susto")
+    if scare_cid != "":
+        var cnode: Node3D = scene.life.creature_by_id[scare_cid]["node"]
+        var old_pos: Vector3 = cnode.position
+        cnode.position = Vector3(scene.point.x + 2.0, old_pos.y, scene.point.z)
+        scene.amber_helper_scare_cd = 0.0
+        scene.amber_helper_scared_t = 0.0
+        scene.amber_helper_trick_cd = 9.0
+        scene._amber_helper_tick(0.05)
+        check(scene.amber_helper_scared_t > 0.0 and scene.amber_helper_mark.visible, "con un monstruo cerca Ámbar se asusta y le sale un !")
+        for i in 8:
+            scene._amber_helper_tick(0.1)
+        var hide_now: Vector3 = scene.amber_helper.position
+        var hide_gap := Vector2(hide_now.x - scene.point.x, hide_now.z - scene.point.z).length()
+        check(hide_now.x - scene.point.x < -0.4 and hide_gap < 1.4, "Ámbar se esconde detrás del jugador, al lado opuesto del monstruo")
+        check(scene.amber_helper_anim.begins_with("hurt_") or scene.amber_helper_anim.begins_with("run_"), "asustado corre o tiembla en vez de pasear")
+        cnode.position = old_pos
+        scene.amber_helper_scared_t = 0.0
+        scene.amber_helper_scare_cd = 9.0
+        scene.amber_helper_emote_t = 0.0
+        scene._amber_helper_tick(0.0)
+    # Trucos
+    scene.quests.states.clear()
+    scene.quests.states["caza_grendar"] = {"status": "done", "kills": 1}
+    scene.combat.hp = scene.combat.hp_max
+    scene.motion = "idle"
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_scout_t = 9.0
+    scene.amber_helper_wander_t = 9.0
+    scene.amber_helper_trick_cd = 0.0
+    scene.amber_helper_trick = ""
+    scene._amber_helper_tick(0.05)
+    check(scene.amber_helper_trick != "" and scene.amber_helper_trick_t > 0.0, "con el jugador quieto Ámbar hace un truco por su cuenta")
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_trick = "spin"
+    scene.amber_helper_trick_t = scene.AMBER_TRICK_SPIN
+    scene.amber_helper_wander_t = 9.0
+    var spin_pos: Vector3 = scene.amber_helper.position
+    scene._amber_helper_tick(0.15)
+    var spin_anim1: String = scene.amber_helper_anim
+    scene._amber_helper_tick(0.15)
+    var spin_anim2: String = scene.amber_helper_anim
+    check(spin_anim1.begins_with("run_") and spin_anim1 != spin_anim2, "Ámbar gira persiguiendo su cola (cambia de dirección)")
+    check(Vector2(scene.amber_helper.position.x - spin_pos.x, scene.amber_helper.position.z - spin_pos.z).length() < 0.05, "el giro lo hace en el sitio")
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_wander_t = 9.0
+    var base_y: float = scene.amber_helper.position.y
+    scene.amber_helper_trick = "jump"
+    scene.amber_helper_trick_t = scene.AMBER_TRICK_JUMP
+    scene.amber_helper_heart_t = 1.3
+    scene._amber_helper_tick(0.2)
+    check(scene.amber_helper.position.y > base_y + 0.15 and scene.amber_helper_anim.begins_with("run_"), "Ámbar da un salto alegre")
+    check(scene.amber_helper_heart.visible, "en los trucos tiernos sale un corazón sobre Ámbar")
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_wander_t = 9.0
+    var bow_base: float = scene.amber_helper.position.y
+    scene.amber_helper_trick = "bow"
+    scene.amber_helper_trick_t = scene.AMBER_TRICK_BOW
+    scene._amber_helper_tick(0.275)
+    check(scene.amber_helper.position.y < bow_base - 0.02 and scene.amber_helper_anim == "idle_0", "Ámbar hace una reverencia de saludo")
+    scene._amber_helper_tick(0.0)
+    scene.amber_helper_wander_t = 9.0
+    var sit_pos: Vector3 = scene.amber_helper.position
+    scene.amber_helper_trick = "sit"
+    scene.amber_helper_trick_t = scene.AMBER_TRICK_SIT
+    scene.amber_helper_heart_t = 1.3
+    scene._amber_helper_tick(0.2)
+    check(scene.amber_helper_anim == "idle_0" and scene.amber_helper_heart.visible and Vector2(scene.amber_helper.position.x - sit_pos.x, scene.amber_helper.position.z - sit_pos.z).length() < 0.05, "Ámbar se sienta tranquilo junto al jugador")
+    scene._amber_helper_tick(3.3)
+    check(scene.amber_helper_trick == "" and scene.amber_helper_trick_cd > 0.0, "al terminar el truco Ámbar descansa antes del siguiente")
+    scene.amber_helper_trick = "sit"
+    scene.amber_helper_trick_t = scene.AMBER_TRICK_SIT
+    scene.motion = "walk"
+    scene._amber_helper_tick(0.05)
+    check(scene.amber_helper_trick == "", "si el jugador se mueve Ámbar deja el truco y lo sigue")
+    scene.motion = "idle"
+    scene.quests.states.clear()
+    scene.menu_mode = true
+    scene.refresh(0.0)
+    scene._amber_helper_tick(0.1)
+    check(not scene.amber_helper.visible and not scene.amber_helper_card_on(), "en el menú Ámbar no aparece como compañero")
+    scene.menu_mode = false
+    scene.dedicated = true
+    scene._amber_helper_tick(0.1)
+    check(not scene.amber_helper.visible and not scene.amber_helper_active(), "el servidor dedicado no crea ni muestra zorro")
+    scene.dedicated = false
+    scene._amber_helper_tick(0.0)
+    scene.refresh(0.0)
+    check(scene.amber_helper.visible and scene.hud.amber_card_visible, "al volver a la partida Ámbar reaparece")
+    var prev_src := FileAccess.get_file_as_string("res://preview.gd")
+    var amber_rpc := RegEx.new()
+    amber_rpc.compile("rpc(_id)?\\([^\\n]*amber")
+    check(amber_rpc.search_all(prev_src).is_empty(), "Ámbar no se sincroniza por red (sin RPC de Ámbar)")
+    check(prev_src.find("AmbarCompanero") >= 0 and prev_src.find("remotes_root") >= 0, "Ámbar vive en el proceso local, fuera de remotes_root")
+    check(prev_src.find("lobo_sheet") < 0 and prev_src.count("ambar_sheet.png") >= 2, "el zorro del menú y el compañero usan la hoja de Ámbar, no la del lobo")
 
     # --- Menú de pausa y cerrar sesión ---
     scene.menu_mode = false

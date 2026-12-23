@@ -455,6 +455,98 @@
       {"id": "tarima_embarcadero", "surface": "madera", "priority": 60, "rect": [0.6, 47.05, 3.15, 48.45]}
     ]
   },
+  "fx": {
+    "click_wave": {
+      "file": "res://assets/fx/pixelfx/water/ripples/ripples.json",
+      "scale": 0.018, "height": 0.0, "blend": "add", "duration": 1.2, "space": "billboard", "top": true
+    },
+    "click_rune": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle/rune-circle.json",
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true
+    },
+    "rune_solkar": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-solkar/rune-circle-solkar.json",
+      "primordial": "Solkar", "element": "Luz",
+      "palette": ["#2a1c08", "#5a3e10", "#946a18", "#d0a02a", "#f4c65a", "#f4d696", "#fff0c0", "#ffffff"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "rune_sylvara": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-sylvara/rune-circle-sylvara.json",
+      "primordial": "Sylvara", "element": "Naturaleza",
+      "palette": ["#0c2010", "#184a22", "#267634", "#46a850", "#6ccf70", "#8fe08a", "#c8f4c0", "#ffffff"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "rune_ignath": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-ignath/rune-circle-ignath.json",
+      "primordial": "Ignath", "element": "Fuego",
+      "palette": ["#240808", "#58120e", "#942412", "#d0401c", "#f26a38", "#ff8a5c", "#ffc890", "#ffffff"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "rune_thalassa": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-thalassa/rune-circle-thalassa.json",
+      "primordial": "Thalassa", "element": "Agua",
+      "palette": ["#081830", "#0e2e5a", "#14508c", "#1f78c0", "#4aa4e4", "#7cc4ff", "#bce4ff", "#ffffff"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "rune_chronar": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-chronar/rune-circle-chronar.json",
+      "primordial": "Chronar", "element": "Tiempo",
+      "palette": ["#160a2c", "#32185c", "#552c94", "#7a48cc", "#a274ec", "#c9a2ff", "#e4ccff", "#ffffff"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "rune_aeralis": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-aeralis/rune-circle-aeralis.json",
+      "primordial": "Aeralis", "element": "Viento",
+      "palette": ["#0a2228", "#124a54", "#1c7884", "#2aa8b2", "#58d2d6", "#9ce8ec", "#ccf8f8", "#ffffff"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "rune_umbros": {
+      "file": "res://assets/fx/pixelfx/arcane/rune-circle-umbros/rune-circle-umbros.json",
+      "primordial": "Umbros", "element": "Sombra",
+      "palette": ["#07050c", "#150f22", "#281d3e", "#40305e", "#5e4a82", "#8a7a9c", "#b6a8c8", "#e4dcf0"],
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true, "loop": true, "screen_scale": 0.6
+    },
+    "double_slash": {
+      "file": "res://assets/fx/pixelfx/melee/double-slash/double-slash.json",
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 0.55, "space": "billboard"
+    },
+    "hit_spark": {
+      "file": "res://assets/fx/pixelfx/impacts/hit-spark/hit-spark.json",
+      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 0.45, "space": "billboard"
+    },
+    "crit_hit": {
+      "file": "res://assets/fx/pixelfx/impacts/crit-hit/crit-hit.json",
+      "scale": 0.014, "height": 0.0, "blend": "add", "duration": 0.6, "space": "billboard"
+    },
+    "coin_spin": {
+      "file": "res://assets/fx/pixelfx/pickups/coin-spin/coin-spin.json",
+      "scale": 0.016, "height": 0.0, "blend": "mix", "duration": 1.6, "space": "billboard", "screen_scale": 2.0
+    },
+    "chest_open": {
+      "file": "res://assets/fx/pixelfx/pickups/chest-open/chest-open.json",
+      "scale": 0.022, "height": 0.0, "blend": "mix", "duration": 4.2, "space": "billboard"
+    },
+    "collect_burst": {
+      "file": "res://assets/fx/pixelfx/pickups/collect-burst/collect-burst.json",
+      "scale": 0.022, "height": 0.0, "blend": "add", "duration": 1.35, "space": "billboard"
+    },
+    "poof": {
+      "file": "res://assets/fx/pixelfx/spawn/poof/poof.json",
+      "scale": 0.024, "height": 0.0, "blend": "mix", "duration": 1.2, "space": "billboard"
+    },
+    "disintegrate": {
+      "file": "res://assets/fx/pixelfx/spawn/disintegrate/disintegrate.json",
+      "scale": 0.040, "height": 0.0, "blend": "add", "duration": 2.8, "space": "billboard"
+    },
+    "respawn_beam": {
+      "file": "res://assets/fx/pixelfx/holy/holy-pillar/holy-pillar.json",
+      "scale": 0.019, "height": 0.0, "blend": "add", "duration": 3.2, "space": "billboard"
+    },
+    "brazier": {
+      "file": "res://assets/fx/pixelfx/fire/brazier/brazier.json",
+      "scale": 0.012, "height": 0.0, "blend": "mix", "duration": 3.0, "space": "billboard"
+    }
+  },
   "quests": {
     "caza_grendar": {
       "title": "La amenaza de Grendar", "npc": "torvald", "kind": "orco", "need": 1, "reward_aureus": 60,
