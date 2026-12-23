@@ -150,6 +150,311 @@
       "brokhar": "Brokhar vivía junto al lago mucho antes de que se alzara la muralla. Los niños dicen que es un monstruo; yo digo que es un guardián olvidado. Solo ataca a quien se acerca demasiado a sus orillas. Cuentan que en su juventud apartó una riada que iba a llevarse el molino. Nadie se lo agradeció, y desde entonces desconfía de la gente."
     }
   },
+  "audio": {
+    "crossfade_sec": 2.0,
+    "combat_return_fade_sec": 4.0,
+    "layer_fade_sec": 2.0,
+    "duck_db": 7.0,
+    "duck_fade_sec": 0.25,
+    "silence_min_sec": 30.0,
+    "silence_max_sec": 90.0,
+    "state_hold_sec": 3.0,
+    "boss_phase_ratios": [0.66, 0.33],
+    "default_bus": "Music",
+    "test_cue_db": -4.0,
+    "test_cues": {
+      "Music": "res://assets/sfx/audio_test_music.wav",
+      "Ambience": "res://assets/sfx/audio_test_ambience.wav",
+      "SFX": "res://assets/sfx/confirm.wav"
+    },
+    "themes": [
+      {
+        "id": "jefe_korrath", "file": "res://audio/music/jefe_korrath.ogg", "marker": "res://audio/music/jefe_korrath_marcador.wav", "loop": true,
+        "volume_db": 0.0, "bus": "Music", "category": "boss", "priority": 100,
+        "conditions": {"state": "boss"}
+      },
+      {
+        "id": "jefe_fase_1", "layer": true, "layer_group": "boss_phase", "allow_base_categories": ["boss"], "category": "boss_phase", "priority": 110,
+        "file": "res://audio/music/jefe_fase_1.ogg", "marker": "res://audio/music/jefe_fase_1_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "conditions": {"state": "boss", "boss_phase": "1"}
+      },
+      {
+        "id": "jefe_fase_2", "layer": true, "layer_group": "boss_phase", "allow_base_categories": ["boss"], "category": "boss_phase", "priority": 120,
+        "file": "res://audio/music/jefe_fase_2.ogg", "marker": "res://audio/music/jefe_fase_2_marcador.wav", "loop": true,
+        "volume_db": -4.0, "bus": "Music", "conditions": {"state": "boss", "boss_phase": "2"}
+      },
+      {
+        "id": "jefe_fase_3", "layer": true, "layer_group": "boss_phase", "allow_base_categories": ["boss"], "category": "boss_phase", "priority": 130,
+        "file": "res://audio/music/jefe_fase_3.ogg", "marker": "res://audio/music/jefe_fase_3_marcador.wav", "loop": true,
+        "volume_db": -3.0, "bus": "Music", "conditions": {"state": "boss", "boss_phase": "3"}
+      },
+      {
+        "id": "combate", "layer": true, "layer_group": "combat", "allow_base_categories": ["zone", "bruma"], "category": "combat", "priority": 90,
+        "file": "res://audio/music/combate.ogg", "marker": "res://audio/music/combate_marcador.wav", "loop": true,
+        "volume_db": -2.0, "bus": "Music", "conditions": {"state": "combat"}
+      },
+      {
+        "id": "clima_tormenta", "layer": true, "layer_group": "weather", "allow_base_categories": ["zone"], "category": "weather", "priority": 74,
+        "file": "res://audio/music/clima_tormenta.ogg", "marker": "res://audio/music/clima_tormenta_marcador.wav", "loop": true,
+        "volume_db": -4.0, "bus": "Music", "conditions": {"weather": "tormenta"}
+      },
+      {
+        "id": "clima_lluvia", "layer": true, "layer_group": "weather", "allow_base_categories": ["zone"], "category": "weather", "priority": 72,
+        "file": "res://audio/music/clima_lluvia.ogg", "marker": "res://audio/music/clima_lluvia_marcador.wav", "loop": true,
+        "volume_db": -4.0, "bus": "Music", "conditions": {"weather": "lluvia"}
+      },
+      {
+        "id": "bruma_nihkar", "file": "res://audio/music/bruma_nihkar.ogg", "marker": "res://audio/music/bruma_nihkar_marcador.wav", "loop": true,
+        "volume_db": -3.0, "bus": "Music", "category": "bruma", "priority": 80,
+        "conditions": {"zone": "bruma"}
+      },
+      {
+        "id": "intro_historia", "file": "res://audio/music/intro_historia.ogg", "marker": "res://audio/music/intro_historia_marcador.wav", "loop": true,
+        "volume_db": -3.0, "bus": "Music", "category": "state", "priority": 65,
+        "conditions": {"state": "intro"}
+      },
+      {
+        "id": "menu_principal", "file": "res://audio/music/menu_principal.ogg", "marker": "res://audio/music/menu_principal_marcador.wav", "loop": true,
+        "volume_db": -4.0, "bus": "Music", "category": "state", "priority": 60,
+        "conditions": {"state": "menu"}
+      },
+      {
+        "id": "personajes", "file": "res://audio/music/personajes.ogg", "marker": "res://audio/music/personajes_marcador.wav", "loop": true,
+        "volume_db": -4.0, "bus": "Music", "category": "state", "priority": 60,
+        "conditions": {"state": "characters"}
+      },
+      {
+        "id": "tutorial", "file": "res://audio/music/tutorial.ogg", "marker": "res://audio/music/tutorial_marcador.wav", "loop": true,
+        "volume_db": -6.0, "bus": "Music", "category": "state", "priority": 60,
+        "conditions": {"state": "tutorial"}
+      },
+      {
+        "id": "valdoria_dia", "file": "res://audio/music/valdoria_dia.ogg", "marker": "res://audio/music/valdoria_dia_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "category": "zone", "priority": 50, "exploration": true,
+        "conditions": {"zone": "valdoria", "time": "day"}
+      },
+      {
+        "id": "valdoria_noche", "file": "res://audio/music/valdoria_noche.ogg", "marker": "res://audio/music/valdoria_noche_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "category": "zone", "priority": 50, "exploration": true,
+        "conditions": {"zone": "valdoria", "time": "night"}
+      },
+      {
+        "id": "verdan_dia", "file": "res://audio/music/verdan_dia.ogg", "marker": "res://audio/music/verdan_dia_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "category": "zone", "priority": 50, "exploration": true,
+        "conditions": {"zone": "verdan", "time": "day"}
+      },
+      {
+        "id": "verdan_noche", "file": "res://audio/music/verdan_noche.ogg", "marker": "res://audio/music/verdan_noche_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "category": "zone", "priority": 50, "exploration": true,
+        "conditions": {"zone": "verdan", "time": "night"}
+      },
+      {
+        "id": "pinar_dia", "file": "res://audio/music/pinar_dia.ogg", "marker": "res://audio/music/pinar_dia_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "category": "zone", "priority": 50, "exploration": true,
+        "conditions": {"zone": "pinar", "time": "day"}
+      },
+      {
+        "id": "pinar_noche", "file": "res://audio/music/pinar_noche.ogg", "marker": "res://audio/music/pinar_noche_marcador.wav", "loop": true,
+        "volume_db": -5.0, "bus": "Music", "category": "zone", "priority": 50, "exploration": true,
+        "conditions": {"zone": "pinar", "time": "night"}
+      }
+    ],
+    "stingers": {
+      "victory": {
+        "id": "victory", "file": "res://audio/music/victoria.ogg", "marker": "res://audio/music/victoria_marcador.wav",
+        "loop": false, "volume_db": -1.0, "bus": "Music", "duration_sec": 5.0
+      },
+      "defeat": {
+        "id": "defeat", "file": "res://audio/music/derrota.ogg", "marker": "res://audio/music/derrota_marcador.wav",
+        "loop": false, "volume_db": -2.0, "bus": "Music", "duration_sec": 3.0
+      }
+    },
+    "ambience": {
+      "fade_sec": 1.5,
+      "thunder": {
+        "id": "trueno", "file": "res://audio/ambience/trueno.ogg", "marker": "res://audio/ambience/trueno_marcador.wav",
+        "loop": false, "volume_db": -3.0, "bus": "Ambience", "delay_sec": 0.25
+      },
+      "sources": [
+        {
+          "id": "fuente", "file": "res://audio/ambience/fuente.ogg", "marker": "res://audio/ambience/fuente_marcador.wav",
+          "volume_db": -2.0, "bus": "Ambience", "pos": [0.0, 1.5, 1.0], "max_distance": 24.0, "unit_size": 4.0,
+          "conditions": {"state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "herreria", "file": "res://audio/ambience/herreria.ogg", "marker": "res://audio/ambience/herreria_marcador.wav",
+          "volume_db": -3.0, "bus": "Ambience", "pos": [-11.5, 1.6, -5.8], "max_distance": 22.0, "unit_size": 3.5,
+          "conditions": {"state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "molino", "file": "res://audio/ambience/molino.ogg", "marker": "res://audio/ambience/molino_marcador.wav",
+          "volume_db": -4.0, "bus": "Ambience", "pos": [14.5, 4.0, 42.5], "max_distance": 34.0, "unit_size": 5.0,
+          "conditions": {"state": ["explore", "combat", "boss", "tutorial"]}
+        }
+      ],
+      "loops": [
+        {
+          "id": "valdoria_voces", "file": "res://audio/ambience/valdoria_voces.ogg", "marker": "res://audio/ambience/valdoria_voces_marcador.wav",
+          "volume_db": -10.0, "bus": "Ambience",
+          "conditions": {"zone": "valdoria", "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "valdoria_campana", "file": "res://audio/ambience/valdoria_campana.ogg", "marker": "res://audio/ambience/valdoria_campana_marcador.wav",
+          "volume_db": -6.0, "bus": "Ambience",
+          "conditions": {"zone": "valdoria", "dawn": "1", "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "campos_viento", "file": "res://audio/ambience/campos_viento.ogg", "marker": "res://audio/ambience/campos_viento_marcador.wav",
+          "volume_db": -9.0, "bus": "Ambience",
+          "conditions": {"zone": "verdan", "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "campos_aves", "file": "res://audio/ambience/campos_aves.ogg", "marker": "res://audio/ambience/campos_aves_marcador.wav",
+          "volume_db": -8.0, "bus": "Ambience",
+          "conditions": {"zone": "verdan", "time": "day", "weather": ["soleado", "nublado", "neblina", "nieve"], "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "campos_grillos", "file": "res://audio/ambience/campos_grillos.ogg", "marker": "res://audio/ambience/campos_grillos_marcador.wav",
+          "volume_db": -8.0, "bus": "Ambience",
+          "conditions": {"zone": "verdan", "time": "night", "weather": ["soleado", "nublado", "neblina", "nieve"], "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "pinar_hojas", "file": "res://audio/ambience/pinar_hojas.ogg", "marker": "res://audio/ambience/pinar_hojas_marcador.wav",
+          "volume_db": -8.0, "bus": "Ambience",
+          "conditions": {"zone": "pinar", "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "pinar_crujidos", "file": "res://audio/ambience/pinar_crujidos.ogg", "marker": "res://audio/ambience/pinar_crujidos_marcador.wav",
+          "volume_db": -12.0, "bus": "Ambience",
+          "conditions": {"zone": "pinar", "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "pinar_buhos", "file": "res://audio/ambience/pinar_buhos.ogg", "marker": "res://audio/ambience/pinar_buhos_marcador.wav",
+          "volume_db": -6.0, "bus": "Ambience",
+          "conditions": {"zone": "pinar", "time": "night", "weather": ["soleado", "nublado", "neblina", "nieve"], "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "lluvia_gotas", "file": "res://audio/ambience/lluvia_gotas.ogg", "marker": "res://audio/ambience/lluvia_gotas_marcador.wav",
+          "volume_db": -4.0, "bus": "Ambience",
+          "conditions": {"zone": ["valdoria", "verdan", "pinar"], "weather": ["lluvia", "tormenta"], "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "lluvia_charcos", "file": "res://audio/ambience/lluvia_charcos.ogg", "marker": "res://audio/ambience/lluvia_charcos_marcador.wav",
+          "volume_db": -8.0, "bus": "Ambience",
+          "conditions": {"zone": ["valdoria", "verdan", "pinar"], "weather": ["lluvia", "tormenta"], "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "bruma_silencio", "file": "res://audio/ambience/bruma_silencio.ogg", "marker": "res://audio/ambience/bruma_silencio_marcador.wav",
+          "volume_db": -5.0, "bus": "Ambience",
+          "conditions": {"zone": "bruma", "state": ["explore", "combat", "boss", "tutorial"]}
+        },
+        {
+          "id": "bruma_susurros", "file": "res://audio/ambience/bruma_susurros.ogg", "marker": "res://audio/ambience/bruma_susurros_marcador.wav",
+          "volume_db": -7.0, "bus": "Ambience",
+          "conditions": {"zone": "bruma", "state": ["explore", "combat", "boss", "tutorial"]}
+        }
+      ]
+    },
+    "motifs": [
+      {"id": "solkar", "name": "Solkar", "element": "Luz", "note_names": ["C5", "E5", "G5", "C6"], "notes": [523.25, 659.25, 783.99, 1046.50], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"},
+      {"id": "sylvara", "name": "Sylvara", "element": "Naturaleza", "note_names": ["D5", "F#5", "A5", "D6"], "notes": [587.33, 739.99, 880.00, 1174.66], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"},
+      {"id": "ignath", "name": "Ignath", "element": "Fuego", "note_names": ["A4", "C#5", "E5", "A5"], "notes": [440.00, 554.37, 659.25, 880.00], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"},
+      {"id": "thalassa", "name": "Thalassa", "element": "Agua", "note_names": ["E5", "G#5", "B5", "E6"], "notes": [659.25, 830.61, 987.77, 1318.51], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"},
+      {"id": "chronar", "name": "Chronar", "element": "Tiempo", "note_names": ["G4", "D5", "G5", "B5"], "notes": [392.00, 587.33, 783.99, 987.77], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"},
+      {"id": "aeralis", "name": "Aeralis", "element": "Viento", "note_names": ["F5", "A5", "C6", "F6"], "notes": [698.46, 880.00, 1046.50, 1396.91], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"},
+      {"id": "umbros", "name": "Umbros", "element": "Sombra", "note_names": ["B4", "D5", "F#5", "B5"], "notes": [493.88, 587.33, 739.99, 987.77], "note_sec": 0.42, "volume_db": -4.0, "bus": "Music"}
+    ]
+  },
+  "sfx": {
+    "bus": "SFX",
+    "ui_bus": "UI",
+    "marker_suffix": "_marcador",
+    "cues": {
+      "ataque_arma": {"volume_db": -3.0},
+      "ataque_daga": {"volume_db": -4.0, "pitch": 1.22, "pitch_var": 0.08},
+      "ataque_espada_hierro": {"volume_db": -3.0, "pitch": 1.0},
+      "ataque_lanza": {"volume_db": -4.0, "pitch": 0.86},
+      "ataque_espada_acero": {"volume_db": -2.5, "pitch": 1.06},
+      "ataque_baston_arcano": {"volume_db": -3.0},
+      "ataque_mazo": {"volume_db": -1.5, "pitch": 0.95},
+      "ataque_hacha_guerra": {"volume_db": -1.5, "pitch": 0.76},
+      "impacto_arma": {"volume_db": -1.0},
+      "impacto_magico": {"volume_db": -2.0},
+      "impacto_mazo": {"volume_db": -1.0},
+      "equipar": {"volume_db": -6.0},
+      "guardar": {"volume_db": -7.0},
+      "monedas_recibir": {"sound": "aureus", "volume_db": -2.0},
+      "monedas_pagar": {"volume_db": -4.0},
+      "ventana_abrir": {"volume_db": -8.0},
+      "ventana_cerrar": {"volume_db": -8.0},
+      "cursor_click": {"sound": "click", "volume_db": -13.0, "pitch_var": 0.04},
+      "campanario": {"volume_db": -2.0},
+      "grunido_lobo": {"volume_db": -5.0},
+      "grunido_goblin": {"volume_db": -5.0},
+      "grunido_orco": {"volume_db": -4.5},
+      "grunido_trol": {"volume_db": -4.0},
+      "grunido_jefe": {"volume_db": -2.5},
+      "grunido_criatura": {"volume_db": -6.0},
+      "grunido_ambar": {"volume_db": -9.0}
+    },
+    "weapons": {
+      "daga": "ataque_daga",
+      "espada_hierro": "ataque_espada_hierro",
+      "lanza": "ataque_lanza",
+      "espada_acero": "ataque_espada_acero",
+      "baston_arcano": "ataque_baston_arcano",
+      "mazo": "ataque_mazo",
+      "hacha_guerra": "ataque_hacha_guerra"
+    },
+    "default_weapon": "ataque_arma",
+    "impacts": {"default": "impacto_arma", "baston_arcano": "impacto_magico", "mazo": "impacto_mazo"},
+    "creature_kinds": {"default": "grunido_criatura", "lobo": "grunido_lobo", "goblin": "grunido_goblin", "orco": "grunido_orco", "trol": "grunido_trol", "jefe": "grunido_jefe"}
+  },
+  "footsteps": {
+    "default_surface": "hierba",
+    "cache_cell_size": 0.5,
+    "bus": "SFX",
+    "max_distance": 15.0,
+    "pitch_variation": 0.05,
+    "volume_variation_db": 1.0,
+    "run_boost_db": 2.0,
+    "min_gap": 0.06,
+    "support_frames": {"walk": [1, 3], "run": [1, 3]},
+    "weather": {"wet_threshold": 0.30, "storm_wet_factor": 0.35, "puddle_threshold": 0.35},
+    "wet_layer": {"volume_db": -7.0, "samples": ["step_mojado_1", "step_mojado_2", "step_mojado_3", "step_mojado_4"]},
+    "puddle": {"volume_db": -3.5, "samples": ["step_charco_1", "step_charco_2", "step_charco_3", "step_charco_4"]},
+    "mount": {"volume_db": -4.0, "beats": 2, "beat_gap": 0.085, "samples": ["step_casco_1", "step_casco_2", "step_casco_3", "step_casco_4"]},
+    "heavy_gear": {"volume_db": -12.0, "min_gap": 0.14, "min_pieces": 1, "items": ["coraza_placas", "yelmo_hierro", "yelmo_alba", "grebas_placas", "escudo_acero", "escudo_torre", "espada_acero", "hacha_guerra", "mazo", "talisman_hierro"], "samples": ["step_tintineo_1", "step_tintineo_2", "step_tintineo_3"]},
+    "surfaces": {
+      "hierba": {"name": "Hierba", "color": "#4f8a4a", "volume_db": -6.0, "samples": ["step_hierba_1", "step_hierba_2", "step_hierba_3", "step_hierba_4", "step_hierba_5"]},
+      "tierra": {"name": "Tierra", "color": "#9a7348", "volume_db": -5.0, "samples": ["step_tierra_1", "step_tierra_2", "step_tierra_3", "step_tierra_4", "step_tierra_5"]},
+      "piedra": {"name": "Piedra", "color": "#9aa0a8", "volume_db": -3.0, "samples": ["step_piedra_1", "step_piedra_2", "step_piedra_3", "step_piedra_4", "step_piedra_5"]},
+      "madera": {"name": "Madera", "color": "#c08a4e", "volume_db": -3.5, "samples": ["step_madera_1", "step_madera_2", "step_madera_3", "step_madera_4", "step_madera_5"]},
+      "barro": {"name": "Barro", "color": "#5d4630", "volume_db": -5.0, "samples": ["step_barro_1", "step_barro_2", "step_barro_3", "step_barro_4", "step_barro_5"]},
+      "agua_poco_profunda": {"name": "Agua poco profunda", "color": "#3f93b5", "volume_db": -4.0, "samples": ["step_agua_poco_profunda_1", "step_agua_poco_profunda_2", "step_agua_poco_profunda_3", "step_agua_poco_profunda_4", "step_agua_poco_profunda_5"]}
+    },
+    "zones": [
+      {"id": "pradera_camino_sur", "surface": "hierba", "priority": 10, "rect": [-30, 14, 30, 26]},
+      {"id": "campos_sur", "surface": "hierba", "priority": 10, "rect": [-30, 26, 30, 70]},
+      {"id": "camino_sur_campos", "surface": "tierra", "priority": 20, "polygon": [[-1.2, 26.2], [-1.2, 42.5], [1.2, 42.5], [1.2, 26.2]]},
+      {"id": "camino_estanque", "surface": "tierra", "priority": 20, "polygon": [[-0.808, 42.764], [0.792, 47.664], [2.408, 47.136], [0.808, 42.236]]},
+      {"id": "camino_molino", "surface": "tierra", "priority": 20, "polygon": [[-0.007, 43.35], [11.393, 43.45], [11.407, 41.75], [0.007, 41.65]]},
+      {"id": "camino_torre", "surface": "tierra", "priority": 20, "polygon": [[-0.176, 41.72], [-16.576, 45.42], [-16.224, 46.98], [0.176, 43.28]]},
+      {"id": "camino_norte", "surface": "tierra", "priority": 20, "polygon": [[-0.7, 42.475], [-1.3, 59.475], [0.1, 59.525], [0.7, 42.525]]},
+      {"id": "camino_huerto", "surface": "tierra", "priority": 20, "polygon": [[9.847, 44.142], [18.247, 57.742], [19.353, 57.058], [10.953, 43.458]]},
+      {"id": "parcela_1", "surface": "tierra", "priority": 20, "rect": [-28, 54, -22, 59]},
+      {"id": "parcela_2", "surface": "tierra", "priority": 20, "rect": [20, 55.2, 26, 60.2]},
+      {"id": "parcela_3", "surface": "tierra", "priority": 20, "rect": [1, 60, 5.5, 64.5]},
+      {"id": "estanque", "surface": "agua_poco_profunda", "priority": 30, "polygon": [[10.6, 47.5], [10.375, 48.551], [9.721, 49.498], [8.704, 50.251], [7.421, 50.734], [6.0, 50.9], [4.579, 50.734], [3.296, 50.251], [2.279, 49.498], [1.625, 48.551], [1.4, 47.5], [1.625, 46.449], [2.279, 45.502], [3.296, 44.749], [4.579, 44.266], [6.0, 44.1], [7.421, 44.266], [8.704, 44.749], [9.721, 45.502], [10.375, 46.449]]},
+      {"id": "escalera_norte", "surface": "piedra", "priority": 40, "rect": [-4, -13, 4, -10]},
+      {"id": "plaza_mayor", "surface": "piedra", "priority": 40, "rect": [-14, -10, 14, 14]},
+      {"id": "camino_sur", "surface": "piedra", "priority": 40, "rect": [-4, 14, 4, 26]},
+      {"id": "muralla_oeste", "surface": "piedra", "priority": 45, "rect": [-14, 13.2, -4.1, 14.3]},
+      {"id": "muralla_este", "surface": "piedra", "priority": 45, "rect": [4.1, 13.2, 14, 14.3]},
+      {"id": "terraza_campanario", "surface": "madera", "priority": 50, "rect": [-14, -25, 14, -13]},
+      {"id": "tarima_embarcadero", "surface": "madera", "priority": 60, "rect": [0.6, 47.05, 3.15, 48.45]}
+    ]
+  },
   "quests": {
     "caza_grendar": {
       "title": "La amenaza de Grendar", "npc": "torvald", "kind": "orco", "need": 1, "reward_aureus": 60,

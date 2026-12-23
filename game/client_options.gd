@@ -1,8 +1,8 @@
 extends RefCounted
 # Opciones locales del cliente (Fase B): se guardan en user://client_options.json,
-# nunca en la base SQLite de cuentas y nunca con contraseñas. Incluye volúmenes con
-# buses de audio preparados ("Music" y "SFX"), pantalla, calidad HD-2D, escala de
-# interfaz, última cuenta recordada y servidores recientes.
+# nunca en la base SQLite de cuentas y nunca con contraseñas. Incluye volúmenes de
+# música, ambiente y efectos (buses "Music", "Ambience", "SFX" y "UI"), pantalla,
+# calidad HD-2D, escala de interfaz, última cuenta recordada y servidores recientes.
 
 const PATH_DEFAULT := "user://client_options.json"
 const RESOLUTIONS := ["1280x720", "1600x900", "1920x1080"]
@@ -11,6 +11,7 @@ const MAX_RECENT := 5
 const DEFAULTS := {
     "sfx_volume": 80,
     "music_volume": 60,
+    "ambience_volume": 70,
     "fullscreen": false,
     "resolution": "1280x720",
     "hd2d_quality": 2,
@@ -58,6 +59,7 @@ static func _sanitize(raw: Dictionary) -> Dictionary:
     var out := defaults()
     out["sfx_volume"] = _sanitize_int(raw.get("sfx_volume", out["sfx_volume"]), 0, 100, int(out["sfx_volume"]))
     out["music_volume"] = _sanitize_int(raw.get("music_volume", out["music_volume"]), 0, 100, int(out["music_volume"]))
+    out["ambience_volume"] = _sanitize_int(raw.get("ambience_volume", out["ambience_volume"]), 0, 100, int(out["ambience_volume"]))
     out["fullscreen"] = bool(raw.get("fullscreen", out["fullscreen"])) if typeof(raw.get("fullscreen", out["fullscreen"])) == TYPE_BOOL else bool(out["fullscreen"])
     var res := str(raw.get("resolution", out["resolution"]))
     out["resolution"] = res if RESOLUTIONS.has(res) else str(out["resolution"])
@@ -213,13 +215,18 @@ static func remember_server(host: String, port: int) -> void:
 # ---------- audio ----------
 
 static func ensure_buses() -> void:
-    for bus_name in ["Music", "SFX"]:
+    # Master (0) siempre existe. UI es hija de SFX para que sus sonidos suenen igual
+    # que antes y sigan el deslizador de Efectos; Música y Ambiente van a Master.
+    for bus_name in ["Music", "Ambience", "SFX", "UI"]:
         if AudioServer.get_bus_index(bus_name) >= 0:
             continue
         var idx := AudioServer.bus_count
         AudioServer.add_bus(idx)
         AudioServer.set_bus_name(idx, bus_name)
-        AudioServer.set_bus_send(idx, "Master")
+        AudioServer.set_bus_send(idx, "SFX" if bus_name == "UI" else "Master")
+    var ui_idx := AudioServer.get_bus_index("UI")
+    if ui_idx >= 0 and AudioServer.get_bus_send(ui_idx) != "SFX":
+        AudioServer.set_bus_send(ui_idx, "SFX")
 
 
 static func apply_audio() -> void:
@@ -227,6 +234,7 @@ static func apply_audio() -> void:
     ensure_buses()
     _apply_bus_volume("SFX", int(data.get("sfx_volume", 80)))
     _apply_bus_volume("Music", int(data.get("music_volume", 60)))
+    _apply_bus_volume("Ambience", int(data.get("ambience_volume", 70)))
 
 
 static func _apply_bus_volume(bus_name: String, volume: int) -> void:

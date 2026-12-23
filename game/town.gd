@@ -7,6 +7,8 @@ const GameData = preload("res://game_data.gd")
 const POND_CENTER := Vector2(6.0, 47.5)
 const POND_RX := 4.6
 const POND_RZ := 3.4
+const DOCK_RECT := Rect2(0.62, 47.12, 2.5, 1.16)
+const DOCK_Y := 0.275
 
 const WALLS := {
 	"Campanario": ["stone", Color(0.95, 0.9, 0.8), 0.4],
@@ -102,6 +104,7 @@ var puddle_mat: ShaderMaterial
 var mist_mat: StandardMaterial3D
 var ground_mats: Array = []
 var puddle_pts: Array = []
+var puddle_shapes: Array = []
 var mists: Array = []
 var splashes: GPUParticles3D
 var snowman: Node3D
@@ -118,6 +121,8 @@ func setup(p_world: Dictionary, p_geometry: Node3D, p_life) -> void:
 	geometry = p_geometry
 	life = p_life
 	rng.seed = 20261222
+	puddle_pts.clear()
+	puddle_shapes.clear()
 	window_mat = StandardMaterial3D.new()
 	window_mat.albedo_color = Color("233348")
 	window_mat.roughness = 0.25
@@ -619,7 +624,7 @@ func place_puddles(root: Node3D, floor_index: int, count: int) -> void:
 		tries += 1
 		var x := rng.randf_range(f.x + 0.9, f.X - 0.9)
 		var z := rng.randf_range(f.z + 0.9, f.Z - 0.9)
-		if blocked(x, z):
+		if blocked(x, z) or on_dock(x, z):
 			continue
 		var ok := true
 		for p in puddle_pts:
@@ -637,16 +642,31 @@ func place_puddles(root: Node3D, floor_index: int, count: int) -> void:
 		puddle_pts.append(Vector2(x, z))
 		var rx := rng.randf_range(0.7, 1.55)
 		var rz := rng.randf_range(0.5, 1.05)
+		var rot := rng.randf() * TAU
+		puddle_shapes.append({"pos": Vector2(x, z), "rx": rx, "rz": rz, "rot": rot, "y": float(f.y), "floor": floor_index})
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(rx * 2.0, rz * 2.0)
 		var m := MeshInstance3D.new()
 		m.mesh = pm
 		m.material_override = puddle_mat
 		m.position = Vector3(x, float(f.y) + 0.022, z)
-		m.rotation.y = rng.randf() * TAU
+		m.rotation.y = rot
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(m)
 		n += 1
+
+# Charco del clima bajo (x, z); si se da y, exige estar en el mismo piso.
+func puddle_at(x: float, z: float, y: float = NAN) -> bool:
+	for s in puddle_shapes:
+		if not is_nan(y) and absf(y - float(s["y"])) > 0.6:
+			continue
+		var d := (Vector2(x, z) - (s["pos"] as Vector2)).rotated(float(s["rot"]))
+		var nx := d.x / float(s["rx"])
+		var nz := d.y / float(s["rz"])
+		if nx * nx + nz * nz <= 1.0:
+			return true
+	return false
+
 
 func add_snowman(x: float, z: float, rot_y: float) -> void:
 	var n := Node3D.new()
@@ -734,7 +754,7 @@ func pond_uv(x: float, z: float) -> Vector2:
 	return Vector2((x - POND_CENTER.x) / POND_RX, (z - POND_CENTER.y) / POND_RZ)
 
 func blocked(x: float, z: float) -> bool:
-	if pond_uv(x, z).length_squared() < 1.1:
+	if not on_dock(x, z) and pond_uv(x, z).length_squared() < 1.1:
 		return true
 	for b in blockers:
 		if b.has("c"):
@@ -746,6 +766,9 @@ func blocked(x: float, z: float) -> bool:
 			if absf(x - c.x) < h.x and absf(z - c.y) < h.y:
 				return true
 	return false
+
+func on_dock(x: float, z: float) -> bool:
+	return DOCK_RECT.has_point(Vector2(x, z))
 
 func block_circle(x: float, z: float, r: float) -> void:
 	blockers.append({"c": Vector2(x, z), "r": r})

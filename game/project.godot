@@ -3,6 +3,10 @@ config_version=5
 config/name="AETHERION"
 config/version="0.7.0"
 run/main_scene="res://preview.tscn"
+
+[autoload]
+
+AudioManager="*res://audio_manager.gd"
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720

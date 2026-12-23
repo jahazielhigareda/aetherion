@@ -43,6 +43,9 @@ const NET_LAG_CREDIT := 0.35
 const NET_WARP_GRACE_MS := 600
 const GameData = preload("res://game_data.gd")
 const Sfx = preload("res://sfx.gd")
+const Footsteps = preload("res://footsteps.gd")
+const FootstepAudio = preload("res://footstep_audio.gd")
+const SfxCues = preload("res://sfx_cues.gd")
 const HERO_CELL := 32
 const HERO_PIXEL_SIZE := 0.062
 const HERO_ROWS := ["S", "SE", "E", "NE", "N", "NW", "W", "SW"]
@@ -147,6 +150,20 @@ var cam_shake := 0.0
 var hit_frames: SpriteFrames
 var poof_frames: SpriteFrames
 var sfx
+# Fase A: superficies del suelo y visor de zonas (F3).
+var footsteps
+var surface_debug_on := false
+var surface_debug_root: Node3D = null
+# Fase B: sonido de pasos (2D local en Sfx y 3D para jugadores remotos).
+var footstep_audio
+var local_step_state := {"anim": "", "frame": -1}
+# Fase E: oyente 3D en el jugador; los pasos remotos y las fuentes 3D se oyen por distancia real desde el.
+var audio_listener: AudioListener3D = null
+# Fase D: catalogo de efectos, arma del ultimo ataque local, campanario y Ambar.
+var sfx_cues
+var local_attack_weapon := ""
+var last_bell_day := -1
+var amber_growl_t := 0.0
 
 # configuración, muerte y reaparición
 var timings: Dictionary = {}
@@ -268,6 +285,8 @@ func _ready():
     respawn_spot = int(timings.get("player_respawn_spot", 0))
     respawn_transition = maxf(0.05, float(timings.get("player_respawn_transition", 0.7)))
     loot_reach = float(timings.get("loot_reach", 3.2))
+    footsteps = Footsteps.new()
+    footsteps.setup(GameData.footsteps())
     world = JSON.parse_string(FileAccess.get_file_as_string("res://walk-data.json"))
     body_height = world.player.height
     radius = world.player.radius
@@ -287,6 +306,10 @@ func _ready():
     cam = Camera3D.new()
     add_child(cam)
     cam.current = true
+    audio_listener = AudioListener3D.new()
+    audio_listener.name = "AudioListener"
+    add_child(audio_listener)
+    audio_listener.make_current()
     cam.fov = 24.5
     cam.far = maxf(465.,extent*24.)
     sun = DirectionalLight3D.new()
@@ -327,10 +350,18 @@ func _ready():
     life.loot_changed.connect(_on_loot_changed)
     life.creature_attacked_peer.connect(_on_creature_attacked_peer)
     life.creature_dust.connect(_on_creature_dust)
+    life.lightning_struck.connect(_on_lightning_struck)
     sfx = Sfx.new()
     sfx.name = "Sfx"
     add_child(sfx)
+    sfx_cues = SfxCues.new()
+    sfx_cues.setup(GameData.sfx())
     life.sfx = sfx
+    life.sfx_cues = sfx_cues
+    footstep_audio = FootstepAudio.new()
+    footstep_audio.name = "FootstepAudio"
+    footstep_audio.setup(sfx, footsteps)
+    add_child(footstep_audio)
     town = Town.new()
     town.name = "Pueblo"
     add_child(town)
@@ -379,6 +410,10 @@ func _ready():
         _enter_menu_mode(true, true)
     else:
         begin_standard_game()
+    if not dedicated and DisplayServer.get_name() != "headless":
+        var audio_mgr = get_node_or_null("/root/AudioManager")
+        if audio_mgr != null and audio_mgr.has_method("attach_preview"):
+            audio_mgr.attach_preview(self)
 
 
 func should_show_menu() -> bool:
@@ -430,6 +465,10 @@ func _close_menu_windows() -> void:
 
 
 func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void:
+    _reset_local_step_state()
+    surface_debug_on = false
+    if surface_debug_root != null:
+        surface_debug_root.visible = false
     menu_mode = true
     pause_open = false
     click_move_active = false
@@ -484,6 +523,7 @@ func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void
         rig.set_look("neutral")
         ClientOptions.apply_quality(rig)
     _ensure_amber_fox()
+    amber_growl_t = 4.0
     if amber_fox != null:
         amber_fox.visible = true
     _ensure_menu_fireflies()
@@ -657,6 +697,10 @@ func _menu_background_tick(delta: float) -> void:
         amber_tail_glow.scale = Vector3.ONE * (0.92 + 0.10 * sin(menu_t * 2.4))
     if amber_light != null:
         amber_light.light_energy = 1.35 + 0.30 * sin(menu_t * 2.4)
+    amber_growl_t -= delta
+    if amber_growl_t <= 0.0:
+        amber_growl_t = randf_range(7.0, 12.0)
+        cue_play("grunido_ambar")
 
 
 func _close_client_peer() -> void:
@@ -885,6 +929,8 @@ func _reset_net_tables() -> void:
 
 
 func ui_logout() -> void:
+    if not dedicated and saves_enabled():
+        cue_play("guardar")
     # Guarda el personaje, cierra la conexión y vuelve al menú de inicio.
     if dedicated:
         return
@@ -1462,6 +1508,247 @@ func ground(x: float,z: float,h: float) -> float:
             if cap>y+max_step and cap-f.thickness<y+body_height-.00001: return INF
     return y
 
+# ---------- Fase A: superficies del suelo y visor de zonas (F3) ----------
+
+func surface_at(x: float, z: float) -> String:
+    if footsteps == null:
+        return "hierba"
+    return footsteps.surface_at(x, z)
+
+func toggle_surface_debug(force = null) -> bool:
+    var want := not surface_debug_on
+    if force != null:
+        want = bool(force)
+    surface_debug_on = want
+    if want:
+        if surface_debug_root == null:
+            _build_surface_debug()
+        if surface_debug_root != null:
+            surface_debug_root.visible = true
+    elif surface_debug_root != null:
+        surface_debug_root.visible = false
+    refresh(0.0)
+    return surface_debug_on
+
+func _surface_floor_y(x: float, z: float) -> float:
+    for f in world.floors:
+        if inside(f, x, z):
+            return level(f, x, z)
+    return 0.0
+
+func _build_surface_debug() -> void:
+    surface_debug_root = Node3D.new()
+    surface_debug_root.name = "SuperficiesDebug"
+    add_child(surface_debug_root)
+    if footsteps == null:
+        return
+    var idx := 0
+    for zone in footsteps.zones_for_debug():
+        var pts: PackedVector2Array = zone["points"]
+        if pts.size() < 3:
+            continue
+        var centroid := Vector2.ZERO
+        for p in pts:
+            centroid += p
+        centroid /= float(pts.size())
+        var base_y := _surface_floor_y(centroid.x, centroid.y)
+        var lift := 0.045 + float(int(zone["priority"])) * 0.0012 + float(idx) * 0.0002
+        var surf := str(zone["surface"])
+        var col: Color = footsteps.surface_color(surf)
+        var y := base_y + lift
+        var fill := MeshInstance3D.new()
+        fill.name = "Zona_" + str(zone["id"])
+        fill.mesh = _surface_fill_mesh(pts, y)
+        var mat := StandardMaterial3D.new()
+        mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+        mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+        mat.albedo_color = Color(col.r, col.g, col.b, 0.46)
+        mat.disable_receive_shadows = true
+        fill.material_override = mat
+        fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        surface_debug_root.add_child(fill)
+        var border := MeshInstance3D.new()
+        border.name = "Borde_" + str(zone["id"])
+        border.mesh = _surface_outline_mesh(pts, y + 0.004)
+        var lmat := StandardMaterial3D.new()
+        lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        lmat.albedo_color = Color(1.0, 0.96, 0.84, 0.95)
+        lmat.disable_receive_shadows = true
+        border.material_override = lmat
+        border.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        surface_debug_root.add_child(border)
+        var label := Label3D.new()
+        label.name = "Etiqueta_" + str(zone["id"])
+        label.text = "%s · %s" % [str(zone["id"]), footsteps.surface_name(surf)]
+        label.font_size = 22
+        label.pixel_size = 0.009
+        label.outline_size = 8
+        label.modulate = Color(1.0, 0.98, 0.9)
+        label.outline_modulate = Color(0.03, 0.04, 0.06, 0.95)
+        label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        label.no_depth_test = true
+        label.position = Vector3(centroid.x, y + 0.32, centroid.y)
+        surface_debug_root.add_child(label)
+        idx += 1
+    surface_debug_root.visible = surface_debug_on
+
+func _surface_fill_mesh(pts: PackedVector2Array, y: float) -> ArrayMesh:
+    var mesh := ArrayMesh.new()
+    var tris := Geometry2D.triangulate_polygon(pts)
+    if tris.is_empty():
+        return mesh
+    var verts := PackedVector3Array()
+    for p in pts:
+        verts.append(Vector3(p.x, y, p.y))
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = verts
+    arrays[Mesh.ARRAY_INDEX] = tris
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    return mesh
+
+func _surface_outline_mesh(pts: PackedVector2Array, y: float) -> ArrayMesh:
+    var mesh := ArrayMesh.new()
+    var verts := PackedVector3Array()
+    var n := pts.size()
+    for i in n:
+        var a := pts[i]
+        var b := pts[(i + 1) % n]
+        verts.append(Vector3(a.x, y, a.y))
+        verts.append(Vector3(b.x, y, b.y))
+    if verts.is_empty():
+        return mesh
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = verts
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+    return mesh
+
+# ---------- Fase B: pasos (sonido) ----------
+
+# Capa base de la animacion del heroe (sin el arco de ataque).
+func _hero_step_sprite(root: Node3D) -> AnimatedSprite3D:
+    if root == null:
+        return null
+    for ch in root.get_children():
+        if ch is AnimatedSprite3D and not ch.has_meta("swing"):
+            return ch
+    return null
+
+# Fotograma de apoyo: 1 y 3 de cada ciclo de 4 (columnas 3 y 5 al caminar, 7 y 9 al correr).
+func _is_support_frame(anim: String, frame: int) -> bool:
+    if footsteps == null:
+        return false
+    return footsteps.support_frames(anim).has(frame)
+
+func _reset_local_step_state() -> void:
+    local_step_state["anim"] = ""
+    local_step_state["frame"] = -1
+    if footstep_audio != null:
+        footstep_audio.reset_local()
+
+# Fase C: estado ya sincronizado del clima, los charcos, la montura y el equipo.
+func _weather_wet() -> bool:
+    if life == null or footsteps == null:
+        return false
+    return footsteps.is_wet(float(life.rain_amount), float(life.storm_amount))
+
+func _in_puddle_at(pos: Vector3) -> bool:
+    if town == null or footsteps == null:
+        return false
+    if float(town.puddle) < float(footsteps.puddle_threshold):
+        return false
+    return town.puddle_at(pos.x, pos.z, pos.y)
+
+func _local_mounted() -> bool:
+    return look != null and str(look.get("mount", "ninguna")) != "ninguna"
+
+func _local_heavy_gear() -> bool:
+    if combat == null or footsteps == null:
+        return false
+    return footsteps.is_heavy_gear(combat.equipped)
+
+func _remote_heavy_gear(pid: int) -> bool:
+    if footsteps == null:
+        return false
+    var v: Dictionary = peer_vitals.get(pid, {})
+    return footsteps.is_heavy_gear(v.get("equipped", {}))
+
+func _footstep_emit_local(running: bool) -> Dictionary:
+    if footsteps == null or footstep_audio == null:
+        return {}
+    var wet: bool = _weather_wet()
+    var step_surface: String = footsteps.weather_surface(surface_at(point.x, point.z), wet)
+    return footstep_audio.play_local(step_surface, running, wet, _in_puddle_at(point), _local_mounted(), _local_heavy_gear())
+
+func _footsteps_observe_local(delta: float) -> void:
+    if delta <= 0.0 or footsteps == null or footstep_audio == null:
+        return
+    var can_step: bool = not menu_mode and not dedicated and not pause_open \
+        and combat != null and combat.state == Combat.State.ALIVE \
+        and (motion == "walk" or motion == "run") and (chat_win == null or not chat_win.is_open())
+    var sp := _hero_step_sprite(look_root)
+    if not can_step or sp == null:
+        local_step_state["anim"] = ""
+        local_step_state["frame"] = -1
+        return
+    var anim_key: String = sp.animation
+    var frame: int = sp.frame
+    if anim_key != str(local_step_state["anim"]):
+        local_step_state["anim"] = anim_key
+        local_step_state["frame"] = -1
+    if frame == int(local_step_state["frame"]):
+        return
+    local_step_state["frame"] = frame
+    var base_anim := anim_key.get_slice("_", 0)
+    if base_anim != "walk" and base_anim != "run":
+        return
+    if not _is_support_frame(base_anim, frame):
+        return
+    _footstep_emit_local(base_anim == "run")
+
+func _footsteps_observe_remote(r: Dictionary, delta: float) -> void:
+    if delta <= 0.0 or footsteps == null or footstep_audio == null:
+        return
+    if r.get("step_last") is Dictionary and (r["step_last"] as Dictionary).has("jingle_cd"):
+        var sl: Dictionary = r["step_last"]
+        sl["jingle_cd"] = maxf(0.0, float(sl["jingle_cd"]) - delta)
+    var state_code := str(r.get("state", "ALIVE"))
+    var anim_name := str(r.get("anim", "idle"))
+    if state_code != "ALIVE" or (anim_name != "walk" and anim_name != "run"):
+        r["step_anim"] = ""
+        r["step_frame"] = -1
+        return
+    var root: Node3D = r["sprite"]
+    var sp := _hero_step_sprite(root)
+    if sp == null:
+        return
+    var anim_key: String = sp.animation
+    var frame: int = sp.frame
+    if anim_key != str(r.get("step_anim", "")):
+        r["step_anim"] = anim_key
+        r["step_frame"] = -1
+    if frame == int(r.get("step_frame", -1)):
+        return
+    r["step_frame"] = frame
+    var base_anim := anim_key.get_slice("_", 0)
+    if base_anim != "walk" and base_anim != "run":
+        return
+    if not _is_support_frame(base_anim, frame):
+        return
+    var pos: Vector3 = root.position
+    var wet: bool = _weather_wet()
+    var step_surface: String = footsteps.weather_surface(surface_at(pos.x, pos.z), wet)
+    var mounted: bool = str(look_from_code(str(r.get("look", ""))).get("mount", "ninguna")) != "ninguna"
+    if not r.has("step_last") or not (r["step_last"] is Dictionary):
+        r["step_last"] = {}
+    var heavy_remote: bool = bool(r.get("heavy", false))
+    var res: Dictionary = footstep_audio.play_remote(step_surface, base_anim == "run", pos, -1, wet, _in_puddle_at(pos), mounted, r["step_last"], heavy_remote)
+    if not res.is_empty() and str(res.get("sample", "")) != "":
+        r["step_surface"] = str(res["surface"])
+        r["step_index"] = int(res["index"])
+
 func walk(d: Vector2):
     for v in [Vector2(d.x,0),Vector2(0,d.y)]:
         if v==Vector2.ZERO: continue
@@ -1469,6 +1756,9 @@ func walk(d: Vector2):
         var y := ground(q.x,q.y,point.y)
         if is_inf(y): continue
         if town and town.blocked(q.x,q.y): continue
+        if town and town.on_dock(q.x, q.y):
+            if absf(town.DOCK_Y - point.y) > max_step + 0.0001: continue
+            y = town.DOCK_Y
         var valid := true
         for r in rim:
             if is_inf(ground(q.x+r.x,q.y+r.y,y)) or (town and town.blocked(q.x+r.x,q.y+r.y)):
@@ -1477,6 +1767,7 @@ func walk(d: Vector2):
         if valid: point = Vector3(q.x,y,q.y)
 
 func warp(i: int):
+    _reset_local_step_state()
     click_move_active = false
     location = i%world.spots.size()
     var s: Array = world.spots[location]
@@ -1485,6 +1776,7 @@ func warp(i: int):
     refresh(0.)
 
 func warp_point(pos: Vector3) -> void:
+    _reset_local_step_state()
     click_move_active = false
     point = pos
     overview = false
@@ -1517,7 +1809,8 @@ func _unhandled_input(event):
                 return
             if not try_click_loot(event.position):
                 if not try_click_npc(event.position):
-                    try_click_move(event.position)
+                    if try_click_move(event.position):
+                        cue_play("cursor_click")
         return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
         orbiting = event.pressed
@@ -1546,6 +1839,42 @@ func show_swing(active: bool) -> void:
                 ch.frame = 0
 
 # ---------- notificaciones ----------
+
+# Fase D: reproduce una cue del catalogo (game/sfx_cues.gd) en el bus de efectos o interfaz.
+func cue_play(cue_id: String, volume_add: float = 0.0) -> Dictionary:
+    if sfx == null or sfx_cues == null:
+        return {}
+    return sfx_cues.play(sfx, cue_id, volume_add)
+
+
+# Cue de impacto segun el arma del atacante local (el equipo remoto no se sincroniza).
+func _impact_cue_for(attacker_pid: int) -> String:
+    if sfx_cues == null:
+        return "impacto_arma"
+    if attacker_pid == local_actor_id() and local_attack_weapon != "":
+        return sfx_cues.weapon_impact_cue(local_attack_weapon)
+    return sfx_cues.weapon_impact_cue("")
+
+
+# Campanario: una campanada al empezar el amanecer (06:00) si el jugador esta cerca.
+# Lee la hora ya sincronizada; no usa RPC nuevas.
+func _bell_tick() -> void:
+    if life == null or dedicated or menu_mode or sfx_cues == null:
+        return
+    if int(life.day) == last_bell_day:
+        return
+    var dp: Dictionary = life.day_phase()
+    if not bool(dp.get("dawn", false)):
+        return
+    last_bell_day = int(life.day)
+    var dist: float = Vector2(point.x, point.z + 21.5).length()
+    if dist > 60.0:
+        return
+    var add := 0.0
+    if dist > 12.0:
+        add = -lerpf(0.0, 12.0, clampf((dist - 12.0) / 48.0, 0.0, 1.0))
+    cue_play("campanario", add)
+
 
 func _sfx_play(sfx_name: String, volume_db: float = 0.0, pitch_var: float = 0.06, min_gap: float = 0.035) -> void:
     if sfx != null:
@@ -1583,7 +1912,11 @@ func do_attack() -> void:
     attack_t = ATK_ANIM_TIME
     attack_dir = facing
     show_swing(true)
-    _sfx_play("swing", -3.0)
+    local_attack_weapon = str(combat.equipped.get("mano_derecha", ""))
+    if sfx_cues != null:
+        cue_play(sfx_cues.weapon_attack_cue(local_attack_weapon))
+    else:
+        _sfx_play("swing", -3.0)
     if net_mode == "join":
         # El anfitrión valida alcance, daño y enfriamiento.
         rpc_id(1, "c2s_attack", facing)
@@ -1595,7 +1928,10 @@ func _after_hit(attacker_pid: int, res: Dictionary) -> void:
     if not bool(res.get("hit", false)):
         return
     spawn_hit_fx(res["pos"], float(res.get("sprite_h", 1.6)), bool(res.get("killed", false)))
-    _sfx_play("hit", -1.0)
+    if sfx_cues != null:
+        cue_play(_impact_cue_for(attacker_pid))
+    else:
+        _sfx_play("hit", -1.0)
     _sfx_play("creature_death" if bool(res.get("killed", false)) else "creature_hurt", -3.0, 0.08, 0.02)
     var nm: String = str(res["name"])
     var dmg: int = int(round(float(res["damage"])))
@@ -1603,6 +1939,8 @@ func _after_hit(attacker_pid: int, res: Dictionary) -> void:
         rpc("s2c_hit", attacker_pid, res)
     var mine: bool = attacker_pid == local_actor_id()
     if bool(res.get("killed", false)):
+        if str(res.get("rank", "")) == "boss":
+            _audio_stinger("victory")
         if mine:
             combat.kills += 1
             var xp_gain: int = _kill_xp(res)
@@ -1710,11 +2048,13 @@ func start_player_death() -> void:
         life.reset_aggro()
     close_talk()
     abort_local_trade()
+    _reset_local_step_state()
     var wait_s := float(timings.get("player_dead_time", 2.5))
     combat.message = "Has caído. Reaparecerás en %d s" % int(ceil(wait_s))
     combat.message_color = Color("ff8a72")
     combat.message_time = 3.4
     _sfx_play("player_death", -2.0)
+    _audio_stinger("defeat")
     if net_mode == "host":
         broadcast_own_state("DYING")
     refresh(0.0)
@@ -1879,6 +2219,8 @@ func open_loot(bag_id: String) -> void:
     refresh(0.0)
 
 func close_loot() -> void:
+    if loot_win != null and loot_win.visible:
+        cue_play("ventana_cerrar")
     loot_open_id = ""
     if loot_win != null and loot_win.visible:
         loot_win.close()
@@ -1934,7 +2276,7 @@ func _local_take(bag_id: String, index: int) -> bool:
         moved = qty
         life.bag_take(bag_id, index, qty)
         combat.add_aureus(qty, "botin")
-        _sfx_play("aureus", -2.0)
+        cue_play("monedas_recibir")
         notify("Obtienes %d Aureus (Total: %d)" % [qty, combat.aureus], Color("ffd27a"), 2.8)
     else:
         moved = combat.receive_item(id, qty)
@@ -2063,6 +2405,120 @@ func nearest_npc(reach: float = TALK_REACH) -> String:
     return best
 
 
+# ---------- Audio local (solo lee estado ya sincronizado) ----------
+
+# Zonas de audio del mapa actual: Valdoria (pueblo y Camino Sur), Llanuras de Verdan,
+# Pinar (linde norte de pinos) y Bruma de Nihkar (rincón noroeste con niebla).
+func audio_zone() -> String:
+    if point.x <= -22.0 and point.z >= 56.0:
+        return "bruma"
+    if point.z >= 63.0:
+        return "pinar"
+    if point.z >= 26.0:
+        return "verdan"
+    return "valdoria"
+
+
+func audio_combat_info() -> Dictionary:
+    var info := {"kind": "", "boss_ratio": 1.0}
+    if life == null or combat == null or dedicated or combat.state != Combat.State.ALIVE:
+        return info
+    var me: int = local_actor_id()
+    var any_combat := false
+    var boss_aggro := false
+    var best_ratio := 1.0
+    for c in life.creatures:
+        if not (c is Dictionary) or not bool(c.get("alive", true)) or not bool(c.get("aggro", false)):
+            continue
+        var tp := int(c.get("target_pid", 0))
+        if net_mode != "join" and tp != 0 and tp != me:
+            continue
+        if net_mode == "join":
+            var node = c.get("node", null)
+            if node != null:
+                var dx := float(node.position.x) - point.x
+                var dz := float(node.position.z) - point.z
+                if dx * dx + dz * dz > 256.0:
+                    continue
+        if str(c.get("rank", "normal")) == "boss":
+            var hm := maxf(1.0, float(c.get("hp_max", 1.0)))
+            best_ratio = minf(best_ratio, clampf(float(c.get("hp", hm)) / hm, 0.0, 1.0))
+            boss_aggro = true
+        any_combat = true
+    if boss_aggro:
+        info["kind"] = "boss"
+        info["boss_ratio"] = best_ratio
+    elif any_combat:
+        info["kind"] = "combat"
+    return info
+
+
+func audio_combat_kind() -> String:
+    return str(audio_combat_info().get("kind", ""))
+
+
+func audio_context() -> Dictionary:
+    if dedicated:
+        return {"zone": "", "time": "", "weather": "", "state": "none", "dawn": "0"}
+    if menu_mode:
+        var st := "menu"
+        if login_ui != null:
+            var scr := str(login_ui.screen)
+            if scr == "intro":
+                st = "intro"
+            elif scr == "characters" or scr == "character_create":
+                st = "characters"
+        return {"zone": "", "time": "", "weather": "", "state": st, "dawn": "0"}
+    var zone := audio_zone()
+    var tod := "day"
+    var weather := ""
+    var dawn := "0"
+    if life != null:
+        var ph: Dictionary = life.day_phase()
+        if not bool(ph.get("is_day", true)):
+            tod = "night"
+        if bool(ph.get("dawn", false)):
+            dawn = "1"
+        weather = str(life.weather_now)
+    var ctx := {"zone": zone, "time": tod, "weather": weather, "state": "explore", "dawn": dawn}
+    if tutorial_active() or tutorial_tour >= 0:
+        ctx["state"] = "tutorial"
+    else:
+        var info := audio_combat_info()
+        var kind := str(info.get("kind", ""))
+        if kind != "":
+            ctx["state"] = kind
+            if kind == "boss":
+                var ratio := float(info.get("boss_ratio", 1.0))
+                ctx["boss_hp_ratio"] = "%.4f" % ratio
+                ctx["boss_phase"] = str(GameData.audio_boss_phase(ratio))
+    return ctx
+
+
+func _on_lightning_struck() -> void:
+    if dedicated:
+        return
+    var am = get_node_or_null("/root/AudioManager")
+    if am != null and am.has_method("on_lightning"):
+        am.on_lightning()
+
+
+func _audio_stinger(id: String) -> void:
+    if dedicated:
+        return
+    var am = get_node_or_null("/root/AudioManager")
+    if am != null and am.has_method("play_stinger"):
+        am.play_stinger(id)
+
+
+func audio_duck_sources() -> Dictionary:
+    if menu_mode or dedicated:
+        return {"dialogue": false, "window": false}
+    var dialogue: bool = any_npc_window_open()
+    var window: bool = any_modal_open() or pause_open or (chat_win != null and chat_win.is_open()) or (levelup_win != null and levelup_win.visible)
+    return {"dialogue": dialogue, "window": window}
+
+
 func any_npc_window_open() -> bool:
     return (npc_win != null and npc_win.visible) or (shop_win != null and shop_win.visible)
 
@@ -2072,6 +2528,8 @@ func any_modal_open() -> bool:
 
 
 func close_talk() -> void:
+    if (npc_win != null and npc_win.visible) or (shop_win != null and shop_win.visible):
+        cue_play("ventana_cerrar")
     talk_npc_id = ""
     shop_npc_id = ""
     if npc_win != null and npc_win.visible:
@@ -2350,7 +2808,7 @@ func claim_quest(qid: String) -> bool:
     var def: Dictionary = GameData.quest(qid)
     combat.add_aureus(reward, "mision:" + qid)
     _sfx_play("take_all", -3.0)
-    _sfx_play("aureus", -3.0)
+    cue_play("monedas_recibir", -1.0)
     notify("Misión completada: %s (+%d Aureus)" % [str(def.get("title", qid)), reward], Color("ffd27a"), 3.4)
     return true
 
@@ -2458,6 +2916,8 @@ func _show_level_up(old_level: int, new_level: int) -> void:
 
 
 func _close_level_up() -> void:
+    if levelup_win != null and levelup_win.visible:
+        cue_play("ventana_cerrar")
     levelup_t = 0.0
     if levelup_win != null and levelup_win.visible:
         levelup_win.close()
@@ -2536,7 +2996,7 @@ func request_shop_buy(item_id: String) -> bool:
         _sfx_play("error", -5.0)
         notify("No se pudo comprar %s" % combat.item_name(item_id), Color("ff8a72"), 2.4)
         return false
-    _sfx_play("aureus", -4.0)
+    cue_play("monedas_pagar")
     notify("Compras %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), price, combat.aureus], Color("ffd27a"), 2.8)
     _refresh_shop()
     return true
@@ -2559,7 +3019,7 @@ func request_shop_sell(item_id: String) -> bool:
         _sfx_play("error", -5.0)
         notify("No se pudo vender %s" % combat.item_name(item_id), Color("ff8a72"), 2.4)
         return false
-    _sfx_play("aureus", -4.0)
+    cue_play("monedas_recibir", -2.0)
     notify("Vendes %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), gain, combat.aureus], Color("ffd27a"), 2.8)
     _refresh_shop()
     return true
@@ -2583,10 +3043,13 @@ func toggle_group_window() -> void:
     if trade_win != null and trade_win.visible:
         trade_win.close()
     group_win.open()
+    cue_play("ventana_abrir")
     refresh(0.0)
 
 
 func close_group_window() -> void:
+    if group_win != null and group_win.visible:
+        cue_play("ventana_cerrar")
     if group_win != null and group_win.visible:
         group_win.close()
         refresh(0.0)
@@ -2602,9 +3065,11 @@ func toggle_window(tab_name: String) -> void:
     if trade_win != null and trade_win.visible:
         trade_win.close()
     if win.visible and win.tab == tab_name:
+        cue_play("ventana_cerrar")
         win.close()
     else:
         win.open(tab_name)
+        cue_play("ventana_abrir")
     equip_open = win.visible
     if equip_open:
         tutorial_event("equip")
@@ -2647,6 +3112,7 @@ func _unhandled_key_input(event):
             refresh(0.)
             return
         if equip_open and win != null:
+            cue_play("ventana_cerrar")
             win.close()
             equip_open = false
             refresh(0.)
@@ -2684,6 +3150,9 @@ func _unhandled_key_input(event):
     if event.keycode == KEY_O and (win == null or not win.visible):
         toggle_window("aspecto")
         return
+    if event.keycode == KEY_F3:
+        toggle_surface_debug()
+        return
     if event.keycode == KEY_H:
         hud.visible = not hud.visible
         refresh(0.)
@@ -2694,7 +3163,10 @@ func _unhandled_key_input(event):
     if equip_open and event.keycode >= KEY_1 and event.keycode <= KEY_8:
         var si: int = event.keycode - KEY_1
         if si < Combat.SLOTS.size():
+            var old_eq: String = str(combat.equipped.get(Combat.SLOTS[si], ""))
             combat.cycle_slot(Combat.SLOTS[si])
+            if str(combat.equipped.get(Combat.SLOTS[si], "")) != old_eq:
+                cue_play("equipar")
             rebuild_look()
             refresh(0.)
         return
@@ -2852,6 +3324,7 @@ func _physics_process(delta):
             save_now()
         if net_mode == "host":
             _host_save_accounts()
+    _bell_tick()
     _tutorial_tick(delta)
     refresh(delta)
 
@@ -2877,6 +3350,7 @@ func refresh(delta: float):
             apply_look_anim(look_root, "death", facing)
         else:
             apply_look_anim(look_root, motion, facing)
+    _footsteps_observe_local(delta)
     # fundido de reaparición
     if fade_rect != null and combat != null:
         var fa := 0.0
@@ -2902,12 +3376,16 @@ func refresh(delta: float):
         # Durante RESPAWNING el jugador remoto se oculta (su fundido es local).
         root.visible = str(r.get("state", "ALIVE")) != "RESPAWNING"
         apply_look_anim(root, r["anim"], r["dir"])
+        _footsteps_observe_remote(r, delta)
     var aspect := get_viewport().get_visible_rect().size.aspect()
     var dist := extent*3.05/minf(aspect,1.) if overview else 26.5*body_height/1.8
     var pitch := deg_to_rad(46. if overview else 29.)
     var target := center if overview else point+Vector3.UP*body_height*.77
     cam.position = target+Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))*dist
     cam.look_at(target)
+    if audio_listener != null:
+        audio_listener.global_position = point + Vector3(0.0, 1.5, 0.0)
+        audio_listener.rotation.y = yaw
     if cam_shake > 0.0:
         var stt := Time.get_ticks_msec() * 0.06
         cam.position += Vector3(sin(stt * 1.7), sin(stt * 2.3), cos(stt * 1.3)) * cam_shake * 0.09
@@ -2928,6 +3406,10 @@ func refresh(delta: float):
         hud.title = LOOK_OUTFIT_NAMES[look["outfit"]]
         hud.env_title = "%s  ·  %s" % [world.name, preset]
         hud.env_lines = [life.status_text(), "Red: %s" % net_status]
+        if surface_debug_on and footsteps != null:
+            var ds: String = footsteps.surface_at_weather(point.x, point.z, _weather_wet())
+            var dz: String = footsteps.zone_at(point.x, point.z)
+            hud.env_lines.append("Superficie: %s · %s" % [footsteps.surface_name(ds), dz if dz != "" else "por defecto"])
         if net_mode == "join" and net_user != "":
             hud.env_lines.append("Cuenta: %s" % (account_name if account_state == "ok" else "conectando..."))
         if net_warning != "":
@@ -3399,11 +3881,14 @@ func accounts_enabled() -> bool:
     return net_mode == "host" and not save_env_off and not SaveGame.disabled
 
 
-func save_now() -> bool:
+func save_now(announce: bool = false) -> bool:
     if not saves_enabled():
         return false
     var data: Dictionary = SaveGame.collect(combat, quests, look, net_name)
-    return SaveGame.write(save_profile_name, data)
+    var ok: bool = SaveGame.write(save_profile_name, data)
+    if ok and announce:
+        cue_play("guardar")
+    return ok
 
 
 func load_profile() -> bool:
@@ -3473,6 +3958,11 @@ func _notification(what) -> void:
 # Los clientes envían posición/estado y peticiones; el anfitrión decide y reparte.
 
 func parse_args() -> void:
+    var env_port := OS.get_environment("AETHERION_NET_PORT")
+    if env_port.is_valid_int():
+        var p := int(env_port)
+        if p > 0 and p < 65536:
+            net_port = p
     var args := OS.get_cmdline_user_args()
     var i := 0
     while i < args.size():
@@ -3724,12 +4214,12 @@ func _host_begin_session(pid: int) -> void:
     rpc_id(pid, "s2c_creatures", life.creature_snapshot())
     rpc_id(pid, "s2c_loot_sync", life.loot_snapshot())
     if not dedicated:
-        rpc_id(pid, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+        rpc_id(pid, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code(), _local_heavy_gear())
     for other in net_states:
         if int(other) == pid:
             continue
         var s: Dictionary = net_states[other]
-        rpc_id(pid, "s2c_state", int(other), s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")))
+        rpc_id(pid, "s2c_state", int(other), s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")), bool(s.get("heavy", false)))
     _host_group_sync()
 
 func on_peer_left(id: int) -> void:
@@ -3779,7 +4269,7 @@ func net_tick() -> void:
         return
     if net_mode == "host":
         if not dedicated:
-            rpc("s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+            rpc("s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code(), _local_heavy_gear())
         rpc("s2c_creatures", life.creature_snapshot())
         net_world_tick += 1
         if net_world_tick >= 5:
@@ -3844,17 +4334,18 @@ func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", st
     var accepted: Vector3 = _host_accept_position(sender, pos, state_code)
     if old_name != "" and old_name != safe_name:
         _host_group_sync()
-    net_states[sender] = {"pos": accepted, "dir": safe_dir, "anim": safe_anim, "name": safe_name, "look": code, "state": state_code, "stats": stats}
-    upsert_remote(sender, accepted, safe_dir, safe_anim, safe_name, code, state_code)
+    var heavy_now: bool = footsteps != null and footsteps.is_heavy_gear(v.get("equipped", {}))
+    net_states[sender] = {"pos": accepted, "dir": safe_dir, "anim": safe_anim, "name": safe_name, "look": code, "state": state_code, "stats": stats, "heavy": heavy_now}
+    upsert_remote(sender, accepted, safe_dir, safe_anim, safe_name, code, state_code, heavy_now)
     for pid in multiplayer.get_peers():
         if pid != sender:
-            rpc_id(pid, "s2c_state", sender, accepted, safe_dir, safe_anim, safe_name, code, state_code)
+            rpc_id(pid, "s2c_state", sender, accepted, safe_dir, safe_anim, safe_name, code, state_code, heavy_now)
 
 @rpc("authority", "call_remote", "reliable")
-func s2c_state(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE") -> void:
+func s2c_state(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE", heavy := false) -> void:
     if net_mode != "join" or pid == local_actor_id():
         return
-    upsert_remote(pid, pos, dir, anim, tag, code, state_code)
+    upsert_remote(pid, pos, dir, anim, tag, code, state_code, heavy)
 
 @rpc("authority", "call_remote", "reliable")
 func s2c_gone(pid: int) -> void:
@@ -3966,6 +4457,7 @@ func open_chat() -> void:
     if trade_win != null and trade_win.visible:
         trade_win.close()
     chat_win.open_input()
+    cue_play("ventana_abrir")
 
 
 func group_max() -> int:
@@ -4941,16 +5433,21 @@ func open_trade_window() -> void:
     if group_win != null and group_win.visible:
         group_win.close()
     trade_win.open()
+    cue_play("ventana_abrir")
     refresh(0.0)
 
 
 func close_trade_window() -> void:
+    if trade_win != null and trade_win.visible:
+        cue_play("ventana_cerrar")
     if trade_win != null and trade_win.visible:
         trade_win.close()
         refresh(0.0)
 
 
 func _close_trade_window() -> void:
+    if trade_win != null and trade_win.visible:
+        cue_play("ventana_cerrar")
     if trade_win != null and trade_win.visible:
         trade_win.close()
 
@@ -5017,6 +5514,7 @@ func s2c_trade(view: Dictionary) -> void:
             close_loot()
             close_talk()
             trade_win.open()
+            cue_play("ventana_abrir")
     if st == "none" and prev_state != "none":
         _close_trade_window()
 
@@ -5256,6 +5754,7 @@ func _host_trade_accept(pid: int, from_pid: int) -> void:
     _notify_pid(pid, "Intercambio iniciado con %s" % _group_name(fr), Color("9ce8ec"), 2.8)
     if (fr == 1 or pid == 1) and trade_win != null and not trade_win.visible and player_can_act():
         trade_win.open()
+        cue_play("ventana_abrir")
     _host_trade_sync_pair(t)
 
 
@@ -5442,7 +5941,7 @@ func _host_trade_execute(tid: int) -> void:
         rpc_id(p, "s2c_trade_result", seq, (give.get("items", {}) as Dictionary).duplicate(true), int(give.get("gold", 0)), (receive.get("items", {}) as Dictionary).duplicate(true), int(receive.get("gold", 0)), int(w["balance"]), int(w["earned"]), int(w["spent"]))
     _notify_pid(a, "Intercambio completado", Color("9ce8ec"), 3.0)
     _notify_pid(b, "Intercambio completado", Color("9ce8ec"), 3.0)
-    _sfx_play("aureus", -3.0)
+    cue_play("monedas_recibir", -1.0)
     if a == 1 or b == 1:
         refresh(0.0)
     _host_trade_sync_pid(a)
@@ -5717,12 +6216,17 @@ func s2c_hit(attacker_pid: int, res: Dictionary) -> void:
     if not bool(res.get("hit", false)):
         return
     spawn_hit_fx(res["pos"], float(res.get("sprite_h", 1.6)), bool(res.get("killed", false)))
-    _sfx_play("hit", -1.0)
+    if sfx_cues != null:
+        cue_play(_impact_cue_for(attacker_pid))
+    else:
+        _sfx_play("hit", -1.0)
     _sfx_play("creature_death" if bool(res.get("killed", false)) else "creature_hurt", -3.0, 0.08, 0.02)
     var dmg: int = int(round(float(res.get("damage", 0.0))))
     life.spawn_floater(res["pos"] + Vector3(0, float(res.get("sprite_h", 1.6)) + 0.35, 0), "-%d" % dmg, Color("ffd27a"))
     var nm: String = str(res.get("name", "criatura"))
     if bool(res.get("killed", false)):
+        if str(res.get("rank", "")) == "boss":
+            _audio_stinger("victory")
         if attacker_pid == local_actor_id():
             combat.kills += 1
             var xp_gain: int = _kill_xp(res)
@@ -5763,7 +6267,7 @@ func s2c_wallet(balance: int, earned: int, spent: int) -> void:
             loot_batch["got"] = int(loot_batch["got"]) + 1
             _finish_batch_if_done()
         else:
-            _sfx_play("aureus", -2.0)
+            cue_play("monedas_recibir")
             notify("Obtienes %d Aureus (Total: %d)" % [diff, balance], Color("ffd27a"), 2.8)
 
 @rpc("authority", "call_remote", "reliable")
@@ -6057,7 +6561,7 @@ func s2c_shop_buy(seq: int, item_id: String, balance: int, earned: int, spent: i
     combat.set_wallet(balance, earned, spent)
     var moved: int = combat.receive_item(item_id, 1)
     if moved >= 1:
-        _sfx_play("aureus", -4.0)
+        cue_play("monedas_pagar")
         notify("Compras %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), maxi(0, prev - balance), balance], Color("ffd27a"), 2.8)
     rpc_id(1, "c2s_shop_buy_result", seq, moved)
     _refresh_shop()
@@ -6148,7 +6652,7 @@ func s2c_shop_sell(item_id: String, gain: int, balance: int, earned: int, spent:
     var removed: bool = combat.remove_item(item_id, 1)
     combat.set_wallet(balance, earned, spent)
     if removed:
-        _sfx_play("aureus", -4.0)
+        cue_play("monedas_recibir", -2.0)
         notify("Vendes %s por %d Aureus (Total: %d)" % [combat.item_name(item_id), gain, balance], Color("ffd27a"), 2.8)
     _refresh_shop()
 
@@ -6264,7 +6768,7 @@ func apply_remote_state(pid: int, state_code: String, pname: String, pos: Vector
             r["sprite"].position = pos
     _refresh_remote_label(r)
 
-func upsert_remote(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE") -> void:
+func upsert_remote(pid: int, pos: Vector3, dir: int, anim: String, tag: String, code := "", state_code := "ALIVE", heavy := false) -> void:
     var dead_like: bool = state_code == "DYING" or state_code == "DEAD"
     var safe_anim: String = "death" if dead_like else (anim if HERO_ANIMS.has(anim) else "idle")
     var safe_dir: int = posmod(dir, 8)
@@ -6288,7 +6792,7 @@ func upsert_remote(pid: int, pos: Vector3, dir: int, anim: String, tag: String, 
         tag_label.position = Vector3(0, 2.5 if tall else 1.9, 0)
         tag_label.text = tag
         root.add_child(tag_label)
-        remote_actors[pid] = {"sprite": root, "pos": pos, "dir": safe_dir, "anim": safe_anim, "label": tag_label, "look": code, "state": state_code, "name": tag, "dead": dead_like}
+        remote_actors[pid] = {"sprite": root, "pos": pos, "dir": safe_dir, "anim": safe_anim, "label": tag_label, "look": code, "state": state_code, "name": tag, "dead": dead_like, "heavy": heavy}
     var r: Dictionary = remote_actors[pid]
     r["label"].position.y = 2.5 if tall else 1.9
     if r["look"] != code:
@@ -6303,12 +6807,16 @@ func upsert_remote(pid: int, pos: Vector3, dir: int, anim: String, tag: String, 
             root2.add_child(ch2)
         tmp.queue_free()
         r["look"] = code
+        r["step_anim"] = ""
+        r["step_frame"] = -1
+        r["step_last"] = {}
     r["pos"] = pos
     r["dir"] = safe_dir
     r["anim"] = safe_anim
     r["state"] = state_code
     r["name"] = tag
     r["dead"] = dead_like
+    r["heavy"] = heavy
     _refresh_remote_label(r)
 
 func remove_remote(pid: int) -> void:

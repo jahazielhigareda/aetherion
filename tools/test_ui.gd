@@ -147,13 +147,18 @@ func run_logic() -> void:
     # --- opciones locales ---
     check(ClientOptions.file_path() == ClientOptions.override_path, "opciones usan ruta aislada")
     ClientOptions.load_options()
-    check(int(ClientOptions.get_value("sfx_volume")) == 80 and int(ClientOptions.get_value("music_volume")) == 60, "volumenes por defecto")
-    check(AudioServer.get_bus_index("SFX") >= 0 and AudioServer.get_bus_index("Music") >= 0, "buses SFX y Music preparados")
+    check(int(ClientOptions.get_value("sfx_volume")) == 80 and int(ClientOptions.get_value("music_volume")) == 60 and int(ClientOptions.get_value("ambience_volume")) == 70, "volumenes por defecto")
+    check(AudioServer.get_bus_index("SFX") >= 0 and AudioServer.get_bus_index("Music") >= 0 and AudioServer.get_bus_index("Ambience") >= 0 and AudioServer.get_bus_index("UI") >= 0, "buses SFX, Music, Ambience y UI preparados")
+    check(AudioServer.get_bus_send(AudioServer.get_bus_index("UI")) == "SFX", "bus UI es hijo de SFX")
+    check(scene.audio_context().get("state", "") == "menu", "contexto de audio en menu")
     ClientOptions.set_value("sfx_volume", 35)
     ClientOptions.set_value("music_volume", 20)
+    ClientOptions.set_value("ambience_volume", 40)
     ClientOptions.apply_audio()
     var sfx_idx := AudioServer.get_bus_index("SFX")
+    var amb_idx := AudioServer.get_bus_index("Ambience")
     check(absf(AudioServer.get_bus_volume_db(sfx_idx) - linear_to_db(0.35)) < 0.01, "volumen de efectos aplicado al bus SFX")
+    check(absf(AudioServer.get_bus_volume_db(amb_idx) - linear_to_db(0.40)) < 0.01, "volumen de ambiente aplicado al bus Ambience")
     ClientOptions.set_value("fullscreen", false)
     ClientOptions.set_value("resolution", "1600x900")
     ClientOptions.set_value("hd2d_quality", 2)
@@ -183,6 +188,49 @@ func run_logic() -> void:
     ui.click_action("menu_options")
     check(ui.trans_mode != "", "cambio de pantalla con fundido")
     check(await wait_screen("options", 2.0), "menu abre opciones con fundido")
+    check(ui.action_rect("opt_sfx").size.x > 0 and ui.action_rect("opt_music").size.x > 0 and ui.action_rect("opt_ambience").size.x > 0, "opciones tiene deslizadores de Efectos, Musica y Ambiente")
+    var audio_mgr = root.get_node_or_null("AudioManager")
+    check(audio_mgr != null, "gestor de audio disponible en opciones")
+    if audio_mgr != null:
+        audio_mgr.last_audition = ""
+        var music_track: Rect2 = ui.slider_track_rect("music")
+        var press_m := InputEventMouseButton.new()
+        press_m.button_index = MOUSE_BUTTON_LEFT
+        press_m.pressed = true
+        press_m.position = music_track.position + Vector2(music_track.size.x * 0.5, music_track.size.y * 0.5)
+        ui._gui_input(press_m)
+        var rel_m := InputEventMouseButton.new()
+        rel_m.button_index = MOUSE_BUTTON_LEFT
+        rel_m.pressed = false
+        rel_m.position = press_m.position
+        ui._gui_input(rel_m)
+        check(int(ClientOptions.get_value("music_volume")) == 50 and audio_mgr.last_audition == "Music", "soltar el deslizador de musica aplica el volumen y reproduce su sonido de prueba")
+        audio_mgr.last_audition = ""
+        var amb_track: Rect2 = ui.slider_track_rect("ambience")
+        var press_a := InputEventMouseButton.new()
+        press_a.button_index = MOUSE_BUTTON_LEFT
+        press_a.pressed = true
+        press_a.position = amb_track.position + Vector2(amb_track.size.x * 0.25, amb_track.size.y * 0.5)
+        ui._gui_input(press_a)
+        var rel_a := InputEventMouseButton.new()
+        rel_a.button_index = MOUSE_BUTTON_LEFT
+        rel_a.pressed = false
+        rel_a.position = press_a.position
+        ui._gui_input(rel_a)
+        check(int(ClientOptions.get_value("ambience_volume")) == 25 and audio_mgr.last_audition == "Ambience", "soltar el deslizador de ambiente aplica el volumen y reproduce su sonido de prueba")
+        audio_mgr.last_audition = ""
+        var sfx_track: Rect2 = ui.slider_track_rect("sfx")
+        var press_s := InputEventMouseButton.new()
+        press_s.button_index = MOUSE_BUTTON_LEFT
+        press_s.pressed = true
+        press_s.position = sfx_track.position + Vector2(sfx_track.size.x * 0.55, sfx_track.size.y * 0.5)
+        ui._gui_input(press_s)
+        var rel_s := InputEventMouseButton.new()
+        rel_s.button_index = MOUSE_BUTTON_LEFT
+        rel_s.pressed = false
+        rel_s.position = press_s.position
+        ui._gui_input(rel_s)
+        check(int(ClientOptions.get_value("sfx_volume")) == 55 and audio_mgr.last_audition == "SFX", "soltar el deslizador de efectos reproduce su sonido de prueba")
     ui.set_option("sfx_volume", 55)
     check(int(ClientOptions.get_value("sfx_volume")) == 55, "deslizador de efectos cambia el valor")
     ui.click_action("opt_res_prev")
@@ -204,7 +252,7 @@ func run_logic() -> void:
     ui.click_action("intro_skip")
     check(await wait_screen("options", 2.0), "Saltar introduccion vuelve a opciones")
     ui.click_action("opt_reset")
-    check(int(ClientOptions.get_value("sfx_volume")) == 80 and str(ClientOptions.get_value("resolution")) == "1280x720", "restablecer opciones vuelve a valores por defecto")
+    check(int(ClientOptions.get_value("sfx_volume")) == 80 and int(ClientOptions.get_value("ambience_volume")) == 70 and str(ClientOptions.get_value("resolution")) == "1280x720", "restablecer opciones vuelve a valores por defecto")
     check(absf(float(ClientOptions.get_value("ui_scale")) - 1.0) < 0.001 and bool(ClientOptions.get_value("fullscreen")) == false, "restablecer tambien escala y pantalla")
     ClientOptions.apply_quality(scene.rig)
     ui.click_action("opt_back")

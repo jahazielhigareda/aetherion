@@ -606,10 +606,12 @@ func on_release(pos: Vector2) -> void:
             var slot: String = game.combat.default_slot(id)
             if slot != "" and game.combat.equip(id, slot):
                 game.rebuild_look()
+                game.cue_play("equipar")
         elif from == "slot":
             var s: String = game.combat.equipped_slot(id)
             if s != "" and game.combat.unequip(s) != "":
                 game.rebuild_look()
+                game.cue_play("equipar")
         return
     # arrastrar y soltar sobre una ranura
     var target := slot_at(pos)
@@ -619,12 +621,14 @@ func on_release(pos: Vector2) -> void:
         if game.combat.can_equip(id, target) and game.combat.equipped.get(target, "") != id:
             if game.combat.equip(id, target):
                 game.rebuild_look()
+                game.cue_play("equipar")
         return
     # soltado fuera de las ranuras: si venia de una ranura, se desequipa
     if from == "slot":
         var s2: String = game.combat.equipped_slot(id)
         if s2 != "" and game.combat.unequip(s2) != "":
             game.rebuild_look()
+            game.cue_play("equipar")
 
 
 # ---------- dibujo ----------

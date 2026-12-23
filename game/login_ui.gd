@@ -501,7 +501,7 @@ func panel_rect() -> Rect2:
         "recovery_key":
             return Rect2(800, 96, 472, 548)
         "options":
-            return Rect2(812, 34, 444, 610)
+            return Rect2(812, 30, 444, 616)
         "credits":
             return Rect2(836, 190, 408, 360)
         "characters":
@@ -528,15 +528,17 @@ func options_row_rect(kind: String) -> Rect2:
         "sfx":
             return Rect2(px, r.position.y + 44.0, cw, 50.0)
         "music":
-            return Rect2(px, r.position.y + 102.0, cw, 50.0)
+            return Rect2(px, r.position.y + 94.0, cw, 50.0)
+        "ambience":
+            return Rect2(px, r.position.y + 144.0, cw, 50.0)
         "fullscreen":
-            return Rect2(px, r.position.y + 160.0, cw, 24.0)
+            return Rect2(px, r.position.y + 194.0, cw, 24.0)
         "resolution":
-            return Rect2(px, r.position.y + 198.0, cw, 28.0)
+            return Rect2(px, r.position.y + 228.0, cw, 28.0)
         "quality":
-            return Rect2(px, r.position.y + 238.0, cw, 28.0)
+            return Rect2(px, r.position.y + 266.0, cw, 28.0)
         "scale":
-            return Rect2(px, r.position.y + 278.0, cw, 28.0)
+            return Rect2(px, r.position.y + 304.0, cw, 28.0)
     return Rect2()
 
 
@@ -852,13 +854,14 @@ func build_actions() -> Array:
         "options":
             act.append({"id": "opt_sfx", "rect": slider_track_rect("sfx"), "kind": "slider", "opt": "sfx_volume", "size": 12})
             act.append({"id": "opt_music", "rect": slider_track_rect("music"), "kind": "slider", "opt": "music_volume", "size": 12})
+            act.append({"id": "opt_ambience", "rect": slider_track_rect("ambience"), "kind": "slider", "opt": "ambience_volume", "size": 12})
             var fs_rect := options_row_rect("fullscreen")
             act.append({"id": "opt_fullscreen", "rect": fs_rect, "label": _t("options.fullscreen"), "kind": "checkbox", "checked": bool(ClientOptions.get_value("fullscreen")), "size": 13})
             for selector in ["resolution", "quality", "scale"]:
                 var sels := options_selector_rects(selector)
                 act.append({"id": "opt_%s_prev" % ("res" if selector == "resolution" else ("quality" if selector == "quality" else "scale")), "rect": sels["prev"], "label": "<", "kind": "small", "size": 13})
                 act.append({"id": "opt_%s_next" % ("res" if selector == "resolution" else ("quality" if selector == "quality" else "scale")), "rect": sels["next"], "label": ">", "kind": "small", "size": 13})
-            var intro_r := Rect2(px, r.position.y + 432.0, 200.0, 28.0)
+            var intro_r := Rect2(px, r.position.y + 468.0, 200.0, 28.0)
             act.append({"id": "opt_intro", "rect": intro_r, "label": _t("options.intro"), "kind": "button", "size": 12})
             act.append({"id": "opt_reset", "rect": Rect2(px, r.position.y + r.size.y - 48.0, 160.0, 34.0), "label": _t("options.reset"), "kind": "button", "size": 12})
             act.append({"id": "opt_back", "rect": Rect2(px + cw2_opt(r), r.position.y + r.size.y - 48.0, 180.0, 34.0), "label": _t("options.back"), "kind": "primary", "size": 12})
@@ -1017,13 +1020,13 @@ func _process(delta: float) -> void:
             probe_tick(delta)
         if screen == "options":
             hover_option = ""
-            for k in ["sfx", "music", "fullscreen", "resolution", "quality", "scale"]:
-                var rr: Rect2 = slider_track_rect(k) if (k == "sfx" or k == "music") else options_row_rect(k)
+            for k in ["sfx", "music", "ambience", "fullscreen", "resolution", "quality", "scale"]:
+                var rr: Rect2 = slider_track_rect(k) if (k == "sfx" or k == "music" or k == "ambience") else options_row_rect(k)
                 if rr.has_point(hover_pos):
                     hover_option = k
         if drag_slider != "":
             if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-                drag_slider = ""
+                finish_slider_drag()
             else:
                 drag_update(drag_slider, hover_pos.x)
     queue_redraw()
@@ -1133,7 +1136,9 @@ func _gui_input(event: InputEvent) -> void:
         queue_redraw()
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         if not event.pressed:
-            drag_slider = ""
+            if drag_slider != "":
+                drag_update(drag_slider, event.position.x)
+                finish_slider_drag()
             return
         hover_pos = event.position
         if screen == "boot":
@@ -1322,6 +1327,8 @@ func handle_action(id: String) -> void:
         "opt_sfx":
             pass
         "opt_music":
+            pass
+        "opt_ambience":
             pass
         "opt_fullscreen":
             set_option("fullscreen", not bool(ClientOptions.get_value("fullscreen")))
@@ -2506,7 +2513,7 @@ func on_char_result(ok: bool, code: String, message: String, data: Dictionary) -
 
 func set_option(key: String, value) -> void:
     match key:
-        "sfx_volume", "music_volume":
+        "sfx_volume", "music_volume", "ambience_volume":
             ClientOptions.set_value(key, clampi(int(value), 0, 100))
             if game != null:
                 ClientOptions.apply_audio()
@@ -2564,15 +2571,46 @@ func cycle_option(key: String, dir: int) -> void:
 func drag_update(id: String, x: float) -> void:
     if screen != "options":
         return
-    var which := "sfx" if id == "opt_sfx" else ("music" if id == "opt_music" else "")
+    var which := ""
+    match id:
+        "opt_sfx":
+            which = "sfx"
+        "opt_music":
+            which = "music"
+        "opt_ambience":
+            which = "ambience"
     if which == "":
         return
     var rect := slider_track_rect(which)
     var t := clampf((x - rect.position.x) / maxf(1.0, rect.size.x), 0.0, 1.0)
     var val := int(round(t * 100.0))
-    var key := "sfx_volume" if which == "sfx" else "music_volume"
+    var key := which + "_volume"
     if val != int(ClientOptions.get_value(key)):
         set_option(key, val)
+
+
+func finish_slider_drag() -> void:
+    if drag_slider == "":
+        return
+    var id := drag_slider
+    drag_slider = ""
+    match id:
+        "opt_sfx":
+            play_audio_test("SFX")
+        "opt_music":
+            play_audio_test("Music")
+        "opt_ambience":
+            play_audio_test("Ambience")
+
+
+func play_audio_test(bus_name: String) -> bool:
+    var am = get_node_or_null("/root/AudioManager")
+    if am != null and am.has_method("audition_bus") and bool(am.audition_bus(bus_name)):
+        return true
+    if game != null and game.sfx != null and bus_name == "SFX":
+        game.sfx.play_ui("confirm", -4.0)
+        return true
+    return false
 
 
 func reset_options() -> void:
@@ -2593,7 +2631,7 @@ func options_back() -> void:
 
 func _sfx(sfx_name: String, volume_db: float = 0.0) -> void:
     if game != null and game.sfx != null:
-        game.sfx.play(sfx_name, volume_db)
+        game.sfx.play_ui(sfx_name, volume_db)
 
 
 func current_screen() -> String:
@@ -3221,7 +3259,7 @@ func draw_options() -> void:
     draw_panel("options.title", r)
     var px := r.position.x + 26.0
     var cw := r.size.x - 52.0
-    for item in [["sfx", "sfx_volume", "options.sfx"], ["music", "music_volume", "options.music"]]:
+    for item in [["sfx", "sfx_volume", "options.sfx"], ["music", "music_volume", "options.music"], ["ambience", "ambience_volume", "options.ambience"]]:
         var row := options_row_rect(str(item[0]))
         var val := int(ClientOptions.get_value(str(item[1])))
         text_left(_t(str(item[2])), px, row.position.y, 13, C_GOLD_L, 2)
@@ -3239,7 +3277,7 @@ func draw_options() -> void:
             "scale":
                 valtxt = _t("options.value_percent", {"value": int(round(float(ClientOptions.get_value("ui_scale")) * 100.0))})
         text_right(valtxt, float(sels["value_right"]), row2.position.y + 3.0, 13, C_CREAM, 2)
-    var cy := r.position.y + 322.0
+    var cy := r.position.y + 342.0
     text_left(_t("options.controls"), px, cy, 13, C_GOLD_L, 3)
     cy += 22.0
     for ck in ["controls.move", "controls.combat", "controls.windows", "controls.world", "controls.look"]:
@@ -3250,6 +3288,8 @@ func draw_options() -> void:
             hint_key = "options.sfx_hint"
         "music":
             hint_key = "options.music_hint"
+        "ambience":
+            hint_key = "options.ambience_hint"
         "fullscreen":
             hint_key = "options.fullscreen_hint"
         "resolution":
@@ -3258,9 +3298,9 @@ func draw_options() -> void:
             hint_key = "options.quality_hint"
         "scale":
             hint_key = "options.ui_scale_hint"
-    draw_wrapped(_t(hint_key), px, r.position.y + 482.0, cw, 10, C_TEAL, "left", 13.0, 2)
+    draw_wrapped(_t(hint_key), px, r.position.y + 502.0, cw, 10, C_TEAL, "left", 13.0, 2)
     if notice_text != "":
-        draw_wrapped(notice_text, px, r.position.y + 520.0, cw, 11, C_TEAL, "center", 15.0, 2)
+        draw_wrapped(notice_text, px, r.position.y + 532.0, cw, 11, C_TEAL, "center", 15.0, 2)
 
 
 # ---------- dibujo: personajes (Fase C) ----------

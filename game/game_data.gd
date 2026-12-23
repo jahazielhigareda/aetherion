@@ -44,6 +44,35 @@ static func npcs() -> Dictionary:
 static func npc(id: String) -> Dictionary:
     return npcs().get(id, {})
 
+static func audio() -> Dictionary:
+    return all().get("audio", {})
+
+
+# Fase D: catalogo de efectos (ataque por arma, impacto, equipar/guardar, monedas,
+# ventanas, cursor, campanario, gruñidos de criaturas y de Ámbar).
+static func sfx() -> Dictionary:
+    var s = all().get("sfx", {})
+    return s if s is Dictionary else {}
+
+
+# Pasos por superficie (Fase A): superficies, zonas y superficie por defecto.
+static func footsteps() -> Dictionary:
+    var f = all().get("footsteps", {})
+    return f if f is Dictionary else {}
+
+
+# Fase de jefe (1..3) segun el porcentaje de vida y los umbrales de data.json -> audio.boss_phase_ratios.
+static func audio_boss_phase(ratio: float, ratios = null) -> int:
+    var arr = ratios if ratios is Array else audio().get("boss_phase_ratios", [0.66, 0.33])
+    var phase := 1
+    if arr is Array:
+        for r in arr:
+            if typeof(r) == TYPE_INT or typeof(r) == TYPE_FLOAT:
+                if ratio <= float(r):
+                    phase += 1
+    return clampi(phase, 1, 3)
+
+
 static func quests() -> Dictionary:
     return all().get("quests", {})
 

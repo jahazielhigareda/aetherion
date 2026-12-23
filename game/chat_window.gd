@@ -89,10 +89,13 @@ func open_input() -> void:
 
 
 func close_input() -> void:
+    var was_open := opened
     opened = false
     input.visible = false
     input.release_focus()
     queue_redraw()
+    if was_open and game != null and game.has_method("cue_play"):
+        game.cue_play("ventana_cerrar")
 
 
 func is_open() -> bool:

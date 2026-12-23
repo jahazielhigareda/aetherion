@@ -11,6 +11,7 @@ signal loot_removed(bag_id, reason)
 signal loot_expired(bag)
 signal creature_attacked_peer(pid, raw_atk, creature_name)
 signal creature_dust(pos, height)
+signal lightning_struck
 
 const TIME_SPEEDS := [1.0, 8.0, 40.0]
 const TIME_LABELS := ["normal", "rapido", "muy rapido"]
@@ -27,6 +28,7 @@ const BUSH_COLORS := [Color("35603a"), Color("3f6f42"), Color("2f5634"), Color("
 var world: Dictionary
 var rig
 var sfx = null   # reproductor de efectos (game/sfx.gd); preview.gd lo asigna
+var sfx_cues = null   # catalogo de efectos (game/sfx_cues.gd); preview.gd lo asigna
 var hero_frames: SpriteFrames
 var orc_frames: SpriteFrames
 var troll_frames: SpriteFrames
@@ -780,6 +782,12 @@ func _apply_creature_lunge(c: Dictionary) -> void:
     sprite.position = Vector3(dv.x, 0.0, dv.y) * (0.24 * l)
 
 
+func _creature_growl(c: Dictionary) -> void:
+    if sfx == null or sfx_cues == null:
+        return
+    sfx_cues.play(sfx, sfx_cues.creature_growl_cue(str(c.get("kind", ""))))
+
+
 func _creature_attack(c: Dictionary, target_pid: int) -> void:
     if sfx != null:
         sfx.play("creature_attack", -4.0)
@@ -881,7 +889,7 @@ func hit_creature(pos: Vector3, reach: float, power: float, attacker_pid: int = 
             best["target_pid"] = attacker_pid
     var node2: Node3D = best["node"]
     spawn_floater(node2.position + Vector3(0, float(best["sprite_h"]) + 0.35, 0), "-%d" % int(round(dmg)), Color("ffd27a"))
-    var result := {"hit": true, "id": best["id"], "name": best["title"], "damage": dmg, "killed": false, "pos": node2.position, "sprite_h": best["sprite_h"]}
+    var result := {"hit": true, "id": best["id"], "name": best["title"], "damage": dmg, "killed": false, "rank": str(best["rank"]), "kind": str(best["kind"]), "pos": node2.position, "sprite_h": best["sprite_h"]}
     if float(best["hp"]) <= 0.0:
         _kill_creature(best, attacker_pid)
         result["killed"] = true
@@ -990,6 +998,7 @@ func update_creatures(delta: float) -> void:
         var to_t := Vector2(tpos.x - pos.x, tpos.z - pos.z)
         if not bool(c["aggro"]):
             c["aggro"] = true
+            _creature_growl(c)
             c["target_pid"] = tpid
             _refresh_creature_label(c)
         c["target_pid"] = tpid
@@ -1104,6 +1113,10 @@ func update_creatures_remote(delta: float) -> void:
                 sprite.position = Vector3.ZERO
             sprite.modulate = Color(1.0, 0.55, 0.55) if (st == "HURT" and float(c["state_t"]) > 0.0) else Color.WHITE
         c["prev_st"] = st
+        var aggro_now: bool = bool(c["aggro"])
+        if st != "DYING" and st != "DEAD" and aggro_now and not bool(c.get("prev_aggro", false)):
+            _creature_growl(c)
+        c["prev_aggro"] = aggro_now
 
 
 # ---------- tiempo y clima (restaurado; estaba entre las criaturas y los controles) ----------
@@ -1195,7 +1208,8 @@ func day_phase() -> Dictionary:
     var dusk_k := smoothstep(0.0, 0.22, daylight) * (1.0 - smoothstep(0.28, 0.7, daylight))
     return {
         "is_day": is_day, "t": t, "daylight": daylight,
-        "night": night_k, "dusk": dusk_k
+        "night": night_k, "dusk": dusk_k,
+        "dawn": hour >= 6.0 and hour < 8.0
     }
 
 
@@ -1230,6 +1244,7 @@ func apply_lighting(delta: float) -> void:
         if _lightning_timer <= 0.0:
             _flash = 1.0
             _lightning_timer = rng.randf_range(2.5, 8.0)
+            lightning_struck.emit()
     if _flash > 0.0 and delta > 0.0:
         _flash = maxf(0.0, _flash - delta * 5.0)
     var flash := _flash * storm

@@ -4,9 +4,10 @@ extends SceneTree
 # sin duplicados, Aureus por ledger, rollback con mochila llena, TOMAR TODO, muerte y
 # reaparicion validadas por el servidor, muerte del anfitrion visible, sincronizacion final
 # y Fase 3 (misiones, recompensa y tienda de NPC validadas por el anfitrion).
-# Ejecutar (copiar antes a game/_test_net.gd):
+# Ejecutar (copiar antes a game/_test_net.gd; el cliente necesita cuenta porque la fase O la prueba;
+# si el 7777 esta ocupado usar AETHERION_NET_PORT, p. ej. 7788):
 #   TEST_ROLE=host   Godot --headless --path game --script res://_test_net.gd -- --host --name Host
-#   TEST_ROLE=client Godot --headless --path game --script res://_test_net.gd -- --join 127.0.0.1 --name Cliente
+#   TEST_ROLE=client Godot --headless --path game --script res://_test_net.gd -- --join 127.0.0.1 --name Cliente --user cliente_red --pass secreto_123
 
 const Combat = preload("res://combat.gd")
 const SaveGame = preload("res://save_game.gd")
