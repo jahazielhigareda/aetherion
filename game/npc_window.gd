@@ -168,6 +168,7 @@ func on_press(pos: Vector2) -> void:
 func _gui_input(event: InputEvent) -> void:
     if not visible:
         return
+    accept_event()
     if event is InputEventMouseMotion:
         hover_pos = event.position
         queue_redraw()

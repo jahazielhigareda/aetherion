@@ -1,6 +1,6 @@
-"""Genera el cursor pixel-art del juego (flecha dorada con contorno oscuro).
+"""Genera el cursor pixel-art del juego (flecha dorada con gema y contorno oscuro).
 
-Salida: game/assets/ui/cursor_arrow.png (32x32, punto activo en 1,1) y docs/cursor_preview.png
+Salida: game/assets/ui/cursor_arrow.png (32x32, punto activo en 2,2) y docs/cursor_preview.png
 """
 from PIL import Image, ImageDraw
 import os
@@ -10,81 +10,109 @@ OUT = os.path.join(ROOT, "game", "assets", "ui")
 DOCS = os.path.join(ROOT, "docs")
 os.makedirs(OUT, exist_ok=True)
 
-OUTLINE = (9, 12, 19, 255)
-GOLD_D = (118, 82, 40, 255)
-GOLD = (202, 156, 82, 255)
-GOLD_L = (244, 214, 150, 255)
-GOLD_XL = (255, 242, 206, 255)
-RUBY = (198, 52, 62, 255)
-RUBY_L = (250, 120, 102, 255)
+OUTLINE = (8, 12, 22, 255)
+BRONZE_D = (112, 68, 30, 255)
+GOLD_D = (170, 116, 52, 255)
+GOLD = (218, 166, 82, 255)
+GOLD_L = (248, 212, 130, 255)
+GOLD_XL = (255, 242, 198, 255)
+RUBY_D = (104, 22, 38, 255)
+RUBY = (198, 48, 62, 255)
+RUBY_L = (252, 118, 104, 255)
+RUBY_XL = (255, 198, 178, 255)
+
+S = 32
+# Flecha clásica estilizada: punta arriba-izquierda, muesca y cola ancha.
+ARROW = [(2, 2), (2, 26), (8, 19), (12, 30), (17, 28), (13, 18), (23, 18)]
+
+
+def _mask():
+    m = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(m).polygon(ARROW, fill=255)
+    return m
 
 
 def make_arrow():
-    S = 16
-    # Flecha clásica apuntando arriba-izquierda, con muesca y cola.
-    poly = [(0, 0), (0, 12), (3, 9), (5, 14), (7, 13), (5, 8), (10, 8)]
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    mask = _mask()
     m = mask.load()
-
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    # contorno de 1 px alrededor de la silueta
+
+    # 1) Contorno exterior navy de 1 px alrededor de toda la silueta.
     for y in range(S):
         for x in range(S):
             if m[x, y]:
                 continue
-            near = False
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                nx, ny = x + dx, y + dy
-                if 0 <= nx < S and 0 <= ny < S and m[nx, ny]:
-                    near = True
-                    break
-            if near:
+            if any(0 <= x + dx < S and 0 <= y + dy < S and m[x + dx, y + dy]
+                   for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                 im.putpixel((x, y), OUTLINE)
 
-    # relleno dorado con luz en el borde superior derecho y sombra en el inferior izquierdo
+    # 2) Relleno metálico: luz arriba-izquierda, oro medio y bronce abajo-derecha.
     for y in range(S):
         for x in range(S):
             if not m[x, y]:
                 continue
-            edge_r = x + 1 >= S or not m[x + 1, y]
-            edge_d = y + 1 >= S or not m[x, y + 1]
-            edge_l = x - 1 < 0 or not m[x - 1, y]
-            if edge_r or edge_d:
-                c = GOLD_D
-            elif edge_l:
+            right = x + 1 >= S or not m[x + 1, y]
+            down = y + 1 >= S or not m[x, y + 1]
+            left = x - 1 < 0 or not m[x - 1, y]
+            up = y - 1 < 0 or not m[x, y - 1]
+            # Brillo diagonal a lo largo del filo de la hoja.
+            diag = x + y
+            if right or down:
+                c = BRONZE_D
+            elif left or up:
+                c = GOLD_XL
+            elif x + y <= 13:
                 c = GOLD_L
+            elif (x - y) <= -7:
+                c = GOLD_L if diag < 28 else GOLD
+            elif (x - y) >= 5:
+                c = GOLD_D
+            elif x + y >= 36:
+                c = GOLD_D
             else:
                 c = GOLD
             im.putpixel((x, y), c)
-    # brillo interior del filo de la punta
-    for x, y in ((1, 1), (1, 2), (1, 3), (2, 3), (2, 4), (3, 5)):
+
+    # 3) Línea de luz interior y sombra de la hoja (bisel).
+    for x, y in ((4, 5), (4, 6), (5, 7), (5, 8), (6, 10), (6, 11), (7, 13), (8, 15), (9, 17)):
         if m[x, y]:
             im.putpixel((x, y), GOLD_XL)
-    # pequeña gema rubí en el centro de la punta
-    for x, y in ((2, 4), (3, 4)):
+    for x, y in ((10, 6), (11, 8), (12, 10), (13, 12), (14, 14), (15, 16)):
         if m[x, y]:
-            im.putpixel((x, y), RUBY)
-    if m[2, 5]:
-        im.putpixel((2, 5), RUBY_L)
-    # cola con un punto de luz
-    for x, y in ((5, 10), (5, 11)):
-        if m[x, y]:
-            im.putpixel((x, y), GOLD_L)
+            im.putpixel((x, y), GOLD_D)
 
-    return im.resize((S * 2, S * 2), Image.NEAREST)
+    # 4) Gema rubí engarzada en la hoja (diamante de 3x3 con reflejo).
+    for x, y, col in (
+        (8, 7, RUBY_XL),
+        (7, 8, RUBY_L), (8, 8, RUBY_L), (9, 8, RUBY),
+        (7, 9, RUBY), (8, 9, RUBY_D), (9, 9, RUBY_D),
+        (8, 10, RUBY_D),
+    ):
+        if m[x, y]:
+            im.putpixel((x, y), col)
+
+    # 5) Detalle de la cola: remache claro y surco oscuro.
+    for x, y, col in (
+        (13, 23, GOLD_D), (14, 24, GOLD_XL), (15, 24, GOLD_L), (14, 25, GOLD),
+        (12, 21, BRONZE_D), (11, 22, GOLD),
+    ):
+        if m[x, y]:
+            im.putpixel((x, y), col)
+
+    return im
 
 
 def main():
     arrow = make_arrow()
     arrow.save(os.path.join(OUT, "cursor_arrow.png"))
-    # vista previa sobre fondo oscuro y sobre pergamino, ampliada x4
-    preview = Image.new("RGBA", (32 * 4 * 2 + 24, 32 * 4 + 16), (18, 28, 43, 255))
+    # Vista previa ampliada x6 sobre fondo oscuro y sobre pergamino.
+    Z = 6
+    big = arrow.resize((S * Z, S * Z), Image.NEAREST)
+    preview = Image.new("RGBA", (S * Z * 2 + 36, S * Z + 24), (18, 28, 43, 255))
     d = ImageDraw.Draw(preview)
-    d.rectangle((32 * 4 + 8, 0, 32 * 4 * 2 + 23, 32 * 4 + 15), fill=(74, 58, 38, 255))
-    big = arrow.resize((32 * 4, 32 * 4), Image.NEAREST)
-    preview.alpha_composite(big, (4, 8))
-    preview.alpha_composite(big, (32 * 4 + 12, 8))
+    d.rectangle((S * Z + 12, 0, S * Z * 2 + 35, S * Z + 23), fill=(74, 58, 38, 255))
+    preview.alpha_composite(big, (12, 12))
+    preview.alpha_composite(big, (S * Z + 24, 12))
     preview.save(os.path.join(DOCS, "cursor_preview.png"))
     print("cursor_arrow.png", arrow.size)
 

@@ -273,7 +273,7 @@ func _setup_cursor() -> void:
         return
     var tex = load("res://assets/ui/cursor_arrow.png")
     if tex is Texture2D:
-        Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, Vector2(1, 1))
+        Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, Vector2(2, 2))
 
 
 func _ready():
@@ -1801,7 +1801,8 @@ func _unhandled_input(event):
     if pause_open:
         return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-        if levelup_win != null and levelup_win.visible and levelup_win.on_press(event.position):
+        if levelup_win != null and levelup_win.visible:
+            levelup_win.on_press(event.position)
             return
         if not any_modal_open():
             if tutorial_active() and hud != null and hud.visible and hud.tutorial_skip_rect().has_point(event.position):
@@ -2631,6 +2632,8 @@ func try_click_move(screen_pos: Vector2) -> bool:
     if menu_mode or pause_open or tutorial_tour >= 0 or not player_can_act() or cam == null:
         return false
     if chat_win != null and chat_win.is_open():
+        return false
+    if any_modal_open():
         return false
     var dest := click_ground_point(screen_pos)
     if is_inf(dest.x):
@@ -4111,8 +4114,10 @@ func _client_begin_auth() -> void:
     account_error_data = {}
     auth_register_tried = false
     if net_user == "":
-        account_state = "none"
+        # Invitado (pruebas): se autentica sin cuenta por el mismo RPC de login.
+        account_state = "pending"
         notify(net_warning, Color("ffd27a"), 5.0)
+        rpc_id(1, "c2s_auth_login", "", "", game_version(), net_name)
         return
     account_state = "pending"
     if auth_ui_flow:
@@ -4757,14 +4762,14 @@ func _host_group_forget(pid: int) -> void:
 # RPC permitidos sin sesión: c2s_auth_login, c2s_auth_register, c2s_auth_recover y
 # c2s_auth_takeover. El resto exige _auth_ok() o se ignora y se anota en security_log.
 
-func _auth_precheck(sender: int, client_version: String) -> bool:
+func _auth_precheck(sender: int, client_version: String, guest := false) -> bool:
     if net_mode != "host" or sender == 0 or not peer_vitals.has(sender):
         return false
     if client_version != game_version():
         AuthStore.log_event("version_mismatch", 0, _peer_ip(sender), "cliente %s != servidor %s" % [client_version, game_version()])
         _auth_reject(sender, "version_mismatch", "Versión distinta: cliente %s, servidor %s. Actualiza el juego." % [client_version, game_version()], true, {"required_version": game_version()})
         return false
-    if not accounts_enabled():
+    if not guest and not accounts_enabled():
         _auth_reject(sender, "auth_disabled", "Las cuentas no están activas en este servidor", true)
         return false
     return true
@@ -4799,6 +4804,34 @@ func _host_clear_session(pid: int) -> void:
     remove_remote(pid)
     rpc("s2c_gone", pid)
     _host_group_sync()
+
+func _auth_complete_guest(sender: int, display_name: String) -> void:
+    if net_mode != "host" or not peer_vitals.has(sender):
+        return
+    var v: Dictionary = peer_vitals[sender]
+    var pname := display_name.strip_edges().substr(0, 16)
+    if pname == "":
+        pname = "Invitado"
+    v["name"] = pname
+    v["account"] = ""
+    v["account_profile"] = ""
+    v["account_id"] = 0
+    v["character_id"] = 0
+    v["auth"] = true
+    v["account_state"] = "ok"
+    v["stats_ready"] = false
+    v["state"] = "ALIVE"
+    v["state_t"] = 0.0
+    v["protect_t"] = 0.0
+    if life != null:
+        life.player_names[sender] = pname
+    if net_states.has(sender):
+        net_states[sender]["name"] = pname
+    peer_auth_deadline.erase(sender)
+    rpc_id(sender, "s2c_auth_result", true, "guest", "", {"guest": true, "username": "", "display_name": pname, "profile_data": {}})
+    _host_begin_session(sender)
+    print("INVITADO ", pname, " pid=", sender)
+
 
 func _auth_complete_login(sender: int, auth_res: Dictionary, display_name: String, takeover := false) -> void:
     var username := str(auth_res.get("username", ""))
@@ -4856,6 +4889,11 @@ func c2s_auth_login(username: String, password: String, client_version: String, 
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
+    if username == "" and password == "":
+        if not _auth_precheck(sender, client_version, true):
+            return
+        _auth_complete_guest(sender, display_name)
+        return
     if not _auth_precheck(sender, client_version):
         return
     var res: Dictionary = AuthStore.authenticate(username, password, _peer_ip(sender))
@@ -4924,6 +4962,21 @@ func s2c_auth_result(ok: bool, code: String, message: String, data: Dictionary) 
                 net_pass = ""
                 pending_recovery_key = ""
                 pending_recover_password = ""
+            return
+        if bool(data.get("guest", false)):
+            auth_register_tried = true
+            account_state = "ok"
+            account_error_code = ""
+            account_error_message = ""
+            account_name = ""
+            account_id = 0
+            var gname := str(data.get("display_name", ""))
+            if gname != "":
+                net_name = gname.strip_edges().substr(0, 16)
+            notify("Sesión invitada: %s" % net_name, Color("9ce8ec"), 3.2)
+            refresh(0.0)
+            if login_ui != null and login_ui.visible:
+                login_ui.on_login_ok(data)
             return
         auth_register_tried = true
         account_state = "ok"

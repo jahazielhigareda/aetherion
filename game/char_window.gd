@@ -501,6 +501,7 @@ func draw_icon(nm: String, pos: Vector2, sz: float, mod: Color = Color(1, 1, 1, 
 func _gui_input(event: InputEvent) -> void:
     if not visible:
         return
+    accept_event()
     if event is InputEventMouseMotion:
         drag_pos = event.position
         hover_pos = event.position

@@ -299,13 +299,13 @@ tools/Godot_v4.8-stable_win64_console.exe --path game -- --host --name Ana
 tools/Godot_v4.8-stable_win64_console.exe --headless --path game -- --server
 # Cliente con cuenta (se crea sola la primera vez; el anfitrión/servidor guarda su perfil):
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto --user beto --pass clave1234
-# Cliente invitado (sin --user, sin guardado):
+# Cliente invitado (solo pruebas; sin --user, sin guardado; se retirará en la versión final):
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto
 # Cliente en otra PC: usar la IP del anfitrión en --join (y abrir el puerto 7777 en el cortafuegos)
 ```
 El HUD muestra el estado de la red. Cada jugador ve al otro con su héroe y su nombre. El último cliente en conectarse es quien ve aparecer a los que ya estaban.
 
-**Guardado (Fase 5)**: al jugar solo o como anfitrión se carga el perfil de tu nombre (`--name`) desde la base SQLite `user://saves/aetherion.db` (en Windows, dentro de `%APPDATA%\Godot\app_userdata\<proyecto>\saves\`) y se guarda cada 10 s y al cerrar. Incluye aspecto, inventario, equipo, Aureus, misiones, nivel, XP y derrotas; no guarda la posición. Los clientes `--join` no usan la base local: con `--user <cuenta> --pass <clave>` el anfitrión/servidor guarda su perfil en su propia base (`acc_<cuenta>`, tabla `accounts`, contraseña SHA-256 con sal), lo carga al entrar y lo guarda cada 10 s y al desconectarse; sin `--user` juegan como invitados sin persistencia.
+**Guardado (Fase 5)**: al jugar solo o como anfitrión se carga el perfil de tu nombre (`--name`) desde la base SQLite `user://saves/aetherion.db` (en Windows, dentro de `%APPDATA%\Godot\app_userdata\<proyecto>\saves\`) y se guarda cada 10 s y al cerrar. Incluye aspecto, inventario, equipo, Aureus, misiones, nivel, XP y derrotas; no guarda la posición. Los clientes `--join` no usan la base local: con `--user <cuenta> --pass <clave>` el anfitrión/servidor guarda su perfil en su propia base (`acc_<cuenta>`, tabla `accounts`, contraseña SHA-256 con sal), lo carga al entrar y lo guarda cada 10 s y al desconectarse; sin `--user` juegan como invitados sin persistencia (modo de prueba que se retirará en la versión final).
 
 **Comercio seguro**: en red, pulsa `I` junto a otro jugador (≤ 3,5 m) para enviarle una oferta; el otro pulsa `I` y acepta en la ventana INTERCAMBIO. Cada uno ofrece objetos de su mochila (no equipados) y/o Aureus; ambos deben pulsar Confirmar (cualquier cambio reinicia las confirmaciones). El anfitrión valida y ejecuta el intercambio.
 

@@ -32,7 +32,7 @@ tools/Godot_v4.8-stable_win64_console.exe --headless --path game -- --server
 # Cliente con cuenta guardada en el anfitrión/servidor (se crea en el primer inicio de sesión)
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto --user beto --pass clave1234
 
-# Cliente invitado (sin --user, sin guardado)
+# Cliente invitado (solo pruebas; sin --user, sin guardado; se retirará en la versión final)
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto
 ```
 

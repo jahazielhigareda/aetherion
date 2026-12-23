@@ -266,6 +266,7 @@ func wrap_lines(s: String, max_w: float, sz: int) -> Array:
 func _gui_input(event: InputEvent) -> void:
     if not visible:
         return
+    accept_event()
     if event is InputEventMouseMotion:
         hover_pos = event.position
         if drag_idx >= 0:
