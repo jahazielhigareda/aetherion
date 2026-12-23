@@ -5,6 +5,9 @@ extends Control
 # detalle del objeto (arrastrar y soltar, clic para equipar/desequipar); Aspecto con preview.
 
 const Combat = preload("res://combat.gd")
+const CharacterLooks = preload("res://character_looks.gd")
+const CharTex = preload("res://char_tex.gd")
+const Texts = preload("res://texts.gd")
 const TEX_FRAME = preload("res://assets/ui/frame.png")
 const TEX_RIBBON = preload("res://assets/ui/ribbon.png")
 
@@ -63,13 +66,38 @@ var sb_frame: StyleBoxTexture
 var sb_ribbon: StyleBoxTexture
 var sheet_cache := {}
 var icon_cache := {}
+var aspect_notice := ""
+var aspect_notice_t := 0.0
 
 const DIR_NAMES := ["Sur", "Sureste", "Este", "Noreste", "Norte", "Noroeste", "Oeste", "Suroeste"]
+# Pestaña Aspecto: tres tarjetas (Cuerpo, Cabeza y Estilo) a la derecha del preview.
+const ASPECT_X := 288.0
+const ASPECT_W := 464.0
+const ASPECT_CARD_BODY_Y := 62.0
+const ASPECT_CARD_BODY_H := 94.0
+const ASPECT_CARD_HEAD_Y := 166.0
+const ASPECT_CARD_HEAD_H := 206.0
+const ASPECT_CARD_STYLE_Y := 382.0
+const ASPECT_CARD_STYLE_H := 98.0
+const ASPECT_SWATCH_SIZE := Vector2(18.0, 16.0)
+const ASPECT_SWATCH_GAP := 3.0
+const ASPECT_SELECTOR_FIELDS := ["outfit", "clothes", "hair", "beard", "mask", "mount"]
+const ASPECT_PALETTE_FIELDS := ["skin", "hair_color", "beard_color", "eyes"]
+# Filas de la pestaña Aspecto: conjunto, ropa y los campos del aspecto v1 (sexo fijo,
+# piel, peinado, color de pelo, barba, color de barba con interruptor y ojos), más
+# máscara y montura. Los colores de fantasía se ven con candado: se consiguen jugando.
+# El sexo se elige al crear el personaje: en partida solo se muestra, no se cambia.
 const ASPECT_ROWS := [
     {"field": "outfit", "label": "Conjunto", "keys": ["aventurero", "guerrero", "orco", "mago"]},
     {"field": "clothes", "label": "Ropa", "keys": ["verde", "azul", "rojo", "cuero", "paladin", "negro"]},
-    {"field": "hair", "label": "Peinado", "keys": ["corto", "largo", "mono", "cresta", "calvo"]},
-    {"field": "hair_color", "label": "Color de pelo", "keys": ["castano", "negro", "rubio", "blanco"]},
+    {"field": "body", "label": "Sexo"},
+    {"field": "skin", "label": "Tono de piel"},
+    {"field": "hair", "label": "Peinado"},
+    {"field": "hair_color", "label": "Color de pelo"},
+    {"field": "beard", "label": "Barba"},
+    {"field": "beard_color", "label": "Color de barba"},
+    {"field": "beard_match", "label": "Mismo color que el pelo", "toggle": true},
+    {"field": "eyes", "label": "Color de ojos"},
     {"field": "mask", "label": "Máscara", "keys": ["ninguna", "antifaz", "calavera", "gato", "banda"]},
     {"field": "mount", "label": "Montura", "keys": ["ninguna", "caballo", "caballo_blanco", "caballo_negro", "lobo", "jabali", "vaca"]},
 ]
@@ -115,6 +143,8 @@ func close() -> void:
 func _process(delta: float) -> void:
     if visible:
         anim_t += delta
+        if aspect_notice_t > 0.0:
+            aspect_notice_t = maxf(0.0, aspect_notice_t - delta)
         queue_redraw()
 
 
@@ -131,14 +161,14 @@ func tab_rect(i: int) -> Rect2:
 
 func preview_rect() -> Rect2:
     var wr := win_rect()
-    return Rect2(wr.position.x + 28.0, wr.position.y + 66.0, 240.0, 300.0)
+    return Rect2(wr.position.x + 28.0, wr.position.y + 62.0, 246.0, 352.0)
 
 
 func preview_arrow_rect(side: int) -> Rect2:
     var pr := preview_rect()
     if side < 0:
-        return Rect2(pr.position.x + 12.0, pr.end.y - 42.0, 36.0, 30.0)
-    return Rect2(pr.end.x - 48.0, pr.end.y - 42.0, 36.0, 30.0)
+        return Rect2(pr.position.x + 18.0, pr.end.y - 50.0, 34.0, 28.0)
+    return Rect2(pr.end.x - 52.0, pr.end.y - 50.0, 34.0, 28.0)
 
 
 func doll_rect() -> Rect2:
@@ -176,15 +206,105 @@ func bag_cell_rect(i: int) -> Rect2:
     return Rect2(o.x + (i % BAG_COLS) * BAG_STEP, o.y + (i / BAG_COLS) * BAG_STEP, BAG_CELL, BAG_CELL)
 
 
-func aspect_row_rect(i: int) -> Rect2:
+func aspect_fields() -> Array:
+    var out: Array = []
+    for row in ASPECT_ROWS:
+        out.append(str(row["field"]))
+    return out
+
+
+func aspect_row(field: String) -> Dictionary:
+    for row in ASPECT_ROWS:
+        if str(row["field"]) == field:
+            return row
+    return {}
+
+
+func aspect_label(field: String) -> String:
+    return str(aspect_row(field).get("label", field))
+
+
+func aspect_keys(field: String) -> Array:
+    return aspect_row(field).get("keys", [])
+
+
+func aspect_card(card: String) -> Rect2:
     var wr := win_rect()
-    return Rect2(wr.position.x + 288.0, wr.position.y + 66.0 + i * 56.0, 464.0, 48.0)
+    match card:
+        "body":
+            return Rect2(wr.position.x + ASPECT_X, wr.position.y + ASPECT_CARD_BODY_Y, ASPECT_W, ASPECT_CARD_BODY_H)
+        "head":
+            return Rect2(wr.position.x + ASPECT_X, wr.position.y + ASPECT_CARD_HEAD_Y, ASPECT_W, ASPECT_CARD_HEAD_H)
+    return Rect2(wr.position.x + ASPECT_X, wr.position.y + ASPECT_CARD_STYLE_Y, ASPECT_W, ASPECT_CARD_STYLE_H)
 
 
-func aspect_arrow_rect(i: int, side: int) -> Rect2:
-    var r := aspect_row_rect(i)
-    var x := r.end.x - 84.0 if side < 0 else r.end.x - 44.0
-    return Rect2(x, r.position.y + 8.0, 36.0, 32.0)
+func aspect_selector_rect(field: String) -> Rect2:
+    var wr := win_rect()
+    var x := wr.position.x + ASPECT_X + 8.0
+    if field == "hair":
+        return Rect2(x, wr.position.y + ASPECT_CARD_HEAD_Y + 32.0, 448.0, 26.0)
+    if field == "beard":
+        return Rect2(x, wr.position.y + ASPECT_CARD_HEAD_Y + 90.0, 448.0, 26.0)
+    var y := wr.position.y + ASPECT_CARD_STYLE_Y + 32.0
+    if field == "outfit":
+        return Rect2(x, y, 220.0, 26.0)
+    if field == "clothes":
+        return Rect2(x + 228.0, y, 220.0, 26.0)
+    if field == "mask":
+        return Rect2(x, y + 30.0, 220.0, 26.0)
+    if field == "mount":
+        return Rect2(x + 228.0, y + 30.0, 220.0, 26.0)
+    return Rect2()
+
+
+func aspect_arrow_rect(field: String, side: int) -> Rect2:
+    var r := aspect_selector_rect(field)
+    if side < 0:
+        return Rect2(r.end.x - 50.0, r.position.y + 2.0, 22.0, 22.0)
+    return Rect2(r.end.x - 25.0, r.position.y + 2.0, 22.0, 22.0)
+
+
+func aspect_body_option_rect(body_id: int) -> Rect2:
+    var c := aspect_card("body")
+    var x := c.position.x + 230.0 + float(clampi(body_id, 0, 1)) * 112.0
+    return Rect2(x, c.position.y + 32.0, 108.0, 26.0)
+
+
+func aspect_palette_shown(field: String) -> int:
+    match field:
+        "skin":
+            return CharacterLooks.SKINS.size()
+        "eyes":
+            return CharacterLooks.EYES.size()
+    return CharacterLooks.HAIR_COLORS.size()
+
+
+func aspect_locked_from(field: String) -> int:
+    if field == "hair_color" or field == "beard_color":
+        return CharacterLooks.NATURAL_HAIR_COLORS
+    return -1
+
+
+func aspect_swatch_rect(field: String, id: int) -> Rect2:
+    var body := aspect_card("body")
+    var head := aspect_card("head")
+    var row_y := 0.0
+    match field:
+        "skin":
+            row_y = body.position.y + 62.0
+        "hair_color":
+            row_y = head.position.y + 62.0
+        "beard_color":
+            row_y = head.position.y + 120.0
+        "eyes":
+            row_y = head.position.y + 171.0
+    var sx := body.position.x + 116.0 + float(id) * (ASPECT_SWATCH_SIZE.x + ASPECT_SWATCH_GAP)
+    return Rect2(sx, row_y + 4.0, ASPECT_SWATCH_SIZE.x, ASPECT_SWATCH_SIZE.y)
+
+
+func aspect_toggle_rect() -> Rect2:
+    var c := aspect_card("head")
+    return Rect2(c.position.x + 8.0, c.position.y + 146.0, 448.0, 22.0)
 
 
 func slot_at(pos: Vector2) -> String:
@@ -208,14 +328,25 @@ func bag_index_at(pos: Vector2) -> int:
 # ---------- datos ----------
 
 func aspect_value(field: String) -> String:
-    var v: String = game.look[field]
+    var v: String = str(game.look.get(field, ""))
     match field:
-        "outfit": return game.LOOK_OUTFIT_NAMES.get(v, v)
-        "clothes": return game.LOOK_CLOTHES_NAMES.get(v, v)
-        "hair": return game.LOOK_HAIR_NAMES.get(v, v)
-        "hair_color": return game.LOOK_HAIR_COLOR_NAMES.get(v, v)
-        "mask": return game.LOOK_MASK_NAMES.get(v, v)
-        "mount": return game.LOOK_MOUNT_NAMES.get(v, v)
+        "outfit": return str(game.LOOK_OUTFIT_NAMES.get(v, v))
+        "clothes": return str(game.LOOK_CLOTHES_NAMES.get(v, v))
+        "mask": return str(game.LOOK_MASK_NAMES.get(v, v))
+        "mount": return str(game.LOOK_MOUNT_NAMES.get(v, v))
+    var app: Dictionary = CharacterLooks.from_look(game.look)
+    match field:
+        "body": return Texts.t("clooks.body.%d" % int(app["body"]))
+        "skin": return Texts.t("clooks.skin.%d" % int(app["skin"]))
+        "hair": return Texts.t("clooks.hair.%d" % int(app["hair"]))
+        "hair_color": return Texts.t("clooks.hair_color.%d" % int(app["hair_color"]))
+        "beard": return Texts.t("clooks.beard.%d" % int(app["beard"]))
+        "beard_color":
+            if int(app["beard_match"]) == 1:
+                return Texts.t("clooks.match_note")
+            return Texts.t("clooks.beard_color.%d" % int(app["beard_color"]))
+        "beard_match": return "Sí" if int(app["beard_match"]) == 1 else "No"
+        "eyes": return Texts.t("clooks.eyes.%d" % int(app["eyes"]))
     return v
 
 
@@ -246,6 +377,37 @@ func preview_layers() -> Array:
             out.append("ride" + gear["amuleto"])
         if gear["mano_derecha"] != "":
             out.append("ride" + gear["mano_derecha"])
+    elif look["outfit"] == "aventurero" and CharacterLooks.look_has_new(look):
+        var hi: int = clampi(int(look["hair_id"]), 0, CharacterLooks.HAIR_STYLES.size() - 1)
+        var bd: int = clampi(int(look["beard"]), 0, CharacterLooks.BEARD_COUNT - 1)
+        var body: int = clampi(int(look["body"]), 0, CharacterLooks.BODY_COUNT - 1)
+        if CharacterLooks.HAIR_BACK.has(hi):
+            out.append("char_hairback_%d" % hi)
+        out.append("char_body_%s" % ("b" if body == 1 else "a"))
+        out.append("char_eyes")
+        var ck: String = str(look["clothes"])
+        if body == 1 and ResourceLoader.exists("res://assets/wardrobe/clothes_%s_b.png" % ck):
+            out.append("clothes_%s_b" % ck)
+        else:
+            out.append("clothes_%s" % ck)
+        if gear["armadura"] != "":
+            out.append("equip_" + gear["armadura"])
+        if gear["botas"] != "":
+            out.append("equip_" + gear["botas"])
+        if hi != 0:
+            out.append("char_hair_%d" % hi)
+        if bd != 0:
+            out.append("char_beard_%d" % bd)
+        if look["mask"] != "ninguna":
+            out.append("mask_%s" % look["mask"])
+        if gear["mano_izquierda"] != "":
+            out.append("equip_" + gear["mano_izquierda"])
+        if gear["cabeza"] != "":
+            out.append("equip_" + gear["cabeza"])
+        if gear["amuleto"] != "":
+            out.append("equip_" + gear["amuleto"])
+        if gear["mano_derecha"] != "":
+            out.append("equip_" + gear["mano_derecha"])
     elif look["outfit"] == "aventurero":
         out.append("body")
         out.append("clothes_%s" % look["clothes"])
@@ -395,14 +557,37 @@ func on_press(pos: Vector2) -> void:
                 drag_from = "bag"
                 drag_id = bag[bi]["id"]
         return
-    # aspecto: flechas de cada fila
-    for i in ASPECT_ROWS.size():
-        var row: Dictionary = ASPECT_ROWS[i]
-        if aspect_arrow_rect(i, -1).has_point(pos):
-            game.cycle_look_dir(row["field"], row["keys"], -1)
+    # aspecto: sexo (fijo, solo avisa), paletas de color, interruptor y flechas de selección
+    var app_now: Dictionary = CharacterLooks.from_look(game.look)
+    for bid in CharacterLooks.BODY_COUNT:
+        if aspect_body_option_rect(bid).has_point(pos):
+            aspect_notice = Texts.t("clooks.sex_locked")
+            aspect_notice_t = 2.5
             return
-        if aspect_arrow_rect(i, 1).has_point(pos):
-            game.cycle_look_dir(row["field"], row["keys"], 1)
+    for field in ASPECT_PALETTE_FIELDS:
+        var f := str(field)
+        for sid in aspect_palette_shown(f):
+            if not aspect_swatch_rect(f, sid).has_point(pos):
+                continue
+            var locked_from := aspect_locked_from(f)
+            if locked_from >= 0 and sid >= locked_from:
+                aspect_notice = Texts.t("clooks.locked") + "."
+                aspect_notice_t = 2.5
+                return
+            if f == "beard_color" and int(app_now["beard_match"]) == 1:
+                return
+            game.pick_look_value(f, sid)
+            return
+    if aspect_toggle_rect().has_point(pos):
+        game.pick_look_value("beard_match", 1 - int(app_now["beard_match"]))
+        return
+    for field in ASPECT_SELECTOR_FIELDS:
+        var sf := str(field)
+        if aspect_arrow_rect(sf, -1).has_point(pos):
+            game.cycle_look_dir(sf, aspect_keys(sf), -1)
+            return
+        if aspect_arrow_rect(sf, 1).has_point(pos):
+            game.cycle_look_dir(sf, aspect_keys(sf), 1)
             return
 
 
@@ -503,6 +688,28 @@ func _draw() -> void:
         draw_tooltip(drag_id, drag_pos)
 
 
+# Celda de una capa char_* con la paleta del aspecto actual (misma regla que el shader).
+func char_cell_tex(nm: String, col: int, row: int) -> Texture2D:
+    var src := sheet_tex(nm)
+    if src == null:
+        return null
+    var lk: Dictionary = game.look
+    var hc: int = int(lk.get("hair_color_id", 0))
+    var pal: Array = []
+    var passthrough := false
+    if nm.begins_with("char_body"):
+        pal = CharacterLooks.palette("skin", int(lk.get("skin", 0)))
+        passthrough = true
+    elif nm == "char_eyes":
+        pal = CharacterLooks.palette("eyes", int(lk.get("eyes", 0)))
+    elif nm.begins_with("char_beard"):
+        var bc: int = hc if int(lk.get("beard_match", 1)) == 1 else int(lk.get("beard_color_id", 0))
+        pal = CharacterLooks.palette("hair_color", bc)
+    else:
+        pal = CharacterLooks.palette("hair_color", hc)
+    return CharTex.cell(src, col, row, pal, passthrough)
+
+
 func draw_character(center: Vector2) -> void:
     var look: Dictionary = game.look
     var mounted: bool = look["mount"] != "ninguna"
@@ -511,7 +718,13 @@ func draw_character(center: Vector2) -> void:
     var origin := center - Vector2(cell * sc * 0.5, cell * sc * 0.5)
     var col := int(anim_t * 3.0) % 2
     for nm in preview_layers():
-        var tex := sheet_tex(nm)
+        var tex: Texture2D = null
+        if str(nm).begins_with("char_"):
+            tex = char_cell_tex(str(nm), col, preview_dir)
+            if tex != null:
+                draw_texture_rect(tex, Rect2(origin, Vector2(cell * sc, cell * sc)), false)
+            continue
+        tex = sheet_tex(nm)
         if tex == null:
             continue
         draw_texture_rect_region(tex, Rect2(origin, Vector2(cell * sc, cell * sc)), Rect2(col * cell, preview_dir * cell, cell, cell))
@@ -519,21 +732,26 @@ func draw_character(center: Vector2) -> void:
 
 func draw_preview() -> void:
     var pr := preview_rect()
-    draw_rect(pr, Color(0.05, 0.075, 0.12, 0.92))
+    draw_rect(pr, Color(0.045, 0.065, 0.105, 0.94))
     draw_rect(pr, C_OUTLINE, false, 2.0)
-    draw_rect(Rect2(pr.position + Vector2(3, 3), pr.size - Vector2(6, 6)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.45), false, 1.0)
+    draw_rect(Rect2(pr.position + Vector2(3, 3), pr.size - Vector2(6, 6)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.42), false, 1.0)
     for corner in [pr.position, Vector2(pr.end.x, pr.position.y), Vector2(pr.position.x, pr.end.y), pr.end]:
         draw_rect(Rect2(corner - Vector2(3, 3), Vector2(6, 6)), C_GOLD)
-    var center := Vector2(pr.position.x + pr.size.x * 0.5, pr.position.y + 140.0)
+    text_center("VISTA PREVIA", pr.position.x + pr.size.x * 0.5, pr.position.y + 10.0, 10, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.85))
+    var center := Vector2(pr.position.x + pr.size.x * 0.5, pr.position.y + 148.0)
+    var stage := Rect2(center.x - 74.0, center.y - 106.0, 148.0, 212.0)
+    draw_rect(stage, Color(0.08, 0.115, 0.18, 0.45))
+    draw_rect(stage, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.18), false, 1.0)
     draw_character(center)
-    draw_line(Vector2(center.x - 60, center.y + 98), Vector2(center.x + 60, center.y + 98), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.25), 1.0)
-    text_center("Mirando al %s" % DIR_NAMES[preview_dir].to_lower(), pr.position.x + pr.size.x * 0.5, pr.end.y - 66.0, 12, C_MUTED)
+    draw_line(Vector2(center.x - 64.0, center.y + 90.0), Vector2(center.x + 64.0, center.y + 90.0), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.32), 1.0)
+    text_center("Mirando al %s" % DIR_NAMES[preview_dir].to_lower(), pr.position.x + pr.size.x * 0.5, pr.end.y - 78.0, 12, C_MUTED)
     for side in [-1, 1]:
         var ar := preview_arrow_rect(side)
+        var hov := ar.has_point(hover_pos)
         draw_rect(ar, C_OUTLINE)
-        draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), Color(0.09, 0.13, 0.2))
-        draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), C_GOLD, false, 1.0)
-        text_center("‹" if side < 0 else "›", ar.position.x + ar.size.x * 0.5, ar.position.y + 4.0, 22, C_GOLD_L)
+        draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), Color(0.14, 0.20, 0.31) if hov else Color(0.09, 0.13, 0.2))
+        draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), C_GOLD_L if hov else C_GOLD, false, 1.0)
+        text_center("‹" if side < 0 else "›", ar.position.x + ar.size.x * 0.5, ar.position.y + 2.0, 20, C_GOLD_XL if hov else C_GOLD_L)
 
 
 func draw_doll_panel() -> void:
@@ -700,25 +918,165 @@ func draw_footer_equipo() -> void:
     text_left("Arrastra y suelta entre mochila y ranuras  ·  Clic para equipar o desequipar  ·  Teclas 1-8 cambian la ranura", wr.position.x + 28.0, wr.end.y - 36.0, 10, C_MUTED)
 
 
+func aspect_swatch_hover() -> Dictionary:
+    var app: Dictionary = CharacterLooks.from_look(game.look)
+    for field in ASPECT_PALETTE_FIELDS:
+        var f := str(field)
+        if f == "beard_color" and int(app["beard_match"]) == 1:
+            continue
+        var locked_from := aspect_locked_from(f)
+        for i in aspect_palette_shown(f):
+            if aspect_swatch_rect(f, i).has_point(hover_pos):
+                return {"field": f, "id": i, "locked": locked_from >= 0 and i >= locked_from}
+    return {}
+
+
+func draw_aspect_lock(c: Vector2, col: Color) -> void:
+    draw_arc(c + Vector2(0.0, -1.5), 2.6, PI, TAU, 8, col, 1.2)
+    draw_rect(Rect2(c.x - 3.5, c.y - 1.5, 7.0, 5.5), col)
+    draw_rect(Rect2(c.x - 1.0, c.y + 0.5, 2.0, 2.0), Color(0.05, 0.07, 0.11, 0.9))
+
+
+func draw_aspect_card(r: Rect2, title: String) -> void:
+    draw_rect(r, Color(0.045, 0.065, 0.105, 0.86))
+    draw_rect(r, C_OUTLINE, false, 2.0)
+    draw_rect(Rect2(r.position + Vector2(2, 2), r.size - Vector2(4, 4)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.25), false, 1.0)
+    var tw := text_left(title, r.position.x + 14.0, r.position.y + 7.0, 11, C_GOLD_L)
+    var ly := r.position.y + 23.0
+    var lx := r.position.x + 14.0 + tw + 9.0
+    draw_rect(Rect2(lx - 5.0, ly - 2.0, 4.0, 4.0), C_GOLD)
+    draw_line(Vector2(lx, ly), Vector2(r.end.x - 14.0, ly), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.3), 1.0)
+
+
+func draw_aspect_body() -> void:
+    var c := aspect_card("body")
+    var lw := text_left("SEXO", c.position.x + 14.0, c.position.y + 38.0, 11, C_GOLD)
+    # El sexo se elige al crear el personaje: aquí solo se muestra con candado.
+    text_left(Texts.t("clooks.sex_locked"), c.position.x + 14.0 + lw + 8.0, c.position.y + 39.0, 10, C_MUTED)
+    var cur: int = int(CharacterLooks.from_look(game.look)["body"])
+    for bid in CharacterLooks.BODY_COUNT:
+        var r := aspect_body_option_rect(bid)
+        var active: bool = bid == cur
+        draw_rect(r, C_OUTLINE)
+        if active:
+            draw_rect(Rect2(r.position + Vector2(1, 1), r.size - Vector2(2, 2)), C_GOLD)
+            draw_rect(Rect2(r.position + Vector2(3, 3), r.size - Vector2(6, 6)), C_GOLD_L)
+            text_center(Texts.t("clooks.body.%d" % bid), r.position.x + r.size.x * 0.5, r.position.y + 5.0, 12, Color("1a1408"))
+            draw_aspect_lock(Vector2(r.position.x + 13.0, r.position.y + 13.5), Color(0.16, 0.12, 0.05, 0.85))
+        else:
+            draw_rect(Rect2(r.position + Vector2(1, 1), r.size - Vector2(2, 2)), Color(0.07, 0.10, 0.155))
+            draw_rect(Rect2(r.position + Vector2(1, 1), r.size - Vector2(2, 2)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.30), false, 1.0)
+            draw_aspect_lock(Vector2(r.position.x + 13.0, r.position.y + 13.5), Color(0.70, 0.67, 0.60, 0.80))
+            text_center(Texts.t("clooks.body.%d" % bid), r.position.x + r.size.x * 0.5 + 5.0, r.position.y + 5.0, 12, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.80))
+
+
+func draw_aspect_selector(field: String) -> void:
+    var r := aspect_selector_rect(field)
+    var half: bool = r.size.x < 300.0
+    draw_rect(r, Color(0.05, 0.075, 0.12, 0.78))
+    draw_rect(Rect2(r.position + Vector2(0, r.size.y - 1), Vector2(r.size.x, 1)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.22))
+    var label := aspect_label(field).to_upper()
+    var lx := r.position.x + 10.0
+    text_left(label, lx, r.position.y + 7.0, 11, C_GOLD)
+    var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+    var ar_l := aspect_arrow_rect(field, -1)
+    var val_right := ar_l.position.x - 8.0
+    var vsz := 11 if half else 12
+    var max_w := val_right - (lx + lw + 8.0)
+    text_right(fit_text(aspect_value(field), maxf(max_w, 20.0), vsz), val_right, r.position.y + (6.0 if half else 5.0), vsz, C_CREAM)
+    for side in [-1, 1]:
+        var ar := aspect_arrow_rect(field, side)
+        var hov := ar.has_point(hover_pos)
+        draw_rect(ar, C_OUTLINE)
+        draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), Color(0.14, 0.20, 0.31) if hov else Color(0.08, 0.115, 0.175))
+        draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), C_GOLD_L if hov else C_GOLD, false, 1.0)
+        text_center("‹" if side < 0 else "›", ar.position.x + ar.size.x * 0.5, ar.position.y + 1.0, 18, C_GOLD_XL if hov else C_GOLD_L)
+
+
+func draw_aspect_palette(field: String, match_on: bool) -> void:
+    var dim: bool = field == "beard_color" and match_on
+    var locked_from := aspect_locked_from(field)
+    var kind := "hair_color" if (field == "hair_color" or field == "beard_color") else field
+    var cur: int = int(CharacterLooks.from_look(game.look)[field])
+    var card := aspect_card("body") if field == "skin" else aspect_card("head")
+    var y0 := aspect_swatch_rect(field, 0).position.y - 4.0
+    text_left(aspect_label(field).to_upper(), card.position.x + 14.0, y0 + 5.0, 11, C_MUTED if dim else C_GOLD)
+    for i in aspect_palette_shown(field):
+        var sr := aspect_swatch_rect(field, i)
+        var locked: bool = locked_from >= 0 and i >= locked_from
+        var sel: bool = i == cur and not dim and not locked
+        var hov: bool = sr.has_point(hover_pos) and not dim and not locked
+        var col: Color = CharacterLooks.swatch(kind, i)
+        draw_rect(Rect2(sr.position - Vector2(1, 1), sr.size + Vector2(2, 2)), C_OUTLINE)
+        draw_rect(sr, Color(col.r, col.g, col.b, 0.28 if (dim or locked) else 1.0))
+        if sel:
+            draw_rect(sr.grow(1.0), C_GOLD_XL, false, 2.0)
+        elif hov:
+            draw_rect(sr.grow(1.0), C_GOLD_L, false, 1.0)
+        if locked:
+            draw_rect(Rect2(sr.position - Vector2(1, 1), sr.size + Vector2(2, 2)), Color(C_OUTLINE.r, C_OUTLINE.g, C_OUTLINE.b, 0.55), false, 1.0)
+            draw_aspect_lock(sr.get_center(), Color(0.95, 0.90, 0.80, 0.85))
+
+
+func draw_aspect_toggle(match_on: bool) -> void:
+    var r := aspect_toggle_rect()
+    var hov := r.has_point(hover_pos)
+    draw_rect(r, Color(0.05, 0.075, 0.12, 0.78 if hov else 0.5))
+    draw_rect(Rect2(r.position + Vector2(0, r.size.y - 1), Vector2(r.size.x, 1)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.16))
+    text_left("Mismo color que el pelo", r.position.x + 10.0, r.position.y + 4.0, 12, C_CREAM)
+    var sw := Rect2(r.end.x - 52.0, r.position.y + 2.0, 36.0, 18.0)
+    draw_rect(Rect2(sw.position - Vector2(1, 1), sw.size + Vector2(2, 2)), C_OUTLINE)
+    draw_rect(sw, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.85) if match_on else Color(0.10, 0.14, 0.21))
+    draw_rect(sw, C_GOLD_L if (match_on or hov) else Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.55), false, 1.0)
+    var kx := sw.end.x - 9.0 if match_on else sw.position.x + 9.0
+    draw_circle(Vector2(kx, sw.position.y + sw.size.y * 0.5), 5.5, C_GOLD_XL if match_on else C_MUTED)
+
+
+func draw_aspect_notes() -> void:
+    var pr := preview_rect()
+    var x := pr.position.x + 2.0
+    var y := pr.end.y + 12.0
+    text_left("Cambia cada opción con las flechas.", x, y, 10, C_MUTED)
+    text_left("Teclas: V pelo · Q color · C ropa · M máscara", x, y + 13.0, 10, C_MUTED)
+    text_left("G montura · O conjunto", x, y + 26.0, 10, C_MUTED)
+    if aspect_notice_t > 0.0 and aspect_notice != "":
+        text_left(aspect_notice, x, y + 39.0, 10, C_TEAL)
+    else:
+        text_left("Colores de fantasía: se consiguen jugando.", x, y + 39.0, 10, C_MUTED)
+
+
 func draw_aspect_tab() -> void:
-    var wr := win_rect()
-    for i in ASPECT_ROWS.size():
-        var row: Dictionary = ASPECT_ROWS[i]
-        var r := aspect_row_rect(i)
-        draw_rect(r, Color(0.05, 0.08, 0.13, 0.78))
-        draw_rect(Rect2(r.position + Vector2(0, r.size.y - 1), Vector2(r.size.x, 1)), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.35))
-        text_left(String(row["label"]).to_upper(), r.position.x + 12.0, r.position.y + 5.0, 11, C_GOLD)
-        text_left(aspect_value(row["field"]), r.position.x + 12.0, r.position.y + 19.0, 18, C_CREAM)
-        for side in [-1, 1]:
-            var ar := aspect_arrow_rect(i, side)
-            draw_rect(ar, C_OUTLINE)
-            draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), Color(0.11, 0.16, 0.24))
-            draw_rect(Rect2(ar.position + Vector2(1, 1), ar.size - Vector2(2, 2)), C_GOLD, false, 1.0)
-            text_center("‹" if side < 0 else "›", ar.position.x + ar.size.x * 0.5, ar.position.y + 3.0, 22, C_GOLD_L)
-    var y := wr.position.y + 66.0 + ASPECT_ROWS.size() * 56.0
-    text_left("Cambia cada opción con las flechas. También sirven C, V, Q, M, G y O en el juego.", wr.position.x + 290.0, y + 4.0, 12, C_MUTED)
-    text_left("La ropa solo se ve con el conjunto Aventurero.", wr.position.x + 290.0, y + 22.0, 12, C_MUTED)
-    text_left("La montura y el equipo se muestran en el preview y en el mundo.", wr.position.x + 290.0, y + 40.0, 12, C_MUTED)
+    var match_on: bool = int(CharacterLooks.from_look(game.look)["beard_match"]) == 1
+    draw_aspect_card(aspect_card("body"), "CUERPO")
+    draw_aspect_body()
+    draw_aspect_palette("skin", match_on)
+    draw_aspect_card(aspect_card("head"), "CABEZA")
+    draw_aspect_selector("hair")
+    draw_aspect_palette("hair_color", match_on)
+    draw_aspect_selector("beard")
+    draw_aspect_palette("beard_color", match_on)
+    draw_aspect_toggle(match_on)
+    draw_aspect_palette("eyes", match_on)
+    draw_aspect_card(aspect_card("style"), "ESTILO")
+    for field in ASPECT_SELECTOR_FIELDS:
+        draw_aspect_selector(str(field))
+    draw_aspect_notes()
+    var hs := aspect_swatch_hover()
+    if not hs.is_empty():
+        var f := str(hs["field"])
+        var i := int(hs["id"])
+        var nm := Texts.t("clooks.%s.%d" % [f, i])
+        if bool(hs["locked"]):
+            nm += " · " + Texts.t("clooks.locked")
+        var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 16.0
+        var p := hover_pos + Vector2(14.0, 18.0)
+        if p.x + w > size.x - 8.0:
+            p.x = size.x - 8.0 - w
+        if p.y + 24.0 > size.y - 8.0:
+            p.y = size.y - 8.0 - 24.0
+        draw_rect(Rect2(p, Vector2(w, 22.0)), Color(0.04, 0.06, 0.10, 0.97))
+        draw_rect(Rect2(p, Vector2(w, 22.0)), C_GOLD, false, 1.0)
+        text_left(nm, p.x + 8.0, p.y + 4.0, 11, C_GOLD_L)
 
 
 func draw_tooltip(id: String, pos: Vector2) -> void:

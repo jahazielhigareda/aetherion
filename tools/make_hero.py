@@ -111,32 +111,36 @@ def head_side(c, by, right=True):
 
 
 # ---------- vista frontal / trasera ----------
-def draw_vertical(c, action, frame, back):
+def draw_vertical(c, action, frame, back, wide=False):
     by, ph, lift, swing = pose(action, frame)
     lift_l = max(0, ph) * (lift + 1)
     lift_r = max(0, -ph) * (lift + 1)
+    tx0, tx1 = (9, 22) if wide else (10, 21)
     # piernas
-    for x0, lifted, col_p, col_b in ((11, lift_l, PANTS_D, BOOT_D), (17, lift_r, PANTS, BOOT)):
-        c.rect(x0, 23, x0 + 3, 27 - lifted, col_p)
-        c.rect(x0, 28 - lifted, x0 + 3, 30 - lifted, col_b)
-        c.rect(x0, 30 - lifted, x0 + 3, 30 - lifted, col_b)
+    legs = ((10, 14, lift_l, PANTS_D, BOOT_D), (17, 21, lift_r, PANTS, BOOT)) if wide else ((11, 14, lift_l, PANTS_D, BOOT_D), (17, 20, lift_r, PANTS, BOOT))
+    for x0, x1, lifted, col_p, col_b in legs:
+        c.rect(x0, 23, x1, 27 - lifted, col_p)
+        c.rect(x0, 28 - lifted, x1, 30 - lifted, col_b)
+        c.rect(x0, 30 - lifted, x1, 30 - lifted, col_b)
     # brazos
     ady_l = -swing * ph
     ady_r = swing * ph
-    c.rect(8, 15 + by + ady_l, 10, 21 + by + ady_l, TUNIC)
-    c.rect(8, 22 + by + ady_l, 10, 22 + by + ady_l, SKIN)
-    c.rect(21, 15 + by + ady_r, 23, 21 + by + ady_r, TUNIC)
-    c.rect(21, 22 + by + ady_r, 23, 22 + by + ady_r, SKIN)
+    ax_l = 7 if wide else 8
+    ax_r = 22 if wide else 21
+    c.rect(ax_l, 15 + by + ady_l, ax_l + 2, 21 + by + ady_l, TUNIC)
+    c.rect(ax_l, 22 + by + ady_l, ax_l + 2, 22 + by + ady_l, SKIN)
+    c.rect(ax_r, 15 + by + ady_r, ax_r + 2, 21 + by + ady_r, TUNIC)
+    c.rect(ax_r, 22 + by + ady_r, ax_r + 2, 22 + by + ady_r, SKIN)
     # torso
-    c.rect(10, 14 + by, 21, 22 + by, TUNIC)
-    c.rect(11, 15 + by, 12, 19 + by, TUNIC_L)
-    c.rect(19, 15 + by, 21, 19 + by, TUNIC_D)
-    c.rect(10, 20 + by, 21, 21 + by, BELT)
+    c.rect(tx0, 14 + by, tx1, 22 + by, TUNIC)
+    c.rect(tx0 + 1, 15 + by, tx0 + 2, 19 + by, TUNIC_L)
+    c.rect(tx1 - 2, 15 + by, tx1, 19 + by, TUNIC_D)
+    c.rect(tx0, 20 + by, tx1, 21 + by, BELT)
     if not back:
         c.rect(15, 20 + by, 16, 21 + by, GOLD)
     # bufanda
-    c.rect(10, 13 + by, 21, 14 + by, SCARF)
-    c.rect(10, 14 + by, 21, 14 + by, SCARF_D)
+    c.rect(tx0, 13 + by, tx1, 14 + by, SCARF)
+    c.rect(tx0, 14 + by, tx1, 14 + by, SCARF_D)
     c.rect(16, 15 + by, 17, 16 + by, SCARF_D)
     # cabeza
     if back:
@@ -146,7 +150,7 @@ def draw_vertical(c, action, frame, back):
 
 
 # ---------- vista lateral (mira a la derecha) ----------
-def draw_side(c, action, frame):
+def draw_side(c, action, frame, wide=False):
     by, ph, lift, swing = pose(action, frame)
     s = ph * swing * (2 if action == "run" else 1)
     # pierna lejana
@@ -161,26 +165,28 @@ def draw_side(c, action, frame):
     c.rect(fx, 28, fx + 3, 30 - lift_f, BOOT)
     c.rect(fx + 3, 28, fx + 4, 30 - lift_f, BOOT)
     # brazo lejano
-    c.rect(13 - s, 15 + by, 14 - s, 21 + by, TUNIC_D)
-    c.rect(13 - s, 22 + by, 14 - s, 22 + by, SKIN_D)
+    fb = 12 - s if wide else 13 - s
+    c.rect(fb, 15 + by, fb + 1, 21 + by, TUNIC_D)
+    c.rect(fb, 22 + by, fb + 1, 22 + by, SKIN_D)
     # torso
-    c.rect(12, 14 + by, 20, 22 + by, TUNIC)
-    c.rect(12, 15 + by, 13, 19 + by, TUNIC_D)
-    c.rect(17, 15 + by, 19, 19 + by, TUNIC_L)
-    c.rect(12, 20 + by, 20, 21 + by, BELT)
+    tx0, tx1 = (11, 21) if wide else (12, 20)
+    c.rect(tx0, 14 + by, tx1, 22 + by, TUNIC)
+    c.rect(tx0, 15 + by, tx0 + 1, 19 + by, TUNIC_D)
+    c.rect(tx1 - 2, 15 + by, tx1 - 1, 19 + by, TUNIC_L)
+    c.rect(tx0, 20 + by, tx1, 21 + by, BELT)
     # bufanda
-    c.rect(11, 13 + by, 20, 14 + by, SCARF)
-    c.rect(11, 14 + by, 20, 14 + by, SCARF_D)
-    c.rect(12, 15 + by, 12, 17 + by, SCARF_D)
+    c.rect(tx0 - 1, 13 + by, tx1, 14 + by, SCARF)
+    c.rect(tx0 - 1, 14 + by, tx1, 14 + by, SCARF_D)
+    c.rect(tx0, 15 + by, tx0, 17 + by, SCARF_D)
     # brazo cercano
-    ax = 15 - s
+    ax = 14 - s if wide else 15 - s
     c.rect(ax, 15 + by, ax + 3, 21 + by, TUNIC_L)
     c.rect(ax, 22 + by, ax + 3, 22 + by, SKIN)
     head_side(c, by)
 
 
 # ---------- vista diagonal (SE = mira abajo-derecha; NE = mira arriba-derecha) ----------
-def draw_diag(c, action, frame, back):
+def draw_diag(c, action, frame, back, wide=False):
     by, ph, lift, swing = pose(action, frame)
     s = ph * swing
     # piernas
@@ -193,20 +199,23 @@ def draw_diag(c, action, frame, back):
     c.rect(fx, 28, fx + 3, 30 - lift_f, BOOT)
     c.rect(fx + 3, 28, fx + 4, 30 - lift_f, BOOT)
     # brazo lejano (izquierda)
-    c.rect(8, 15 + by - s, 10, 21 + by - s, TUNIC_D)
-    c.rect(8, 22 + by - s, 10, 22 + by - s, SKIN_D)
+    lx_a = 7 if wide else 8
+    c.rect(lx_a, 15 + by - s, lx_a + 2, 21 + by - s, TUNIC_D)
+    c.rect(lx_a, 22 + by - s, lx_a + 2, 22 + by - s, SKIN_D)
     # torso
-    c.rect(11, 14 + by, 21, 22 + by, TUNIC)
-    c.rect(12, 15 + by, 13, 19 + by, TUNIC_L)
-    c.rect(19, 15 + by, 21, 19 + by, TUNIC_D)
-    c.rect(11, 20 + by, 21, 21 + by, BELT)
+    tx0, tx1 = (10, 22) if wide else (11, 21)
+    c.rect(tx0, 14 + by, tx1, 22 + by, TUNIC)
+    c.rect(tx0 + 1, 15 + by, tx0 + 2, 19 + by, TUNIC_L)
+    c.rect(tx1 - 2, 15 + by, tx1, 19 + by, TUNIC_D)
+    c.rect(tx0, 20 + by, tx1, 21 + by, BELT)
     c.rect(16, 20 + by, 17, 21 + by, GOLD)
     # bufanda
-    c.rect(11, 13 + by, 21, 14 + by, SCARF)
-    c.rect(11, 14 + by, 21, 14 + by, SCARF_D)
+    c.rect(tx0, 13 + by, tx1, 14 + by, SCARF)
+    c.rect(tx0, 14 + by, tx1, 14 + by, SCARF_D)
     # brazo cercano (derecha)
-    c.rect(21, 15 + by + s, 23, 21 + by + s, TUNIC)
-    c.rect(21, 22 + by + s, 23, 22 + by + s, SKIN)
+    ax_r = 22 if wide else 21
+    c.rect(ax_r, 15 + by + s, ax_r + 2, 21 + by + s, TUNIC)
+    c.rect(ax_r, 22 + by + s, ax_r + 2, 22 + by + s, SKIN)
     if back:
         head_back(c, by, 1)
     else:
@@ -224,25 +233,26 @@ def draw_diag(c, action, frame, back):
         c.rect(16, 12 + by, 17, 12 + by, SKIN_D)
 
 
-def render(direction, action, frame):
+def render(direction, action, frame, build="A"):
+    wide = build == "B"
     right = direction in ("E", "SE", "NE")
     left = direction in ("W", "SW", "NW")
     if direction == "S":
-        c = Cell(); draw_vertical(c, action, frame, False)
+        c = Cell(); draw_vertical(c, action, frame, False, wide)
     elif direction == "N":
-        c = Cell(); draw_vertical(c, action, frame, True)
+        c = Cell(); draw_vertical(c, action, frame, True, wide)
     elif direction == "E":
-        c = Cell(); draw_side(c, action, frame)
+        c = Cell(); draw_side(c, action, frame, wide)
     elif direction == "W":
-        c = Cell(); draw_side(c, action, frame); c = c.mirror()
+        c = Cell(); draw_side(c, action, frame, wide); c = c.mirror()
     elif direction == "SE":
-        c = Cell(); draw_diag(c, action, frame, False)
+        c = Cell(); draw_diag(c, action, frame, False, wide)
     elif direction == "SW":
-        c = Cell(); draw_diag(c, action, frame, False); c = c.mirror()
+        c = Cell(); draw_diag(c, action, frame, False, wide); c = c.mirror()
     elif direction == "NE":
-        c = Cell(); draw_diag(c, action, frame, True)
+        c = Cell(); draw_diag(c, action, frame, True, wide)
     else:  # NW
-        c = Cell(); draw_diag(c, action, frame, True); c = c.mirror()
+        c = Cell(); draw_diag(c, action, frame, True, wide); c = c.mirror()
     return c
 
 

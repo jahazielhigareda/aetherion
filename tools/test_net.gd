@@ -981,18 +981,18 @@ func run_client() -> bool:
     await create_timer(0.4).timeout
     check(str(scene.trade_state().get("state", "")) == "none" and not scene.trade_win.visible, "C: ventana y comercio cerrados al completar")
 
-    # --- FASE O: cuenta de cliente en el anfitrion (Fase 5) ---
+    # --- FASE O: cuenta de cliente en el anfitrion (Fase A: PBKDF2 y mensaje generico) ---
     var cw_final: int = combat.aureus
     var cdaga_final: int = combat.stack_count("daga")
     clear_msg()
-    scene.rpc_id(1, "c2s_login", "cliente_red", "mala_clave", "Cliente")
-    check(await wait_for(func(): return has_msg("Cuenta rechazada") and has_msg("Contraseña incorrecta"), 6.0), "C: el anfitrion rechaza una contrasena incorrecta")
+    scene.rpc_id(1, "c2s_auth_login", "cliente_red", "mala_clave", scene.game_version(), "Cliente")
+    check(await wait_for(func(): return has_msg("Cuenta rechazada") and has_msg("Cuenta o contraseña incorrectas"), 8.0), "C: el anfitrion rechaza una contrasena incorrecta con mensaje generico")
     check(scene.account_state == "denied" and combat.level == 2 and combat.xp == 17 and combat.aureus == cw_final, "C: el rechazo no altera el personaje local")
     await create_timer(0.5).timeout
     scene.rpc_id(1, "c2s_chat", "all", "clave_mala_lista")
     await create_timer(0.5).timeout
     clear_msg()
-    scene.rpc_id(1, "c2s_login", "cliente_red", "secreto_123", "Cliente")
+    scene.rpc_id(1, "c2s_auth_login", "cliente_red", "secreto_123", scene.game_version(), "Cliente")
     check(await wait_for(func(): return scene.account_state == "ok" and has_msg("Sesión iniciada"), 8.0), "C: reingreso con la clave correcta carga el perfil guardado")
     check(combat.level == 2 and combat.xp == 17 and combat.aureus == cw_final and scene.quests.status("caza_grendar") == "done", "C: perfil recargado desde SQLite del anfitrion (nivel 2, 17 XP, %d Aureus, mision hecha)" % combat.aureus)
     check(combat.stack_count("daga") == cdaga_final and combat.stack_count("daga") >= 1 and combat.item_name("daga") != "Ninguno", "C: mochila recargada (daga x%d)" % combat.stack_count("daga"))

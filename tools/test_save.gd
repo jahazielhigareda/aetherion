@@ -69,6 +69,14 @@ func run_write() -> bool:
     scene.look["hair_color"] = "negro"
     scene.look["mask"] = "antifaz"
     scene.look["mount"] = "caballo"
+    scene.look["body"] = 1
+    scene.look["skin"] = 5
+    scene.look["hair_id"] = 2
+    scene.look["hair_color_id"] = 0
+    scene.look["beard"] = 1
+    scene.look["beard_color_id"] = 3
+    scene.look["beard_match"] = 0
+    scene.look["eyes"] = 6
     scene.rebuild_look()
     combat.kills = 3
     check(is_equal_approx(combat.atk, 17.0) and is_equal_approx(combat.def, 1.0) and is_equal_approx(combat.hp_max, 110.0), "estadísticas antes de salir (atk %.0f, def %.0f, PV %.0f)" % [combat.atk, combat.def, combat.hp_max])
@@ -89,6 +97,7 @@ func run_read() -> bool:
     check(combat.kills == 3, "derrotas cargadas (%d)" % combat.kills)
     check(scene.quests.status("caza_grendar") == "active" and scene.quests.kills("caza_grendar") == 1 and scene.quests.is_ready("caza_grendar"), "misión cargada (activa, 1/1, lista para entregar)")
     check(scene.look["outfit"] == "guerrero" and scene.look["clothes"] == "rojo" and scene.look["hair"] == "largo" and scene.look["hair_color"] == "negro" and scene.look["mask"] == "antifaz" and scene.look["mount"] == "caballo", "aspecto cargado (%s)" % str(scene.look))
+    check(int(scene.look.get("body", -1)) == 1 and int(scene.look.get("skin", -1)) == 5 and int(scene.look.get("hair_id", -1)) == 2 and int(scene.look.get("hair_color_id", -1)) == 0 and int(scene.look.get("beard", -1)) == 1 and int(scene.look.get("beard_color_id", -1)) == 3 and int(scene.look.get("beard_match", -1)) == 0 and int(scene.look.get("eyes", -1)) == 6, "aspecto numerico cargado del perfil")
     check(has_msg("Partida cargada"), "aviso de partida cargada")
     var inv_before := str(combat.inventory)
     check(scene.save_now() and str(combat.inventory) == inv_before, "guardar otra vez conserva el inventario")

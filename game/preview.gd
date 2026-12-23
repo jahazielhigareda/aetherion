@@ -12,6 +12,11 @@ const ShopWindow = preload("res://shop_window.gd")
 const Quests = preload("res://quests.gd")
 const LevelUpWindow = preload("res://levelup_window.gd")
 const SaveGame = preload("res://save_game.gd")
+const AuthStore = preload("res://auth_store.gd")
+const CharacterLooks = preload("res://character_looks.gd")
+const CHAR_PALETTE_SHADER = preload("res://shaders/char_palette.gdshader")
+const ClientOptions = preload("res://client_options.gd")
+const LoginUi = preload("res://login_ui.gd")
 const ChatWindow = preload("res://chat_window.gd")
 const GroupWindow = preload("res://group_window.gd")
 const TradeWindow = preload("res://trade_window.gd")
@@ -26,6 +31,12 @@ const GROUP_INVITE_MS := 15000
 const TRADE_REACH := 3.5
 const TRADE_INVITE_MS := 20000
 const TRADE_OFFER_TYPES := 6
+# Fase E: tutorial guiado (mismos pasos en cliente y anfitrión).
+const TUTORIAL_STEP_COUNT := 6
+const TUTORIAL_STEPS := ["move", "camera", "equip", "talk_torvald", "quest", "attack"]
+const TUTORIAL_MOVE_DIST := 2.5
+const TUTORIAL_CAMERA_PX := 40.0
+const TUTORIAL_TOUR_COUNT := 5
 const NET_MAX_SPEED := 12.5
 const NET_MOVE_MARGIN := 0.75
 const NET_LAG_CREDIT := 0.35
@@ -37,6 +48,9 @@ const HERO_PIXEL_SIZE := 0.062
 const HERO_ROWS := ["S", "SE", "E", "NE", "N", "NW", "W", "SW"]
 const HERO_ANIMS := {"idle": [0, 2, 3.0], "walk": [2, 4, 10.0], "run": [6, 4, 14.0]}
 const NET_PORT := 7777
+const NET_MAX_CLIENTS := 7
+const AUTH_TIMEOUT_MS := 30000
+const ENCRYPTION_WARNING := "Conexión sin cifrar: solo para pruebas"
 const NET_TICK := 0.1
 const LOOK_OUTFITS := ["aventurero", "guerrero", "orco", "mago"]
 const LOOK_OUTFIT_NAMES := {"aventurero": "Aventurero", "guerrero": "Guerrero", "orco": "Orco", "mago": "Mago"}
@@ -52,6 +66,12 @@ const LOOK_MOUNTS := ["ninguna", "caballo", "caballo_blanco", "caballo_negro", "
 const LOOK_MOUNT_NAMES := {"ninguna": "Ninguna", "caballo": "Caballo", "caballo_blanco": "Caballo blanco", "caballo_negro": "Caballo negro", "lobo": "Lobo", "jabali": "Jabalí", "vaca": "Vaca"}
 const MOUNT_SPEEDS := {"caballo": [6.4, 10.0], "caballo_blanco": [6.4, 10.0], "caballo_negro": [6.6, 10.2], "lobo": [7.2, 11.0], "jabali": [5.8, 9.0], "vaca": [5.2, 8.2]}
 const ATK_ANIM_TIME := 0.32
+# Barbero NPC (preparado, sin construir): cambiará el aspecto a cambio de Aureus y
+# desbloqueará objetos con AuthStore.character_grant_unlock(..., "barber").
+const BARBER_NPC_ID := "barbero"
+const BARBER_COST_AUREUS := 50
+# Aspecto numérico de creación (claves nuevas de look; las de texto siguen para el resto).
+const LOOK_NEW_DEFAULT := {"body": 0, "skin": 0, "hair_id": 1, "hair_color_id": 2, "beard": 0, "beard_color_id": 0, "beard_match": 1, "eyes": 0}
 
 var rig = LightRig.new()
 var world: Dictionary
@@ -59,6 +79,7 @@ var actor: Node3D
 var look_root: Node3D
 var shadow: MeshInstance3D
 var sheet_frames := {}
+var palette_mats := {}
 var look := {"outfit": "aventurero", "clothes": "verde", "hair": "corto", "hair_color": "castano", "mask": "ninguna", "mount": "ninguna"}
 var cam: Camera3D
 var sun: DirectionalLight3D
@@ -78,7 +99,11 @@ var geometry: Node3D
 var hidden_parts: Array[MeshInstance3D] = []
 var facing := 0
 var motion := "idle"
+var click_move_active := false
+var click_target := Vector3.ZERO
+var click_stuck_t := 0.0
 var net_mode := ""
+var net_port := NET_PORT
 var net_peer: ENetMultiplayerPeer
 var net_status := "un jugador"
 var net_send := 0.
@@ -160,7 +185,20 @@ var net_user := ""
 var net_pass := ""
 var account_state := "none"
 var account_name := ""
+var account_id := 0
+var character_id := 0
+var account_error_code := ""
+var account_error_message := ""
+var auth_auto_register := false
+var auth_register_tried := false
 var login_retry_t := 0.0
+var auth_check_t := 0.0
+var auth_timeout_ms := AUTH_TIMEOUT_MS
+var peer_auth_deadline := {}
+var pending_disconnects := {}
+var unauth_logged := {}
+var net_encrypted := false
+var net_warning := ""
 var trades := {}
 var trade_of := {}
 var trade_invites := {}
@@ -170,8 +208,62 @@ var trade_check_t := 0.0
 var pending_trade_results := {}
 var trade_result_seq := 0
 
+# Fase B: pantallas de arranque/menú, fondo al anochecer y flujo de autenticación con UI
+var login_ui = null
+var ui_layer: CanvasLayer = null
+var menu_mode := false
+var pause_open := false
+var menu_t := 0.0
+var amber_fox: Node3D = null
+var amber_tail_glow: Sprite3D = null
+var menu_fireflies: GPUParticles3D = null
+var amber_light: OmniLight3D = null
+var pending_auth_action := "login"
+var pending_recovery_key := ""
+var pending_recover_password := ""
+var account_error_data := {}
+var auth_ui_flow := false
+var pending_server_world: Array = []
+
+# Fase E: tutorial guiado de personajes nuevos
+var tutorial_state := "none"
+var tutorial_step := 0
+var tutorial_flags := {}
+var tutorial_move_origin := Vector3.ZERO
+var tutorial_cam_px := 0.0
+var tutorial_flash_t := 0.0
+var tutorial_tour := -1
+var tutorial_tour_t := 0.0
+var tutorial_fx_t := 0.0
+var tutorial_fx_root: Node3D = null
+var tutorial_player_ring: MeshInstance3D = null
+var tutorial_player_ring_mat: StandardMaterial3D = null
+var tutorial_target_root: Node3D = null
+var tutorial_target_rings: Array = []
+var tutorial_target_ring_mat: StandardMaterial3D = null
+var tutorial_target_beam: MeshInstance3D = null
+var tutorial_target_beam_mat: StandardMaterial3D = null
+var tutorial_target_marker: Sprite3D = null
+var tutorial_target_particles: CPUParticles3D = null
+var tutorial_burst_ring: MeshInstance3D = null
+var tutorial_burst_mat: StandardMaterial3D = null
+var tutorial_burst_particles: CPUParticles3D = null
+var tutorial_burst_t := 0.0
+var tutorial_burst_pos := Vector3.ZERO
+
+func _setup_cursor() -> void:
+    if DisplayServer.get_name() == "headless":
+        return
+    var tex = load("res://assets/ui/cursor_arrow.png")
+    if tex is Texture2D:
+        Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, Vector2(1, 1))
+
+
 func _ready():
     parse_args()
+    _setup_cursor()
+    ClientOptions.ensure_buses()
+    ClientOptions.apply_audio()
     timings = GameData.timings()
     respawn_spot = int(timings.get("player_respawn_spot", 0))
     respawn_transition = maxf(0.05, float(timings.get("player_respawn_transition", 0.7)))
@@ -283,6 +375,34 @@ func _ready():
     layer.add_child(fade_rect)
     warp(0)
     save_env_off = SaveGame.disabled or OS.get_environment("AETHERION_NO_SAVE") == "1"
+    if should_show_menu():
+        _enter_menu_mode(true, true)
+    else:
+        begin_standard_game()
+
+
+func should_show_menu() -> bool:
+    if dedicated or net_mode != "":
+        return false
+    var uargs := OS.get_cmdline_user_args()
+    if uargs.has("--skip-menu"):
+        return false
+    if uargs.has("--menu"):
+        return true
+    if OS.get_environment("AETHERION_MENU") == "1":
+        return true
+    # Las pruebas y herramientas cargan preview.tscn con --script o argumentos propios:
+    # no deben pasar por el menú salvo que lo pidan con --menu.
+    if OS.get_cmdline_args().has("--script"):
+        return false
+    if uargs.has("--name") or OS.get_environment("SAVE_PHASE") != "" or OS.get_environment("SHOT_TIME") != "" or OS.get_environment("SHOT_WEATHER") != "":
+        return false
+    return true
+
+
+func begin_standard_game() -> void:
+    # Flujo de siempre (un jugador, --host, --server, --join por consola) sin pasar por el menú.
+    save_env_off = SaveGame.disabled or OS.get_environment("AETHERION_NO_SAVE") == "1"
     start_network()
     # Guardado persistente (Fase 5): un jugador y anfitrión cargan su perfil; los clientes no.
     save_profile_name = SaveGame.profile_slug(net_name)
@@ -295,6 +415,520 @@ func _ready():
         life.remote = true
         life.server_driven = true
         life.local_pid = local_actor_id()
+
+
+# ---------- Fase B: fondo del menú y flujo de pantallas ----------
+
+func _close_menu_windows() -> void:
+    for w in [win, loot_win, npc_win, shop_win, levelup_win, chat_win, group_win, trade_win]:
+        if w != null:
+            w.visible = false
+    equip_open = false
+    loot_open_id = ""
+    talk_npc_id = ""
+    shop_npc_id = ""
+
+
+func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void:
+    menu_mode = true
+    pause_open = false
+    click_move_active = false
+    menu_t = 0.0
+    tutorial_reset()
+    if first_time:
+        net_mode = ""
+        account_state = "none"
+        character_id = 0
+        pending_auth_action = "login"
+        auth_ui_flow = false
+        save_profile_name = ""
+    save_env_off = SaveGame.disabled or OS.get_environment("AETHERION_NO_SAVE") == "1"
+    if first_time and DisplayServer.get_name() != "headless":
+        ClientOptions.apply_display(get_window())
+    if fade_rect != null:
+        fade_rect.color = Color(0.02, 0.03, 0.05, 0.0)
+    if hud != null:
+        hud.visible = false
+    _close_menu_windows()
+    if actor != null:
+        actor.visible = false
+    if look_root != null:
+        look_root.visible = false
+    clear_remotes()
+    if combat != null:
+        combat.message = ""
+        combat.message_time = 0.0
+    notice_queue.clear()
+    if life != null:
+        life.player_active = false
+        life.remote = true
+        life.server_driven = false
+        life.player_targets = []
+        life.set_time(17.82)
+        life.set_weather("neblina")
+        life.fog_amount = 0.35
+        life.cloud_amount = 0.40
+        life.apply_lighting(0.0)
+        life.apply_particles()
+        if life.fireflies != null:
+            life.fireflies.emitting = false
+            life.fireflies.visible = false
+    if town != null:
+        if town.leaves != null:
+            town.leaves.visible = false
+        if town.pollen != null:
+            town.pollen.visible = false
+    if cam != null:
+        cam.fov = 34.0
+    if rig != null:
+        rig.set_look("neutral")
+        ClientOptions.apply_quality(rig)
+    _ensure_amber_fox()
+    if amber_fox != null:
+        amber_fox.visible = true
+    _ensure_menu_fireflies()
+    if menu_fireflies != null:
+        menu_fireflies.visible = true
+        menu_fireflies.emitting = true
+    _menu_background_tick(0.016)
+    if login_ui == null:
+        ui_layer = CanvasLayer.new()
+        ui_layer.name = "MenuUI"
+        ui_layer.layer = 5
+        add_child(ui_layer)
+        login_ui = LoginUi.new()
+        login_ui.game = self
+        login_ui.size = Vector2(1280, 720)
+        ui_layer.add_child(login_ui)
+        if not boot_screen:
+            login_ui.open_screen("main", true)
+    else:
+        login_ui.visible = true
+
+
+func _leave_menu_background() -> void:
+    menu_mode = false
+    if amber_fox != null:
+        amber_fox.visible = false
+    if menu_fireflies != null:
+        menu_fireflies.visible = false
+        menu_fireflies.emitting = false
+    if life != null and life.fireflies != null:
+        life.fireflies.visible = true
+    if town != null:
+        if town.leaves != null:
+            town.leaves.visible = true
+        if town.pollen != null:
+            town.pollen.visible = true
+    if actor != null:
+        actor.visible = true
+    if look_root != null:
+        look_root.visible = true
+    if hud != null:
+        hud.visible = true
+    if fade_rect != null:
+        fade_rect.color = Color(0.02, 0.03, 0.05, 0.0)
+    if cam != null:
+        cam.fov = 24.5
+    if rig != null:
+        rig.set_look("neutral")
+        ClientOptions.apply_quality(rig)
+    if life != null:
+        life.set_time(8.0)
+        life.set_weather("auto")
+        life.weather_now = "soleado"
+        life.weather_mode = "auto"
+        life.fog_amount = 0.0
+        life.cloud_amount = 0.0
+        life.rain_amount = 0.0
+        life.snow_amount = 0.0
+        life.storm_amount = 0.0
+        life.apply_lighting(0.0)
+        life.apply_particles()
+    _flush_notices()
+
+
+func _ensure_amber_fox() -> void:
+    if amber_fox != null:
+        return
+    amber_fox = Node3D.new()
+    amber_fox.name = "AmbarZorro"
+    amber_fox.position = Vector3(1.95, 1.43, 0.45)
+    add_child(amber_fox)
+    var sprite := AnimatedSprite3D.new()
+    if life != null:
+        sprite.sprite_frames = life.build_creature_frames("res://assets/lobo_sheet.png")
+    sprite.pixel_size = 0.048
+    sprite.offset = Vector2(0, 15)
+    sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+    sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+    sprite.shaded = true
+    sprite.modulate = Color(1.0, 0.62, 0.26)
+    sprite.play("idle_0")
+    amber_fox.add_child(sprite)
+    amber_light = OmniLight3D.new()
+    amber_light.position = Vector3(0.24, 0.42, 0.0)
+    amber_light.light_color = Color(1.0, 0.55, 0.20)
+    amber_light.light_energy = 1.45
+    amber_light.omni_range = 3.0
+    amber_light.omni_attenuation = 1.2
+    amber_fox.add_child(amber_light)
+    var grad := Gradient.new()
+    grad.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+    grad.colors = PackedColorArray([Color(1.0, 0.80, 0.38, 0.95), Color(1.0, 0.52, 0.16, 0.55), Color(1.0, 0.45, 0.12, 0.0)])
+    var tex := GradientTexture2D.new()
+    tex.gradient = grad
+    tex.fill = GradientTexture2D.FILL_RADIAL
+    tex.fill_from = Vector2(0.5, 0.5)
+    tex.fill_to = Vector2(1.0, 0.5)
+    tex.width = 64
+    tex.height = 64
+    amber_tail_glow = Sprite3D.new()
+    amber_tail_glow.texture = tex
+    amber_tail_glow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    amber_tail_glow.pixel_size = 0.016
+    amber_tail_glow.position = Vector3(0.46, 0.36, 0.02)
+    amber_tail_glow.modulate = Color(1.0, 0.68, 0.28, 0.85)
+    amber_tail_glow.shaded = false
+    amber_fox.add_child(amber_tail_glow)
+
+
+func _ensure_menu_fireflies() -> void:
+    if menu_fireflies != null:
+        return
+    menu_fireflies = GPUParticles3D.new()
+    menu_fireflies.name = "MenuFireflies"
+    menu_fireflies.amount = 46
+    menu_fireflies.lifetime = 6.0
+    menu_fireflies.preprocess = 6.0
+    menu_fireflies.local_coords = false
+    menu_fireflies.visibility_aabb = AABB(Vector3(-16, -4, -16), Vector3(32, 12, 32))
+    menu_fireflies.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var fp := ParticleProcessMaterial.new()
+    fp.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+    fp.emission_box_extents = Vector3(5.6, 1.2, 5.0)
+    fp.direction = Vector3(0, 1, 0)
+    fp.spread = 180.0
+    fp.initial_velocity_min = 0.04
+    fp.initial_velocity_max = 0.18
+    fp.gravity = Vector3(0.02, 0.05, 0.02)
+    fp.scale_min = 0.5
+    fp.scale_max = 0.9
+    menu_fireflies.process_material = fp
+    var dot := SphereMesh.new()
+    dot.radius = 0.028
+    dot.height = 0.056
+    dot.radial_segments = 6
+    dot.rings = 3
+    var fm := StandardMaterial3D.new()
+    fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    fm.albedo_color = Color(1.0, 0.78, 0.38)
+    fm.emission_enabled = true
+    fm.emission = Color(1.0, 0.74, 0.32)
+    fm.emission_energy_multiplier = 1.35
+    dot.material = fm
+    menu_fireflies.draw_pass_1 = dot
+    menu_fireflies.position = Vector3(0.0, 2.0, 0.0)
+    menu_fireflies.emitting = true
+    add_child(menu_fireflies)
+
+
+func _menu_background_tick(delta: float) -> void:
+    menu_t += delta
+    if life != null:
+        life.set_time(17.82)
+        life.fog_amount = 0.35
+        life.cloud_amount = 0.40
+        life.focus_point = Vector3(0.0, 0.0, 1.0)
+    if cam == null:
+        return
+    var target := Vector3(0.0, 2.4, -4.2)
+    var radius := 14.5
+    var ang := 0.42 + menu_t * 0.028
+    cam.position = target + Vector3(sin(ang) * radius, 5.4, cos(ang) * radius)
+    cam.look_at(target, Vector3.UP)
+    cam.fov = 34.0
+    if rig != null:
+        rig.focus([Vector3(0.0, 0.0, 1.0)], 2.2, false, delta)
+    if amber_tail_glow != null:
+        var pulse := 0.64 + 0.15 * sin(menu_t * 2.4)
+        amber_tail_glow.modulate = Color(1.0, 0.70, 0.30, pulse)
+        amber_tail_glow.scale = Vector3.ONE * (0.92 + 0.10 * sin(menu_t * 2.4))
+    if amber_light != null:
+        amber_light.light_energy = 1.35 + 0.30 * sin(menu_t * 2.4)
+
+
+func _close_client_peer() -> void:
+    if net_peer != null:
+        net_peer.close()
+        net_peer = null
+    if multiplayer != null and multiplayer.multiplayer_peer != null:
+        multiplayer.multiplayer_peer = null
+
+
+func _ui_begin_auth(action: String, host: String, port: int, user: String, password: String) -> void:
+    net_mode = ""
+    auth_ui_flow = false
+    tutorial_reset()
+    _close_client_peer()
+    net_mode = "join"
+    net_host = host
+    net_port = port
+    net_user = user
+    net_pass = password
+    net_name = user
+    auth_auto_register = false
+    auth_register_tried = false
+    auth_ui_flow = true
+    pending_auth_action = action
+    account_state = "pending"
+    account_error_code = ""
+    account_error_message = ""
+    account_error_data = {}
+    pending_recovery_key = ""
+    pending_recover_password = ""
+    pending_server_world = []
+    start_network()
+
+
+func ui_submit_login(host: String, port: int, user: String, password: String) -> void:
+    _ui_begin_auth("login", host, port, user, password)
+
+
+func ui_submit_register(host: String, port: int, user: String, password: String) -> void:
+    _ui_begin_auth("register", host, port, user, password)
+
+
+func ui_submit_recover(host: String, port: int, user: String, recovery_key: String, new_password: String) -> void:
+    _ui_begin_auth("recover", host, port, user, "")
+    pending_recovery_key = recovery_key
+    pending_recover_password = new_password
+
+
+func ui_takeover() -> void:
+    if net_peer == null or net_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+        if login_ui != null:
+            login_ui.on_connect_failed()
+        return
+    pending_auth_action = "takeover"
+    auth_auto_register = false
+    account_state = "pending"
+    account_error_code = ""
+    account_error_message = ""
+    account_error_data = {}
+    rpc_id(1, "c2s_auth_takeover", net_user, net_pass, game_version(), net_name)
+
+
+func ui_cancel_auth() -> void:
+    net_mode = ""
+    account_state = "none"
+    character_id = 0
+    tutorial_reset()
+    auth_ui_flow = false
+    pending_auth_action = "login"
+    _close_client_peer()
+    net_user = ""
+    net_pass = ""
+    pending_recovery_key = ""
+    pending_recover_password = ""
+    pending_server_world = []
+
+
+# Fase C: personajes de la cuenta (listar, crear, borrar y elegir) por RPC.
+func _ui_char_online() -> bool:
+    return net_mode == "join" and net_peer != null and net_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
+func ui_char_list() -> void:
+    if not _ui_char_online():
+        if login_ui != null:
+            login_ui.on_char_result(true, "list", "", {"characters": [], "max": AuthStore.MAX_CHARACTERS_PER_ACCOUNT})
+        return
+    rpc_id(1, "c2s_char_list")
+
+
+func ui_char_create(cname: String, appearance: Dictionary) -> void:
+    if not _ui_char_online():
+        if login_ui != null:
+            login_ui.on_char_result(false, "connection_lost", "", {})
+        return
+    rpc_id(1, "c2s_char_create", cname, appearance)
+
+
+func ui_char_delete(cid: int) -> void:
+    if not _ui_char_online():
+        if login_ui != null:
+            login_ui.on_char_result(false, "connection_lost", "", {})
+        return
+    rpc_id(1, "c2s_char_delete", cid)
+
+
+func ui_char_select(cid: int) -> void:
+    if not _ui_char_online():
+        if login_ui != null:
+            login_ui.on_char_result(false, "connection_lost", "", {})
+        return
+    rpc_id(1, "c2s_char_select", cid)
+
+
+func ui_char_intro_seen(cid: int) -> void:
+    if cid <= 0 or not _ui_char_online():
+        return
+    rpc_id(1, "c2s_char_intro_seen", cid)
+
+
+func ui_enter_game_after_login() -> void:
+    if login_ui != null:
+        login_ui.visible = false
+    _leave_menu_background()
+    net_pass = ""
+    pending_recovery_key = ""
+    pending_recover_password = ""
+    auth_ui_flow = false
+    pending_auth_action = "login"
+    if life != null:
+        life.player_active = true
+        life.remote = net_mode == "join"
+        life.server_driven = net_mode == "join"
+        life.local_pid = local_actor_id() if net_mode == "join" else 1
+        if net_mode == "join" and not pending_server_world.is_empty():
+            life.apply_server_state(pending_server_world)
+            pending_server_world = []
+    notice_queue.clear()
+    refresh(0.0)
+
+
+func ui_host_local() -> Dictionary:
+    if net_mode == "host" and net_peer != null:
+        return {"ok": true, "port": net_port}
+    net_mode = "host"
+    dedicated = false
+    net_port = NET_PORT
+    net_name = "Anfitrion"
+    save_env_off = SaveGame.disabled or OS.get_environment("AETHERION_NO_SAVE") == "1"
+    start_network()
+    if net_mode != "host" or net_peer == null:
+        net_mode = ""
+        return {"ok": false, "port": NET_PORT}
+    if login_ui != null:
+        login_ui.visible = false
+    _leave_menu_background()
+    save_profile_name = SaveGame.profile_slug(net_name)
+    if saves_enabled():
+        load_profile()
+    life.player_active = true
+    life.remote = false
+    life.server_driven = false
+    life.local_pid = 1
+    notice_queue.clear()
+    refresh(0.0)
+    return {"ok": true, "port": net_port}
+
+
+func ui_quit_game() -> void:
+    if saves_enabled() and combat != null and quests != null:
+        save_now()
+    if net_mode == "host":
+        _host_save_accounts()
+    get_tree().quit()
+
+
+# ---------- menú de pausa y cerrar sesión ----------
+
+func open_pause_menu() -> void:
+    if pause_open or menu_mode or dedicated or login_ui == null:
+        return
+    pause_open = true
+    click_move_active = false
+    orbiting = false
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    login_ui.open_screen("pause", true)
+    login_ui.visible = true
+    refresh(0.0)
+
+
+func close_pause_menu() -> void:
+    if not pause_open:
+        return
+    pause_open = false
+    if login_ui != null:
+        login_ui.visible = false
+    refresh(0.0)
+
+
+func _reset_net_tables() -> void:
+    peer_vitals.clear()
+    net_states.clear()
+    peer_auth_deadline.clear()
+    pending_disconnects.clear()
+    unauth_logged.clear()
+    chat_last_ms.clear()
+    groups.clear()
+    peer_group.clear()
+    group_invites.clear()
+    group_view = {}
+    peer_move.clear()
+    peer_grace.clear()
+    move_rejects.clear()
+    trades.clear()
+    trade_of.clear()
+    trade_invites.clear()
+    trade_view = {}
+    pending_trade_results.clear()
+    pending_buys.clear()
+    pending_pickups.clear()
+    quests_remote.clear()
+    remote_bags.clear()
+    progress_remote.clear()
+    clear_remotes()
+
+
+func ui_logout() -> void:
+    # Guarda el personaje, cierra la conexión y vuelve al menú de inicio.
+    if dedicated:
+        return
+    pause_open = false
+    orbiting = false
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    if saves_enabled():
+        save_now()
+    var was_host := net_mode == "host"
+    var was_join := net_mode == "join"
+    if was_host:
+        _host_save_accounts()
+    if was_join:
+        _close_client_peer()
+    net_mode = ""
+    net_status = "un jugador"
+    net_user = ""
+    net_pass = ""
+    account_state = "none"
+    account_name = ""
+    account_id = 0
+    character_id = 0
+    account_error_code = ""
+    account_error_message = ""
+    auth_ui_flow = false
+    auth_auto_register = false
+    pending_auth_action = "login"
+    pending_recovery_key = ""
+    pending_recover_password = ""
+    pending_server_world = []
+    if was_host:
+        if net_peer != null:
+            net_peer.close()
+            net_peer = null
+        if multiplayer.multiplayer_peer != null:
+            multiplayer.multiplayer_peer = null
+    _reset_net_tables()
+    if life != null:
+        life.clear_loot()
+    _enter_menu_mode(false, false)
+    if login_ui != null:
+        login_ui.visible = true
+        login_ui.open_screen("menu", true)
+
 
 # ---------- héroe pixel-art ----------
 
@@ -382,6 +1016,64 @@ func swing_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprit
     s.visible = false
     return s
 
+# Material de paleta de 3 tonos (mismo criterio que char_tex.gd para la interfaz).
+# El shader espacial recibe la hoja en gris (tex) y el rectángulo UV de la celda (uv_rect).
+func palette_material(kind_key: String, pal: Array, sheet_tex: Texture2D, mode: int = 0, bias: float = 0.0) -> ShaderMaterial:
+    var key := "%s|%s|%s|%s|%d|%s|%.4f" % [kind_key, pal[0].to_html(), pal[1].to_html(), pal[2].to_html(), mode, str(sheet_tex.resource_path), bias]
+    if palette_mats.has(key):
+        return palette_mats[key]
+    var m := ShaderMaterial.new()
+    m.shader = CHAR_PALETTE_SHADER
+    m.set_shader_parameter("col_light", pal[0])
+    m.set_shader_parameter("col_mid", pal[1])
+    m.set_shader_parameter("col_dark", pal[2])
+    m.set_shader_parameter("color_mode", mode)
+    m.set_shader_parameter("layer_bias", bias)
+    m.set_shader_parameter("tex", sheet_tex)
+    palette_mats[key] = m
+    return m
+
+
+# Separación hacia la cámara por capa (prioridad -1..11 -> 0.006..0.078): el shader es
+# transparente y las capas son coplanares; más cerca = se dibuja encima.
+func layer_bias_for(priority: int) -> float:
+    return (float(priority) + 2.0) * 0.006
+
+
+func palette_sprite(sheet_name: String, cell: int, priority: int, kind_key: String, pal: Array, passthrough: bool = false) -> AnimatedSprite3D:
+    var s := layer_sprite(sheet_name, cell, priority)
+    var sheet_tex: Texture2D = load("res://assets/wardrobe/%s.png" % sheet_name)
+    s.material_override = palette_material(kind_key, pal, sheet_tex, 1 if passthrough else 0, layer_bias_for(priority))
+    return s
+
+
+# Capa normal (ropa, equipo, armas) con el mismo material espacial para que todas las
+# capas del aspecto nuevo compartan pipeline y orden de dibujo.
+func sheet_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprite3D:
+    var s := layer_sprite(sheet_name, cell, priority)
+    var sheet_tex: Texture2D = load("res://assets/wardrobe/%s.png" % sheet_name)
+    s.material_override = palette_material("raw", [Color.WHITE, Color.WHITE, Color.WHITE], sheet_tex, 2, layer_bias_for(priority))
+    return s
+
+
+func weapon_sheet_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprite3D:
+    var s := sheet_sprite(sheet_name, cell, priority)
+    s.set_meta("weapon", true)
+    return s
+
+
+func swing_sheet_sprite(sheet_name: String, cell: int, priority: int) -> AnimatedSprite3D:
+    var s := make_sprite(attack_frames_for(sheet_name, cell), cell, priority)
+    var sheet_tex: Texture2D = load("res://assets/wardrobe/%s.png" % sheet_name)
+    s.material_override = palette_material("raw", [Color.WHITE, Color.WHITE, Color.WHITE], sheet_tex, 2, layer_bias_for(priority))
+    s.set_meta("swing", true)
+    s.visible = false
+    return s
+
+
+func barber_cost() -> int:
+    return BARBER_COST_AUREUS
+
 func mount_key(lk: Dictionary) -> String:
     if lk["outfit"] != "aventurero":
         return lk["outfit"]
@@ -440,6 +1132,46 @@ func build_visual(lk: Dictionary, with_gear: bool = true) -> Node3D:
         if gear["mano_derecha"] != "":
             root.add_child(weapon_sprite("ride%s" % gear["mano_derecha"], 48, 10))
             root.add_child(swing_sprite("rideswing_%s" % gear["mano_derecha"], 48, 10))
+    elif lk["outfit"] == "aventurero" and CharacterLooks.look_has_new(lk):
+        # Aspecto de creación: cuerpo A/B, piel, ojos, pelo atrás + pelo, barba.
+        var hi := clampi(int(lk["hair_id"]), 0, CharacterLooks.HAIR_STYLES.size() - 1)
+        var hc := clampi(int(lk["hair_color_id"]), 0, CharacterLooks.HAIR_COLORS.size() - 1)
+        var bd := clampi(int(lk["beard"]), 0, CharacterLooks.BEARD_COUNT - 1)
+        var bm := int(lk.get("beard_match", 1))
+        var bc := hc if bm == 1 else clampi(int(lk.get("beard_color_id", 0)), 0, CharacterLooks.HAIR_COLORS.size() - 1)
+        var body := clampi(int(lk["body"]), 0, CharacterLooks.BODY_COUNT - 1)
+        var sk := clampi(int(lk["skin"]), 0, CharacterLooks.SKINS.size() - 1)
+        var ey := clampi(int(lk["eyes"]), 0, CharacterLooks.EYES.size() - 1)
+        var hair_pal: Array = CharacterLooks.palette("hair_color", hc)
+        # Capas de atrás a delante; layer_bias_for(priority) las separa hacia la cámara.
+        if CharacterLooks.HAIR_BACK.has(hi):
+            root.add_child(palette_sprite("char_hairback_%d" % hi, 32, -1, "hairback_%d_%d" % [hi, hc], hair_pal))
+        root.add_child(palette_sprite("char_body_%s" % ("b" if body == 1 else "a"), 32, 0, "skin_%d" % sk, CharacterLooks.palette("skin", sk), true))
+        root.add_child(palette_sprite("char_eyes", 32, 1, "eyes_%d" % ey, CharacterLooks.palette("eyes", ey)))
+        var ck := str(lk["clothes"])
+        var csheet := "clothes_%s" % ck
+        if body == 1 and ResourceLoader.exists("res://assets/wardrobe/clothes_%s_b.png" % ck):
+            csheet = "clothes_%s_b" % ck
+        root.add_child(sheet_sprite(csheet, 32, 2))
+        if gear["armadura"] != "":
+            root.add_child(sheet_sprite("equip_%s" % gear["armadura"], 32, 3))
+        if gear["botas"] != "":
+            root.add_child(sheet_sprite("equip_%s" % gear["botas"], 32, 4))
+        if hi != 0:
+            root.add_child(palette_sprite("char_hair_%d" % hi, 32, 5, "hair_%d_%d" % [hi, hc], hair_pal))
+        if bd != 0:
+            root.add_child(palette_sprite("char_beard_%d" % bd, 32, 6, "beard_%d_%d" % [bd, bc], CharacterLooks.palette("hair_color", bc)))
+        if lk["mask"] != "ninguna":
+            root.add_child(sheet_sprite("mask_%s" % lk["mask"], 32, 7))
+        if gear["mano_izquierda"] != "":
+            root.add_child(sheet_sprite("equip_%s" % gear["mano_izquierda"], 32, 8))
+        if gear["cabeza"] != "":
+            root.add_child(sheet_sprite("equip_%s" % gear["cabeza"], 32, 9))
+        if gear["amuleto"] != "":
+            root.add_child(sheet_sprite("equip_%s" % gear["amuleto"], 32, 10))
+        if gear["mano_derecha"] != "":
+            root.add_child(weapon_sheet_sprite("equip_%s" % gear["mano_derecha"], 32, 11))
+            root.add_child(swing_sheet_sprite("swing_%s" % gear["mano_derecha"], 32, 11))
     elif lk["outfit"] == "aventurero":
         root.add_child(layer_sprite("body", 32, 0))
         root.add_child(layer_sprite("clothes_%s" % lk["clothes"], 32, 1))
@@ -484,22 +1216,58 @@ func apply_look_anim(root: Node3D, anim_name: String, dir: int) -> void:
             apply_hero_anim(ch, anim_name, dir)
 
 func look_code() -> String:
-    return "%s|%s|%s|%s|%s|%s" % [look["outfit"], look["clothes"], look["hair"], look["hair_color"], look["mask"], look["mount"]]
+    var base := "%s|%s|%s|%s|%s|%s" % [look["outfit"], look["clothes"], look["hair"], look["hair_color"], look["mask"], look["mount"]]
+    if CharacterLooks.look_has_new(look):
+        return base + "|%d|%d|%d|%d|%d|%d|%d|%d" % [int(look["body"]), int(look["skin"]), int(look["hair_id"]), int(look["hair_color_id"]), int(look["beard"]), int(look["beard_color_id"]), int(look["beard_match"]), int(look["eyes"])]
+    return base
+
+# Código de aspecto de un look dado (pruebas y utilidades sin cambiar el look actual).
+func look_code_of(lk: Dictionary) -> String:
+    var saved: Dictionary = look
+    look = lk
+    var code := look_code()
+    look = saved
+    return code
+
 
 func look_from_code(code: String) -> Dictionary:
     var p := code.split("|")
-    if p.size() != 6:
+    if p.size() != 6 and p.size() != 14:
         return {"outfit": "aventurero", "clothes": "verde", "hair": "corto", "hair_color": "castano", "mask": "ninguna", "mount": "ninguna"}
     var mount_code: String = p[5] if LOOK_MOUNTS.has(p[5]) else "ninguna"
     if p[0] == "vaca" and mount_code == "ninguna":
         mount_code = "vaca"
-    return {
+    var out := {
         "outfit": p[0] if LOOK_OUTFITS.has(p[0]) else "aventurero",
         "clothes": p[1] if LOOK_CLOTHES.has(p[1]) else "verde",
         "hair": p[2] if LOOK_HAIRS.has(p[2]) else "corto",
         "hair_color": p[3] if LOOK_HAIR_COLORS.has(p[3]) else "castano",
         "mask": p[4] if LOOK_MASKS.has(p[4]) else "ninguna",
         "mount": mount_code,
+    }
+    if p.size() == 14:
+        # Aspecto de creación (8 campos extra): se sanea con la misma regla que el resto.
+        var app := {
+            "version": CharacterLooks.VERSION,
+            "body": str(p[6]).to_int(), "skin": str(p[7]).to_int(), "hair": str(p[8]).to_int(),
+            "hair_color": str(p[9]).to_int(), "beard": str(p[10]).to_int(), "beard_color": str(p[11]).to_int(),
+            "beard_match": 1 if str(p[12]).to_int() != 0 else 0, "eyes": str(p[13]).to_int(),
+        }
+        var clean: Dictionary = CharacterLooks.sanitize(app)
+        out["body"] = int(clean["body"])
+        out["skin"] = int(clean["skin"])
+        out["hair_id"] = int(clean["hair"])
+        out["hair_color_id"] = int(clean["hair_color"])
+        out["beard"] = int(clean["beard"])
+        out["beard_color_id"] = int(clean["beard_color"])
+        out["beard_match"] = int(clean["beard_match"])
+        out["eyes"] = int(clean["eyes"])
+    return out
+
+func look_options() -> Dictionary:
+    return {
+        "outfit": LOOK_OUTFITS, "clothes": LOOK_CLOTHES, "hair": LOOK_HAIRS,
+        "hair_color": LOOK_HAIR_COLORS, "mask": LOOK_MASKS, "mount": LOOK_MOUNTS,
     }
 
 func rebuild_look() -> void:
@@ -520,14 +1288,94 @@ func rebuild_look() -> void:
     if net_mode != "":
         net_send = NET_TICK
 
-func cycle_look(field: String, keys: Array) -> void:
-    if not player_can_act():
+# Pasa un aspecto antiguo (sin claves numéricas) al aspecto v1 conservando peinado y color.
+func ensure_new_look() -> void:
+    if CharacterLooks.look_has_new(look):
         return
-    look[field] = keys[(keys.find(look[field]) + 1) % keys.size()]
-    rebuild_look()
+    var app: Dictionary = CharacterLooks.from_look(look)
+    look["body"] = int(app["body"])
+    look["skin"] = int(app["skin"])
+    look["hair_id"] = int(app["hair"])
+    look["hair_color_id"] = int(app["hair_color"])
+    look["beard"] = int(app["beard"])
+    look["beard_color_id"] = int(app["beard_color"])
+    look["beard_match"] = int(app["beard_match"])
+    look["eyes"] = int(app["eyes"])
+    look["hair"] = str(CharacterLooks.LEGACY_HAIR[int(app["hair"])])
+    look["hair_color"] = str(CharacterLooks.LEGACY_HAIR_COLOR[int(app["hair_color"])])
 
+func cycle_look(field: String, keys: Array) -> void:
+    cycle_look_dir(field, keys, 1)
+
+# Copia un aspecto v1 al look del juego manteniendo las claves antiguas y rehace el visual.
+func _apply_aspect_look(app: Dictionary) -> void:
+    look["body"] = int(app["body"])
+    look["skin"] = int(app["skin"])
+    look["hair_id"] = int(app["hair"])
+    look["hair_color_id"] = int(app["hair_color"])
+    look["beard"] = int(app["beard"])
+    look["beard_color_id"] = int(app["beard_color"])
+    look["beard_match"] = int(app["beard_match"])
+    look["eyes"] = int(app["eyes"])
+    look["hair"] = str(CharacterLooks.LEGACY_HAIR[int(app["hair"])])
+    look["hair_color"] = str(CharacterLooks.LEGACY_HAIR_COLOR[int(app["hair_color"])])
+    rebuild_look()
+    if net_mode != "":
+        net_send = NET_TICK
+
+
+# Fija un valor del aspecto v1 (botones y paletas de la ventana de personaje).
+# Devuelve true si aplicó el cambio. Los colores de fantasía (12..15) no se pueden
+# elegir en partida (se consiguen jugando) y el sexo se elige al crear el personaje.
+func pick_look_value(field: String, value: int) -> bool:
+    if not player_can_act():
+        return false
+    if not field in ["body", "skin", "hair", "hair_color", "beard", "beard_color", "beard_match", "eyes"]:
+        return false
+    if field == "body":
+        return false
+    if field in ["hair_color", "beard_color"] and not CharacterLooks.is_natural_color(value):
+        return false
+    if not CharacterLooks.in_range(field, value):
+        return false
+    ensure_new_look()
+    var app: Dictionary = CharacterLooks.from_look(look)
+    if field == "beard_color" and int(app["beard_match"]) == 1:
+        return false
+    app[field] = value
+    _apply_aspect_look(app)
+    return true
+
+
+# fields nuevos: body, skin, hair, hair_color, beard, beard_color, beard_match, eyes.
+# Los colores de fantasía (12..15) no se ofrecen aquí: se consiguen jugando.
 func cycle_look_dir(field: String, keys: Array, step: int) -> void:
     if not player_can_act():
+        return
+    if field in ["body", "skin", "hair", "hair_color", "beard", "beard_color", "beard_match", "eyes"]:
+        if field == "body":
+            # El sexo se elige al crear el personaje: no se cambia en partida.
+            return
+        ensure_new_look()
+        var app: Dictionary = CharacterLooks.from_look(look)
+        match field:
+            "skin":
+                app["skin"] = posmod(int(app["skin"]) + step, CharacterLooks.SKINS.size())
+            "hair":
+                app["hair"] = posmod(int(app["hair"]) + step, CharacterLooks.HAIR_STYLES.size())
+            "hair_color":
+                app["hair_color"] = posmod(int(app["hair_color"]) + step, CharacterLooks.NATURAL_HAIR_COLORS)
+            "beard":
+                app["beard"] = posmod(int(app["beard"]) + step, CharacterLooks.BEARD_COUNT)
+            "beard_color":
+                if int(app["beard_match"]) == 1:
+                    return
+                app["beard_color"] = posmod(int(app["beard_color"]) + step, CharacterLooks.NATURAL_HAIR_COLORS)
+            "beard_match":
+                app["beard_match"] = 1 - int(app["beard_match"])
+            "eyes":
+                app["eyes"] = posmod(int(app["eyes"]) + step, CharacterLooks.EYES.size())
+        _apply_aspect_look(app)
         return
     var i: int = keys.find(look[field])
     look[field] = keys[posmod(i + step, keys.size())]
@@ -629,6 +1477,7 @@ func walk(d: Vector2):
         if valid: point = Vector3(q.x,y,q.y)
 
 func warp(i: int):
+    click_move_active = false
     location = i%world.spots.size()
     var s: Array = world.spots[location]
     point = Vector3(s[1],s[3],s[2])
@@ -636,6 +1485,7 @@ func warp(i: int):
     refresh(0.)
 
 func warp_point(pos: Vector3) -> void:
+    click_move_active = false
     point = pos
     overview = false
     refresh(0.)
@@ -649,18 +1499,35 @@ func safe_spot_name() -> String:
     return str(s[0])
 
 func _unhandled_input(event):
+    if tutorial_tour >= 0:
+        if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and hud != null:
+            if hud.tutorial_tour_skip_rect().has_point(event.position):
+                tutorial_tour_skip()
+            elif hud.tutorial_tour_next_rect().has_point(event.position):
+                tutorial_tour_next()
+        return
+    if pause_open:
+        return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
         if levelup_win != null and levelup_win.visible and levelup_win.on_press(event.position):
             return
         if not any_modal_open():
+            if tutorial_active() and hud != null and hud.visible and hud.tutorial_skip_rect().has_point(event.position):
+                skip_tutorial()
+                return
             if not try_click_loot(event.position):
-                try_click_npc(event.position)
+                if not try_click_npc(event.position):
+                    try_click_move(event.position)
         return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
         orbiting = event.pressed
         Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if orbiting else Input.MOUSE_MODE_VISIBLE
     elif event is InputEventMouseMotion and orbiting:
         yaw -= event.relative.x*0.006
+        if tutorial_active() and tutorial_step_id() == "camera":
+            tutorial_cam_px += absf(event.relative.x) + absf(event.relative.y)
+            if tutorial_cam_px >= TUTORIAL_CAMERA_PX:
+                tutorial_event("camera")
         refresh(0.)
 
 func show_swing(active: bool) -> void:
@@ -710,6 +1577,7 @@ func _flush_notices() -> void:
 func do_attack() -> void:
     if combat == null or combat.atk_cd > 0.0 or combat.state != Combat.State.ALIVE:
         return
+    tutorial_event("attack")
     combat.atk_cd = combat.atk_cd_max
     swing = 0.18
     attack_t = ATK_ANIM_TIME
@@ -832,6 +1700,7 @@ func start_player_death() -> void:
         return
     attack_t = 0.0
     swing = 0.0
+    click_move_active = false
     show_swing(false)
     close_loot()
     if win != null and win.visible:
@@ -1233,12 +2102,14 @@ func interact_npc(force_id: String = "") -> void:
     talk_npc_id = id
     _sfx_play("loot_open", -5.0)
     show_dialogue_node("greet")
+    if id == "torvald":
+        tutorial_event("talk_torvald")
     refresh(0.0)
 
 
-func try_click_npc(screen_pos: Vector2) -> void:
+func try_click_npc(screen_pos: Vector2) -> bool:
     if not player_can_act() or town == null or cam == null or town.npcs_named.is_empty():
-        return
+        return false
     var best_id := ""
     var best_px := 52.0
     for id in town.npcs_named.keys():
@@ -1249,13 +2120,99 @@ func try_click_npc(screen_pos: Vector2) -> void:
             best_px = d
             best_id = str(id)
     if best_id == "":
-        return
+        return false
     var p2 := npc_pos(best_id)
     if Vector2(p2.x - point.x, p2.z - point.z).length() > TALK_REACH + 0.75:
         _sfx_play("error", -5.0)
         notify("Estás demasiado lejos para hablar con %s" % str(GameData.npc(best_id).get("name", "")), Color("b8ae94"), 2.2)
-        return
+        return true
     interact_npc(best_id)
+    return true
+
+
+# Punto del suelo bajo el cursor (intersección del rayo con un suelo pisable cercano).
+func click_ground_point(screen_pos: Vector2) -> Vector3:
+    if cam == null:
+        return Vector3.INF
+    var o: Vector3 = cam.project_ray_origin(screen_pos)
+    var dir: Vector3 = cam.project_ray_normal(screen_pos)
+    var best_t := INF
+    var best_pos := Vector3.INF
+    for f in world.floors:
+        var axis := str(f.get("axis", ""))
+        var denom := dir.y
+        var numer: float = float(f.y) - o.y
+        if axis == "x":
+            var kx: float = (float(f.get("end", f.y)) - float(f.y)) / maxf(float(f.X) - float(f.x), 0.0001)
+            denom = dir.y - kx * dir.x
+            numer = float(f.y) - o.y + kx * (o.x - float(f.x))
+        elif axis == "z":
+            var kz: float = (float(f.get("end", f.y)) - float(f.y)) / maxf(float(f.Z) - float(f.z), 0.0001)
+            denom = dir.y - kz * dir.z
+            numer = float(f.y) - o.y + kz * (o.z - float(f.z))
+        if absf(denom) < 0.00001:
+            continue
+        var t: float = numer / denom
+        if t <= 0.0 or t >= best_t:
+            continue
+        var hp: Vector3 = o + dir * t
+        if not inside(f, hp.x, hp.z):
+            continue
+        var gy: float = ground(hp.x, hp.z, point.y)
+        if is_inf(gy) or absf(gy - hp.y) > 0.6:
+            continue
+        if town != null and town.blocked(hp.x, hp.z):
+            continue
+        best_t = t
+        best_pos = Vector3(hp.x, gy, hp.z)
+    return best_pos
+
+
+# Desplazamiento con clic: caminar con la misma velocidad que WASD (sin correr).
+func try_click_move(screen_pos: Vector2) -> bool:
+    if menu_mode or pause_open or tutorial_tour >= 0 or not player_can_act() or cam == null:
+        return false
+    if chat_win != null and chat_win.is_open():
+        return false
+    var dest := click_ground_point(screen_pos)
+    if is_inf(dest.x):
+        return false
+    click_target = dest
+    click_move_active = true
+    click_stuck_t = 0.0
+    overview = false
+    return true
+
+
+func _click_move_step(delta: float) -> bool:
+    if pause_open or tutorial_tour >= 0 or not player_can_act() or (chat_win != null and chat_win.is_open()) or any_modal_open():
+        return false
+    var rem := Vector2(click_target.x - point.x, click_target.z - point.z)
+    var dist := rem.length()
+    if dist <= 0.01:
+        return false
+    var world_dir := rem / dist
+    var cam_right := Vector2(cos(yaw), -sin(yaw))
+    var cam_back := Vector2(sin(yaw), cos(yaw))
+    facing = facing_from(Vector2(world_dir.dot(cam_right), world_dir.dot(cam_back)))
+    var walk_speed := 4.5
+    if look["mount"] != "ninguna":
+        var sp: Array = MOUNT_SPEEDS.get(look["mount"], [6.4, 10.0])
+        walk_speed = sp[0]
+    motion = "walk"
+    var step: float = minf(delta * walk_speed, dist)
+    var before := point
+    var n := ceili(step / minf(.055, radius * .5))
+    for i in n:
+        walk(world_dir * step / n)
+    var moved := Vector2(point.x - before.x, point.z - before.z).length()
+    if moved < step * 0.35:
+        click_stuck_t += delta
+    else:
+        click_stuck_t = 0.0
+    if click_stuck_t >= 0.35:
+        return false
+    return Vector2(click_target.x - point.x, click_target.z - point.z).length() > 0.01
 
 
 func show_dialogue_node(node: String) -> void:
@@ -1370,6 +2327,7 @@ func accept_quest(qid: String) -> bool:
     var def: Dictionary = GameData.quest(qid)
     _sfx_play("pickup", -3.0)
     notify("Misión aceptada: %s" % str(def.get("title", qid)), Color("ffd27a"), 3.0)
+    tutorial_event("quest")
     if net_mode == "join":
         rpc_id(1, "c2s_quest", "accept", qid)
     return true
@@ -1648,10 +2606,23 @@ func toggle_window(tab_name: String) -> void:
     else:
         win.open(tab_name)
     equip_open = win.visible
+    if equip_open:
+        tutorial_event("equip")
     refresh(0.)
 
 func _unhandled_key_input(event):
+    if menu_mode:
+        return
     if not event.pressed or event.echo: return
+    if pause_open:
+        return
+    if tutorial_tour >= 0:
+        if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_RIGHT]:
+            tutorial_tour_next()
+        elif event.keycode == KEY_ESCAPE:
+            tutorial_tour_skip()
+        refresh(0.)
+        return
     if chat_win != null and chat_win.is_open():
         return
     if levelup_win != null and levelup_win.visible and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_E]:
@@ -1678,6 +2649,10 @@ func _unhandled_key_input(event):
         if equip_open and win != null:
             win.close()
             equip_open = false
+            refresh(0.)
+            return
+        if not dedicated:
+            open_pause_menu()
             refresh(0.)
             return
     if event.keycode == KEY_Y:
@@ -1764,14 +2739,22 @@ func _unhandled_key_input(event):
     refresh(0.)
 
 func _physics_process(delta):
+    if menu_mode:
+        _menu_background_tick(delta)
+        return
     var d := Input.get_vector("ui_left","ui_right","ui_up","ui_down")
     d += Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
-    if not player_can_act():
+    if not player_can_act() or tutorial_tour >= 0 or pause_open:
         d = Vector2.ZERO
+        click_move_active = false
     if chat_win != null and chat_win.is_open():
         d = Vector2.ZERO
+        click_move_active = false
+    if any_modal_open():
+        click_move_active = false
     motion = "idle"
     if d.length_squared()>.001:
+        click_move_active = false
         overview = false
         facing = facing_from(d.normalized())
         # El movimiento sigue a la cámara: "arriba" aleja de la cámara y "derecha" es la derecha en pantalla.
@@ -1789,6 +2772,9 @@ func _physics_process(delta):
         var distance: float = delta*(run_speed if running else walk_speed)
         var n := ceili(distance/minf(.055,radius*.5))
         for i in n: walk(world_dir*distance/n)
+    elif click_move_active:
+        if not _click_move_step(delta):
+            click_move_active = false
     if any_npc_window_open():
         var tp := npc_pos(talk_npc_id)
         if talk_npc_id == "" or Vector2(tp.x - point.x, tp.z - point.z).length() > TALK_REACH + 1.0:
@@ -1848,11 +2834,10 @@ func _physics_process(delta):
         if trade_check_t >= 0.5:
             trade_check_t = 0.0
             _host_trade_tick()
-    elif net_mode == "join" and account_state == "pending" and net_user != "":
-        login_retry_t += delta
-        if login_retry_t >= 0.75:
-            login_retry_t = 0.0
-            rpc_id(1, "c2s_login", net_user, net_pass, net_name)
+        auth_check_t += delta
+        if auth_check_t >= 0.25:
+            auth_check_t = 0.0
+            _host_auth_tick()
     if loot_open_id != "" and life != null:
         if life.bag_by_id(loot_open_id).is_empty():
             close_loot()
@@ -1867,9 +2852,12 @@ func _physics_process(delta):
             save_now()
         if net_mode == "host":
             _host_save_accounts()
+    _tutorial_tick(delta)
     refresh(delta)
 
 func refresh(delta: float):
+    if menu_mode:
+        return
     actor.position = point
     var alive_state: bool = combat == null or combat.state == Combat.State.ALIVE
     if look_root != null:
@@ -1942,6 +2930,8 @@ func refresh(delta: float):
         hud.env_lines = [life.status_text(), "Red: %s" % net_status]
         if net_mode == "join" and net_user != "":
             hud.env_lines.append("Cuenta: %s" % (account_name if account_state == "ok" else "conectando..."))
+        if net_warning != "":
+            hud.env_lines.append("AVISO: %s" % net_warning)
         var group_now := my_group_members()
         if group_now.size() >= 2:
             hud.env_lines.append("Grupo: %d jugadores" % group_now.size())
@@ -1953,7 +2943,7 @@ func refresh(delta: float):
         var save_label := save_profile_name if saves_enabled() else "no"
         hud.debug_line = "Altura %.1f m  ·  Enfoque %s  ·  Guardado: %s" % [point.y, "activado" if rig.lens.dof_blur_far_enabled else "apagado", save_label]
         hud.controls = [
-            "WASD/flechas: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
+            "WASD/flechas o clic en el suelo: mover   ·   Shift: correr   ·   Botón derecho: girar cámara   ·   T: tiempo   ·   L: clima   ·   H: ocultar",
             "Espacio/J: atacar   ·   X: abrir botín   ·   E: equipo   ·   O: aspecto   ·   Y: chat   ·   P: grupo   ·   I: comercio   ·   Esc: cerrar",
             "C/V/Q/M/G: aspecto rápido   ·   1-7: ambiente   ·   Enter: hablar con NPC   ·   Clic en cadáver, bolsa o NPC: interactuar",
         ]
@@ -1963,7 +2953,440 @@ func refresh(delta: float):
             if hint_npc != "":
                 var hint_def: Dictionary = GameData.npc(hint_npc)
                 hud.near_hint = "Enter o clic: hablar con %s, %s" % [str(hint_def.get("name", "")), str(hint_def.get("title", ""))]
+        var tutorial_card_on := tutorial_active() and tutorial_tour < 0
+        hud.tutorial_step = tutorial_step if tutorial_card_on else -1
+        hud.tutorial_count = TUTORIAL_STEP_COUNT
+        hud.tutorial_flash = tutorial_flash_t
+        hud.tutorial_skip_hover = tutorial_card_on and not any_modal_open() and hud.visible and hud.tutorial_skip_rect().has_point(hud.get_local_mouse_position())
+        hud.tutorial_tour = tutorial_tour
+        hud.tutorial_tour_count = TUTORIAL_TOUR_COUNT
+        hud.tutorial_tour_t = tutorial_tour_t
+        hud.tutorial_tour_hover = ""
+        if tutorial_tour >= 0:
+            var mpos: Vector2 = hud.get_local_mouse_position()
+            if hud.tutorial_tour_next_rect().has_point(mpos):
+                hud.tutorial_tour_hover = "next"
+            elif hud.tutorial_tour_skip_rect().has_point(mpos):
+                hud.tutorial_tour_hover = "skip"
+        hud.tutorial_pointer = _tutorial_pointer_data()
+        if npc_win != null:
+            var hl := ""
+            if tutorial_active() and tutorial_tour < 0 and tutorial_step_id() == "quest" and npc_win.visible and npc_win.is_open():
+                for opt in npc_win.options:
+                    if opt is Dictionary and str(opt.get("id", "")) in ["quest_offer", "quest_accept"]:
+                        hl = str(opt.get("id", ""))
+                        break
+            npc_win.tutorial_highlight = hl
         hud.queue_redraw()
+
+# ---------- Fase E: tutorial guiado de personajes nuevos ----------
+
+func tutorial_active() -> bool:
+    return tutorial_state == "in_progress" and tutorial_step >= 0 and tutorial_step < TUTORIAL_STEP_COUNT
+
+
+func tutorial_step_id() -> String:
+    if not tutorial_active():
+        return ""
+    return str(TUTORIAL_STEPS[tutorial_step])
+
+
+func tutorial_reset() -> void:
+    tutorial_state = "none"
+    tutorial_step = 0
+    tutorial_flags.clear()
+    tutorial_cam_px = 0.0
+    tutorial_flash_t = 0.0
+    tutorial_tour = -1
+    tutorial_tour_t = 0.0
+    _hide_tutorial_fx()
+    if npc_win != null:
+        npc_win.tutorial_highlight = ""
+
+
+func tutorial_begin(state: String, step: int) -> void:
+    tutorial_flags.clear()
+    tutorial_cam_px = 0.0
+    tutorial_flash_t = 0.0
+    tutorial_tour = -1
+    tutorial_tour_t = 0.0
+    tutorial_step = clampi(step, 0, TUTORIAL_STEP_COUNT)
+    if state == "done":
+        tutorial_state = "done"
+    elif state == "in_progress" or state == "not_started":
+        tutorial_state = "in_progress"
+    else:
+        tutorial_state = "none"
+    if tutorial_state == "in_progress" and tutorial_step >= TUTORIAL_STEP_COUNT:
+        tutorial_state = "done"
+    tutorial_move_origin = point
+    if tutorial_state != "in_progress":
+        _hide_tutorial_fx()
+
+
+# Fase E: tour inicial con demostraciones animadas de las mecánicas.
+func tutorial_tour_open() -> void:
+    if not tutorial_active():
+        return
+    tutorial_tour = 0
+    tutorial_tour_t = 0.0
+    refresh(0.0)
+
+
+func tutorial_tour_next() -> void:
+    if tutorial_tour < 0:
+        return
+    if tutorial_tour >= TUTORIAL_TOUR_COUNT - 1:
+        _tutorial_tour_close(true)
+        return
+    tutorial_tour += 1
+    tutorial_tour_t = 0.0
+    _sfx_play("click", -5.0)
+    refresh(0.0)
+
+
+func tutorial_tour_skip() -> void:
+    if tutorial_tour < 0:
+        return
+    _tutorial_tour_close(false)
+
+
+func _tutorial_tour_close(completed: bool) -> void:
+    tutorial_tour = -1
+    tutorial_tour_t = 0.0
+    tutorial_flash_t = 0.9
+    _sfx_play("confirm" if completed else "back", -5.0)
+    notify("Tutorial: ¡a jugar!" if completed else "Tour omitido. La guía te espera en la tarjeta.", Color("ffd27a") if completed else Color("b8ae94"), 2.6)
+    refresh(0.0)
+
+
+# Los pasos se marcan al hacer la acción; si el jugador se adelanta a la guía,
+# el paso queda apuntado y se completa en cuanto le toca.
+func tutorial_event(kind: String) -> bool:
+    if not tutorial_active() or not TUTORIAL_STEPS.has(kind):
+        return false
+    tutorial_flags[kind] = true
+    return _tutorial_advance()
+
+
+func _tutorial_advance() -> bool:
+    if not tutorial_active():
+        return false
+    var start_step := tutorial_step
+    var guard := 0
+    while tutorial_active() and tutorial_flags.has(str(TUTORIAL_STEPS[tutorial_step])) and guard <= TUTORIAL_STEP_COUNT:
+        tutorial_step += 1
+        guard += 1
+    if tutorial_step >= TUTORIAL_STEP_COUNT:
+        _tutorial_finish(false)
+        return true
+    if tutorial_step == start_step:
+        return false
+    tutorial_flash_t = 0.9
+    var burst_pos := point
+    if start_step >= 0 and start_step < TUTORIAL_STEPS.size() and str(TUTORIAL_STEPS[start_step]) in ["talk_torvald", "quest"]:
+        if town != null and town.npcs_named.has("torvald"):
+            burst_pos = npc_pos("torvald")
+    _tutorial_burst(burst_pos)
+    _tutorial_save()
+    _sfx_play("confirm", -6.0, 0.04, 0.02)
+    notify("Tutorial: paso %d de %d completado" % [start_step + 1, TUTORIAL_STEP_COUNT], Color("ffd27a"), 1.8)
+    return true
+
+
+func _tutorial_save() -> void:
+    if character_id <= 0 or net_mode != "join":
+        return
+    if _ui_char_online():
+        rpc_id(1, "c2s_char_tutorial", character_id, tutorial_state, tutorial_step)
+
+
+func skip_tutorial() -> void:
+    if not tutorial_active():
+        return
+    _tutorial_finish(true)
+
+
+func _tutorial_finish(skipped: bool) -> void:
+    if tutorial_state != "in_progress":
+        return
+    tutorial_state = "done"
+    tutorial_flags.clear()
+    tutorial_tour = -1
+    tutorial_tour_t = 0.0
+    if skipped:
+        _hide_tutorial_fx()
+        notify("Tutorial omitido.", Color("b8ae94"), 2.6)
+        _sfx_play("back", -5.0)
+    else:
+        tutorial_step = TUTORIAL_STEP_COUNT
+        tutorial_flash_t = 1.2
+        _tutorial_burst(point)
+        notify("¡Tutorial completado! Explora Valdoria y sigue tu misión.", Color("ffd27a"), 3.2)
+        _sfx_play("confirm", -4.0)
+    _tutorial_save()
+
+
+func _tutorial_tick(delta: float) -> void:
+    tutorial_flash_t = maxf(0.0, tutorial_flash_t - delta)
+    tutorial_fx_t += delta
+    if tutorial_active() or tutorial_burst_t > 0.0:
+        _ensure_tutorial_fx()
+    if tutorial_tour >= 0:
+        tutorial_tour_t += delta
+        _update_tutorial_fx(delta)
+        return
+    if tutorial_active():
+        match tutorial_step_id():
+            "move":
+                if player_can_act() and not any_modal_open():
+                    var moved := Vector2(point.x - tutorial_move_origin.x, point.z - tutorial_move_origin.z).length()
+                    if moved >= TUTORIAL_MOVE_DIST:
+                        tutorial_event("move")
+            "equip":
+                if equip_open or (win != null and win.visible):
+                    tutorial_event("equip")
+            "talk_torvald", "quest":
+                if quests != null and quests.status("caza_grendar") != "none":
+                    tutorial_event("talk_torvald")
+                    tutorial_event("quest")
+    _update_tutorial_fx(delta)
+
+
+# Señalamiento en pantalla hacia Torvald cuando toca hablarle o volver con él.
+func _tutorial_pointer_data() -> Dictionary:
+    if not tutorial_active() or tutorial_tour >= 0:
+        return {}
+    var sid := tutorial_step_id()
+    if sid != "talk_torvald" and sid != "quest":
+        return {}
+    if sid == "quest" and npc_win != null and npc_win.visible and npc_win.is_open():
+        return {}
+    if town == null or not town.npcs_named.has("torvald") or cam == null:
+        return {}
+    var tp := npc_pos("torvald")
+    var wp := tp + Vector3(0, 2.05, 0)
+    var sp := cam.unproject_position(wp)
+    var dist := Vector2(tp.x - point.x, tp.z - point.z).length()
+    return {"kind": "talk", "pos": sp, "behind": cam.is_position_behind(wp), "dist": dist}
+
+
+# Efectos 3D del tutorial: anillo bajo el jugador, baliza dorada sobre Torvald
+# y estallido de chispas al completar un paso.
+func _tutorial_fx_mat(col: Color, alpha: float) -> StandardMaterial3D:
+    var m := StandardMaterial3D.new()
+    m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    m.albedo_color = Color(col.r, col.g, col.b, alpha)
+    m.emission_enabled = true
+    m.emission = col
+    m.emission_energy_multiplier = 2.2
+    return m
+
+
+func _make_fx_ring(inner_r: float, outer_r: float, mat: StandardMaterial3D) -> MeshInstance3D:
+    var tm := TorusMesh.new()
+    tm.inner_radius = inner_r
+    tm.outer_radius = outer_r
+    tm.rings = 36
+    tm.ring_segments = 10
+    var mi := MeshInstance3D.new()
+    mi.mesh = tm
+    mi.material_override = mat
+    mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    return mi
+
+
+func _make_diamond_texture(tex_size: int, col: Color) -> ImageTexture:
+    var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
+    var c := float(tex_size - 1) * 0.5
+    for y in tex_size:
+        for x in tex_size:
+            var d := absf(float(x) - c) + absf(float(y) - c)
+            var glow := clampf(1.0 - d / (c * 0.92), 0.0, 1.0)
+            var core := clampf(1.0 - d / (c * 0.50), 0.0, 1.0)
+            var rgb := col.lerp(Color(1, 1, 1), core * 0.65)
+            img.set_pixel(x, y, Color(rgb.r, rgb.g, rgb.b, clampf(maxf(glow * 0.55, core), 0.0, 1.0)))
+    return ImageTexture.create_from_image(img)
+
+
+func _make_fx_particles(one_shot: bool) -> CPUParticles3D:
+    var p := CPUParticles3D.new()
+    p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    p.one_shot = one_shot
+    p.emitting = false
+    p.amount = 30
+    p.lifetime = 0.7
+    p.explosiveness = 0.95 if one_shot else 0.25
+    p.randomness = 0.4
+    p.direction = Vector3.UP
+    p.spread = 180.0
+    p.gravity = Vector3(0, -3.0, 0)
+    p.initial_velocity_min = 2.0
+    p.initial_velocity_max = 4.2
+    p.scale_amount_min = 0.7
+    p.scale_amount_max = 1.4
+    p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+    p.emission_sphere_radius = 0.35
+    var mesh := SphereMesh.new()
+    mesh.radius = 0.055
+    mesh.height = 0.11
+    mesh.radial_segments = 6
+    mesh.rings = 3
+    mesh.material = _tutorial_fx_mat(Color("ffe08a"), 0.95)
+    p.mesh = mesh
+    return p
+
+
+func _ensure_tutorial_fx() -> void:
+    if tutorial_fx_root != null:
+        return
+    tutorial_fx_root = Node3D.new()
+    tutorial_fx_root.name = "TutorialFx"
+    tutorial_fx_root.visible = false
+    add_child(tutorial_fx_root)
+    tutorial_player_ring_mat = _tutorial_fx_mat(Color("ffd27a"), 0.7)
+    tutorial_player_ring = _make_fx_ring(0.52, 0.62, tutorial_player_ring_mat)
+    tutorial_player_ring.name = "PlayerRing"
+    tutorial_player_ring.visible = false
+    tutorial_fx_root.add_child(tutorial_player_ring)
+    tutorial_target_root = Node3D.new()
+    tutorial_target_root.name = "TargetBeacon"
+    tutorial_target_root.visible = false
+    tutorial_fx_root.add_child(tutorial_target_root)
+    tutorial_target_ring_mat = _tutorial_fx_mat(Color("ffd27a"), 0.75)
+    tutorial_target_rings.clear()
+    for i in 2:
+        var rg := _make_fx_ring(0.60 + 0.24 * float(i), 0.68 + 0.24 * float(i), tutorial_target_ring_mat)
+        rg.position = Vector3(0, 0.02, 0)
+        tutorial_target_root.add_child(rg)
+        tutorial_target_rings.append(rg)
+    tutorial_target_beam_mat = _tutorial_fx_mat(Color("ffe4a8"), 0.22)
+    tutorial_target_beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    tutorial_target_beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    var cyl := CylinderMesh.new()
+    cyl.top_radius = 0.12
+    cyl.bottom_radius = 0.48
+    cyl.height = 4.6
+    cyl.radial_segments = 14
+    cyl.rings = 2
+    tutorial_target_beam = MeshInstance3D.new()
+    tutorial_target_beam.mesh = cyl
+    tutorial_target_beam.material_override = tutorial_target_beam_mat
+    tutorial_target_beam.position = Vector3(0, 2.3, 0)
+    tutorial_target_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    tutorial_target_root.add_child(tutorial_target_beam)
+    tutorial_target_marker = Sprite3D.new()
+    tutorial_target_marker.texture = _make_diamond_texture(64, Color("ffb938"))
+    tutorial_target_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    tutorial_target_marker.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+    tutorial_target_marker.pixel_size = 0.017
+    tutorial_target_marker.shaded = false
+    tutorial_target_marker.no_depth_test = true
+    tutorial_target_marker.render_priority = 10
+    tutorial_target_marker.position = Vector3(0, 2.75, 0)
+    tutorial_target_root.add_child(tutorial_target_marker)
+    tutorial_target_particles = _make_fx_particles(false)
+    tutorial_target_particles.amount = 16
+    tutorial_target_particles.lifetime = 1.8
+    tutorial_target_particles.explosiveness = 0.2
+    tutorial_target_particles.gravity = Vector3(0, 0.35, 0)
+    tutorial_target_particles.initial_velocity_min = 0.35
+    tutorial_target_particles.initial_velocity_max = 0.85
+    tutorial_target_particles.spread = 22.0
+    tutorial_target_particles.emission_sphere_radius = 0.9
+    tutorial_target_particles.position = Vector3(0, 0.2, 0)
+    tutorial_target_root.add_child(tutorial_target_particles)
+    tutorial_burst_mat = _tutorial_fx_mat(Color("fff0c0"), 0.9)
+    tutorial_burst_ring = _make_fx_ring(0.52, 0.60, tutorial_burst_mat)
+    tutorial_burst_ring.visible = false
+    tutorial_fx_root.add_child(tutorial_burst_ring)
+    tutorial_burst_particles = _make_fx_particles(true)
+    tutorial_fx_root.add_child(tutorial_burst_particles)
+
+
+func _tutorial_burst(pos: Vector3) -> void:
+    _ensure_tutorial_fx()
+    tutorial_burst_pos = pos
+    tutorial_burst_t = 0.65
+    if tutorial_burst_ring != null:
+        tutorial_burst_ring.visible = true
+        tutorial_burst_ring.position = pos + Vector3(0, 0.10, 0)
+        tutorial_burst_ring.scale = Vector3.ONE * 0.55
+    if tutorial_burst_particles != null:
+        tutorial_burst_particles.position = pos + Vector3(0, 0.9, 0)
+        tutorial_burst_particles.restart()
+        tutorial_burst_particles.emitting = true
+    if tutorial_fx_root != null:
+        tutorial_fx_root.visible = true
+
+
+func _hide_tutorial_fx(stop_burst: bool = true) -> void:
+    if tutorial_player_ring != null:
+        tutorial_player_ring.visible = false
+    if tutorial_target_root != null:
+        tutorial_target_root.visible = false
+    if tutorial_target_particles != null:
+        tutorial_target_particles.emitting = false
+    if stop_burst:
+        tutorial_burst_t = 0.0
+        if tutorial_burst_ring != null:
+            tutorial_burst_ring.visible = false
+        if tutorial_burst_particles != null:
+            tutorial_burst_particles.emitting = false
+        if tutorial_fx_root != null:
+            tutorial_fx_root.visible = false
+
+
+func _update_tutorial_fx(delta: float) -> void:
+    if tutorial_fx_root == null:
+        return
+    if tutorial_burst_t > 0.0:
+        tutorial_burst_t = maxf(0.0, tutorial_burst_t - delta)
+        var prog := clampf(1.0 - tutorial_burst_t / 0.65, 0.0, 1.0)
+        if tutorial_burst_ring != null:
+            tutorial_burst_ring.visible = tutorial_burst_t > 0.0
+            tutorial_burst_ring.position = tutorial_burst_pos + Vector3(0, 0.10, 0)
+            tutorial_burst_ring.scale = Vector3.ONE * (0.55 + 4.2 * prog)
+            if tutorial_burst_mat != null:
+                tutorial_burst_mat.albedo_color = Color(1.0, 0.86, 0.50, (1.0 - prog))
+        if tutorial_burst_t <= 0.0 and tutorial_burst_ring != null:
+            tutorial_burst_ring.visible = false
+    var active_vis := tutorial_active() and tutorial_tour < 0
+    var sid := tutorial_step_id() if active_vis else ""
+    tutorial_fx_root.visible = active_vis or tutorial_burst_t > 0.0
+    var now := tutorial_fx_t
+    if tutorial_player_ring != null:
+        var show_ring := active_vis and sid in ["move", "camera", "equip", "attack"] and not any_modal_open()
+        tutorial_player_ring.visible = show_ring
+        if show_ring:
+            tutorial_player_ring.position = point + Vector3(0, 0.07, 0)
+            var ps := 1.0 + 0.10 * sin(now * 3.0)
+            tutorial_player_ring.scale = Vector3(ps, 1.0, ps)
+            if tutorial_player_ring_mat != null:
+                tutorial_player_ring_mat.albedo_color = Color(1.0, 0.82, 0.48, 0.55 + 0.25 * sin(now * 3.0))
+    if tutorial_target_root != null:
+        var show_beacon: bool = active_vis and sid in ["move", "talk_torvald", "quest"] and not (npc_win != null and npc_win.visible)
+        tutorial_target_root.visible = show_beacon
+        if tutorial_target_particles != null:
+            tutorial_target_particles.emitting = show_beacon
+        if show_beacon and town != null and town.npcs_named.has("torvald"):
+            tutorial_target_root.position = npc_pos("torvald") + Vector3(0, 0.06, 0)
+            for i in tutorial_target_rings.size():
+                var rg2: MeshInstance3D = tutorial_target_rings[i]
+                var ph := now * 2.2 + float(i) * 1.7
+                var sc := 1.05 + float(i) * 0.28 + 0.16 * sin(ph)
+                rg2.scale = Vector3(sc, 1.0, sc)
+            if tutorial_target_ring_mat != null:
+                tutorial_target_ring_mat.albedo_color = Color(1.0, 0.82, 0.48, 0.68 + 0.25 * sin(now * 2.6))
+            if tutorial_target_beam_mat != null:
+                tutorial_target_beam_mat.albedo_color = Color(1.0, 0.90, 0.66, 0.24 + 0.12 * sin(now * 3.0))
+                tutorial_target_beam_mat.emission_energy_multiplier = 2.3 + 0.8 * sin(now * 3.0)
+            if tutorial_target_marker != null:
+                tutorial_target_marker.position = Vector3(0, 2.72 + 0.16 * sin(now * 2.4), 0)
+                tutorial_target_marker.rotation.z = 0.12 * sin(now * 2.0)
+                tutorial_target_marker.modulate = Color(1, 1, 1, 0.85 + 0.15 * sin(now * 4.0))
+
 
 # ---------- guardado persistente (Fase 5) ----------
 
@@ -2010,6 +3433,24 @@ func _apply_save_look(saved) -> void:
         var v := str(saved.get(key, ""))
         if allowed[key].has(v):
             look[key] = v
+    # Aspecto de creación (claves numéricas nuevas). Si vienen, se sanean y se aplican.
+    var has_new := false
+    for key in ["body", "skin", "hair_id", "hair_color_id", "beard", "beard_color_id", "beard_match", "eyes"]:
+        if saved.has(key):
+            has_new = true
+            break
+    if has_new:
+        var app: Dictionary = CharacterLooks.from_look(saved)
+        look["body"] = int(app["body"])
+        look["skin"] = int(app["skin"])
+        look["hair_id"] = int(app["hair"])
+        look["hair_color_id"] = int(app["hair_color"])
+        look["beard"] = int(app["beard"])
+        look["beard_color_id"] = int(app["beard_color"])
+        look["beard_match"] = int(app["beard_match"])
+        look["eyes"] = int(app["eyes"])
+        look["hair"] = str(CharacterLooks.LEGACY_HAIR[int(app["hair"])])
+        look["hair_color"] = str(CharacterLooks.LEGACY_HAIR_COLOR[int(app["hair_color"])])
 
 
 func _exit_tree() -> void:
@@ -2064,49 +3505,186 @@ func parse_args() -> void:
             net_name = "Invitado"
         else:
             net_name = "Viajero"
+    auth_auto_register = net_mode == "join" and net_user != ""
 
 func start_network() -> void:
     if net_mode == "":
         net_status = "un jugador"
         return
-    net_peer = ENetMultiplayerPeer.new()
+    var peer := ENetMultiplayerPeer.new()
+    net_peer = peer
     if net_mode == "host":
-        if net_peer.create_server(NET_PORT, 7) != OK:
+        # Fase A: esquema SQLite versionado, migraciones y copia diaria al arrancar.
+        net_encrypted = false
+        net_warning = ENCRYPTION_WARNING
+        if accounts_enabled():
+            var init_res: Dictionary = AuthStore.initialize()
+            if not bool(init_res.get("ok", false)):
+                print("AUTH ERROR: ", str(init_res.get("error", "base de datos")))
+            else:
+                print("AUTH esquema SQLite v%d listo%s" % [int(init_res.get("version", 0)), " (migrado)" if bool(init_res.get("migrated", false)) else ""])
+                AuthStore.log_event("server_start", 0, "", "dedicado" if dedicated else "anfitrion")
+        # 7 clientes máximo; se abre un slot extra para rechazar al 8º con mensaje claro.
+        if peer.create_server(net_port, NET_MAX_CLIENTS + 1) != OK:
             net_mode = ""
             net_peer = null
-            net_status = "error: no se pudo abrir el puerto %d" % NET_PORT
+            net_status = "error: no se pudo abrir el puerto %d" % net_port
             return
         multiplayer.multiplayer_peer = net_peer
-        multiplayer.peer_connected.connect(on_peer_joined)
-        multiplayer.peer_disconnected.connect(on_peer_left)
+        if not multiplayer.peer_connected.is_connected(on_peer_joined):
+            multiplayer.peer_connected.connect(on_peer_joined)
+        if not multiplayer.peer_disconnected.is_connected(on_peer_left):
+            multiplayer.peer_disconnected.connect(on_peer_left)
         net_status = host_status_text()
         if dedicated:
-            print("AETHERION servidor dedicado en el puerto %d" % NET_PORT)
+            print("AETHERION servidor dedicado en el puerto %d" % net_port)
+            print("AVISO: transporte ENet sin DTLS (sin cifrar), solo para pruebas locales")
     else:
-        if net_peer.create_client(net_host, NET_PORT) != OK:
+        if peer.create_client(net_host, net_port) != OK:
             net_mode = ""
             net_peer = null
             net_status = "error: no se pudo conectar a %s" % net_host
+            if login_ui != null:
+                login_ui.on_connect_failed()
             return
         multiplayer.multiplayer_peer = net_peer
-        multiplayer.connected_to_server.connect(func(): net_status = "conectado a %s como %s" % [net_host, net_name]; _client_send_login())
-        multiplayer.connection_failed.connect(func(): net_status = "sin conexion con %s" % net_host; net_mode = "")
-        multiplayer.server_disconnected.connect(func(): net_status = "el anfitrion cerro la partida"; net_mode = ""; account_state = "none"; trade_view = {}; _close_trade_window(); clear_remotes(); if life != null: life.clear_loot())
+        if not multiplayer.connected_to_server.is_connected(_on_net_connected_to_server):
+            multiplayer.connected_to_server.connect(_on_net_connected_to_server)
+        if not multiplayer.connection_failed.is_connected(_on_net_connection_failed):
+            multiplayer.connection_failed.connect(_on_net_connection_failed)
+        if not multiplayer.server_disconnected.is_connected(_on_server_disconnected):
+            multiplayer.server_disconnected.connect(_on_server_disconnected)
         net_status = "conectando a %s..." % net_host
+
+func _on_net_connected_to_server() -> void:
+    net_status = "conectado a %s como %s" % [net_host, net_name]
+    _client_begin_auth()
+
+func _on_net_connection_failed() -> void:
+    net_status = "sin conexion con %s" % net_host
+    net_mode = ""
+    account_state = "none"
+    if login_ui != null:
+        login_ui.on_connect_failed()
+
+func _on_server_disconnected() -> void:
+    var was_closed := account_error_code == "session_closed"
+    var was_client := net_mode == "join" or auth_ui_flow
+    net_status = "el anfitrion cerro la partida"
+    net_mode = ""
+    tutorial_reset()
+    if not was_closed:
+        account_state = "none"
+    trade_view = {}
+    _close_trade_window()
+    clear_remotes()
+    if life != null:
+        life.clear_loot()
+    if login_ui != null and was_client:
+        auth_ui_flow = false
+        pending_auth_action = "login"
+        net_pass = ""
+        if net_peer != null:
+            net_peer.close()
+            net_peer = null
+        if multiplayer.multiplayer_peer != null:
+            multiplayer.multiplayer_peer = null
+        if not menu_mode:
+            _enter_menu_mode(false, false)
+        login_ui.visible = true
+        login_ui.on_connection_lost(was_closed)
 
 func host_status_text() -> String:
     var n: int = multiplayer.get_peers().size() if multiplayer.multiplayer_peer != null else 0
     if dedicated:
-        return "servidor dedicado, puerto %d (%d conectados)" % [NET_PORT, n]
-    return "anfitrion, puerto %d (%d conectados)" % [NET_PORT, n]
+        return "servidor dedicado, puerto %d (%d conectados)" % [net_port, n]
+    return "anfitrion, puerto %d (%d conectados)" % [net_port, n]
 
-func _client_send_login() -> void:
-    if net_mode != "join" or net_user == "":
+func game_version() -> String:
+    return str(ProjectSettings.get_setting("application/config/version", "0.7.0"))
+
+func _peer_ip(id: int) -> String:
+    if net_peer != null:
+        var p = net_peer.get_peer(id)
+        if p != null:
+            return str(p.get_remote_address())
+    return "local"
+
+func _client_begin_auth() -> void:
+    if net_mode != "join":
         return
-    if account_state == "ok" or account_state == "denied":
+    net_encrypted = false
+    net_warning = ENCRYPTION_WARNING
+    print(net_warning)
+    account_error_code = ""
+    account_error_message = ""
+    account_error_data = {}
+    auth_register_tried = false
+    if net_user == "":
+        account_state = "none"
+        notify(net_warning, Color("ffd27a"), 5.0)
         return
     account_state = "pending"
-    rpc_id(1, "c2s_login", net_user, net_pass, net_name)
+    if auth_ui_flow:
+        match pending_auth_action:
+            "register":
+                rpc_id(1, "c2s_auth_register", net_user, net_pass, game_version(), net_name, true)
+            "recover":
+                rpc_id(1, "c2s_auth_recover", net_user, pending_recovery_key, pending_recover_password, game_version())
+            "takeover":
+                rpc_id(1, "c2s_auth_takeover", net_user, net_pass, game_version(), net_name)
+            _:
+                rpc_id(1, "c2s_auth_login", net_user, net_pass, game_version(), net_name)
+        return
+    rpc_id(1, "c2s_auth_login", net_user, net_pass, game_version(), net_name)
+
+# Un peer sin sesión autenticada no puede ejecutar RPC de juego: se ignora y se registra
+# una vez por peer y RPC (evita inundar security_log si insiste).
+func _log_unauth(sender: int, rpc_name: String) -> void:
+    if net_mode != "host" or rpc_name == "":
+        return
+    var seen = unauth_logged.get(sender, null)
+    if not (seen is Dictionary):
+        seen = {}
+        unauth_logged[sender] = seen
+    if seen.has(rpc_name):
+        return
+    seen[rpc_name] = true
+    AuthStore.log_event("unauth_rpc", 0, _peer_ip(sender), rpc_name)
+
+func _auth_ok(sender: int, rpc_name := "") -> bool:
+    if sender == 0 or not peer_vitals.has(sender):
+        _log_unauth(sender, rpc_name)
+        return false
+    var v: Dictionary = peer_vitals[sender]
+    if bool(v.get("auth", false)) and str(v.get("account_state", "")) == "ok":
+        return true
+    _log_unauth(sender, rpc_name)
+    return false
+
+func _schedule_kick(pid: int, delay_ms: int = 400) -> void:
+    pending_disconnects[pid] = Time.get_ticks_msec() + delay_ms
+
+func _host_auth_tick() -> void:
+    var now := Time.get_ticks_msec()
+    for pid in pending_disconnects.keys():
+        if now >= int(pending_disconnects[pid]):
+            pending_disconnects.erase(pid)
+            if net_peer != null:
+                net_peer.disconnect_peer(int(pid))
+    for key in peer_auth_deadline.keys():
+        var id := int(key)
+        if not peer_vitals.has(id):
+            peer_auth_deadline.erase(key)
+            continue
+        var v: Dictionary = peer_vitals[id]
+        if bool(v.get("auth", false)) and str(v.get("account_state", "")) == "ok":
+            peer_auth_deadline.erase(key)
+            continue
+        if now >= int(peer_auth_deadline[key]):
+            peer_auth_deadline.erase(key)
+            AuthStore.log_event("auth_timeout", 0, _peer_ip(id), "Sin autenticarse en %d s" % int(auth_timeout_ms / 1000))
+            _auth_reject(id, "timeout", "Tiempo de autenticación agotado", true)
 
 func _local_stats() -> Dictionary:
     if combat == null:
@@ -2126,19 +3704,41 @@ func on_peer_joined(id: int) -> void:
         remote_bags[id] = {}
     if not progress_remote.has(id):
         progress_remote[id] = {"level": 1, "xp": 0, "kills": 0}
-    rpc_id(id, "s2c_wallet", 0, 0, 0)
-    rpc_id(id, "s2c_world", life.server_state())
-    rpc_id(id, "s2c_creatures", life.creature_snapshot())
-    rpc_id(id, "s2c_loot_sync", life.loot_snapshot())
+    peer_vitals[id]["auth"] = false
+    peer_vitals[id]["account_state"] = "none"
+    peer_vitals[id]["account"] = ""
+    peer_auth_deadline[id] = Time.get_ticks_msec() + auth_timeout_ms
+    if multiplayer.get_peers().size() > NET_MAX_CLIENTS:
+        rpc_id(id, "s2c_auth_result", false, "server_full", "Servidor lleno (máximo 7 jugadores)", {})
+        AuthStore.log_event("server_full", 0, _peer_ip(id), "Conexión rechazada: servidor lleno")
+        _schedule_kick(id, 500)
+
+# Tras autenticar se envían mundo, criaturas, botín, estado y billetera (no antes).
+func _host_begin_session(pid: int) -> void:
+    if net_mode != "host" or not peer_vitals.has(pid):
+        return
+    var v: Dictionary = peer_vitals[pid]
+    var w: Dictionary = v.get("wallet", {})
+    rpc_id(pid, "s2c_wallet", int(w.get("balance", 0)), int(w.get("earned", 0)), int(w.get("spent", 0)))
+    rpc_id(pid, "s2c_world", life.server_state())
+    rpc_id(pid, "s2c_creatures", life.creature_snapshot())
+    rpc_id(pid, "s2c_loot_sync", life.loot_snapshot())
     if not dedicated:
-        rpc_id(id, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
-    for pid in net_states:
-        var s: Dictionary = net_states[pid]
-        rpc_id(id, "s2c_state", pid, s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")))
+        rpc_id(pid, "s2c_state", 1, point, facing, motion, net_name, look_code(), combat.state_code())
+    for other in net_states:
+        if int(other) == pid:
+            continue
+        var s: Dictionary = net_states[other]
+        rpc_id(pid, "s2c_state", int(other), s["pos"], s["dir"], s["anim"], s["name"], s.get("look", ""), str(s.get("state", "ALIVE")))
     _host_group_sync()
 
 func on_peer_left(id: int) -> void:
-    _host_save_account(id)
+    if peer_vitals.has(id) and bool(peer_vitals[id].get("auth", false)):
+        _host_save_account(id)
+        AuthStore.log_event("disconnect", int(peer_vitals[id].get("account_id", 0)), _peer_ip(id), "Desconexión de %s" % str(peer_vitals[id].get("account", "")))
+    peer_auth_deadline.erase(id)
+    pending_disconnects.erase(id)
+    unauth_logged.erase(id)
     _host_trade_forget(id)
     _host_group_forget(id)
     chat_last_ms.erase(id)
@@ -2188,14 +3788,16 @@ func net_tick() -> void:
             rpc("s2c_loot_sync", life.loot_snapshot())
         net_status = host_status_text()
     elif net_mode == "join":
-        rpc_id(1, "c2s_state", point, facing, motion, net_name, look_code(), _local_stats())
+        # Antes de autenticarse no se envían RPC de juego (el anfitrión las ignoraría).
+        if account_state == "ok":
+            rpc_id(1, "c2s_state", point, facing, motion, net_name, look_code(), _local_stats())
 
 @rpc("any_peer", "call_remote", "reliable")
 func c2s_state(pos: Vector3, dir: int, anim: String, tag: String, code := "", stats := {}) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0:
+    if not _auth_ok(sender, "c2s_state"):
         return
     if not peer_vitals.has(sender):
         peer_vitals[sender] = {
@@ -2340,7 +3942,7 @@ func c2s_chat(channel: String, text: String) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_chat"):
         return
     if channel != "all" and channel != "group":
         return
@@ -2450,7 +4052,9 @@ func group_players() -> Array:
         if not dedicated:
             pids.append(1)
         for p in multiplayer.get_peers():
-            pids.append(int(p))
+            var pid_p := int(p)
+            if peer_vitals.has(pid_p) and bool(peer_vitals[pid_p].get("auth", false)):
+                pids.append(pid_p)
     else:
         for p in remote_actors.keys():
             pids.append(int(p))
@@ -2502,7 +4106,7 @@ func c2s_group(action: String, target: int) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0:
+    if not _auth_ok(sender, "c2s_group"):
         return
     _host_group_action(sender, action, target)
 
@@ -2654,77 +4258,445 @@ func _host_group_forget(pid: int) -> void:
         _host_group_remove(pid, false, lname)
 
 
-# ---------- cuentas de cliente en el anfitrión (Fase 5) ----------
-# El cliente con --user/--pass pide c2s_login; el anfitrión/servidor crea la cuenta si no
-# existe, valida la contraseña (SHA-256 con sal en SQLite) y le entrega el perfil guardado.
-# El anfitrión reconstruye el estado autoritativo del cliente (nivel, XP, derrotas, monedero,
-# mochila, equipo, misiones y aspecto) y lo guarda cada 10 s, al desconectarse y al cerrar.
+# ---------- autenticación en el anfitrión (Fase A) ----------
+# El cliente con --user/--pass envía c2s_auth_login con la versión del cliente. El anfitrión
+# valida versión, cuenta y contraseña (PBKDF2-HMAC-SHA256 en SQLite vía auth_store.gd),
+# aplica bloqueo por intentos, una sesión por cuenta y entrega el perfil acc_<cuenta>.
+# RPC permitidos sin sesión: c2s_auth_login, c2s_auth_register, c2s_auth_recover y
+# c2s_auth_takeover. El resto exige _auth_ok() o se ignora y se anota en security_log.
+
+func _auth_precheck(sender: int, client_version: String) -> bool:
+    if net_mode != "host" or sender == 0 or not peer_vitals.has(sender):
+        return false
+    if client_version != game_version():
+        AuthStore.log_event("version_mismatch", 0, _peer_ip(sender), "cliente %s != servidor %s" % [client_version, game_version()])
+        _auth_reject(sender, "version_mismatch", "Versión distinta: cliente %s, servidor %s. Actualiza el juego." % [client_version, game_version()], true, {"required_version": game_version()})
+        return false
+    if not accounts_enabled():
+        _auth_reject(sender, "auth_disabled", "Las cuentas no están activas en este servidor", true)
+        return false
+    return true
+
+func _auth_reject(sender: int, code: String, message: String, kick := false, data: Dictionary = {}) -> void:
+    if not peer_vitals.has(sender):
+        return
+    rpc_id(sender, "s2c_auth_result", false, code, message, data)
+    if kick:
+        _schedule_kick(sender, 400)
+
+func _auth_error_data(res: Dictionary) -> Dictionary:
+    var out := {}
+    if res.has("retry_after"):
+        out["retry_after"] = int(res.get("retry_after", 0))
+    if str(res.get("username", "")) != "":
+        out["username"] = str(res.get("username", ""))
+    return out
+
+func _host_clear_session(pid: int) -> void:
+    if not peer_vitals.has(pid):
+        return
+    var v: Dictionary = peer_vitals[pid]
+    v["auth"] = false
+    v["account_state"] = "closed"
+    v["account"] = ""
+    v["account_profile"] = ""
+    v["account_id"] = 0
+    v["character_id"] = 0
+    _host_trade_forget(pid)
+    _host_group_forget(pid)
+    remove_remote(pid)
+    rpc("s2c_gone", pid)
+    _host_group_sync()
+
+func _auth_complete_login(sender: int, auth_res: Dictionary, display_name: String, takeover := false) -> void:
+    var username := str(auth_res.get("username", ""))
+    var account_id := int(auth_res.get("account_id", 0))
+    if username == "":
+        _auth_reject(sender, "bad_credentials", AuthStore.MSG_BAD_CREDENTIALS)
+        return
+    # Una sola sesión por cuenta.
+    var old_pids: Array = []
+    for p in peer_vitals.keys():
+        var pid := int(p)
+        if pid == sender:
+            continue
+        var pv: Dictionary = peer_vitals[pid]
+        if bool(pv.get("auth", false)) and str(pv.get("account_state", "")) == "ok" and str(pv.get("account", "")) == username:
+            old_pids.append(pid)
+    if not old_pids.is_empty():
+        if not takeover:
+            AuthStore.log_event("session_duplicate", account_id, _peer_ip(sender), "Cuenta ya conectada: %s" % username)
+            _auth_reject(sender, "session_open", "La cuenta ya está conectada en otra sesión.")
+            return
+        for old_pid in old_pids:
+            _host_save_account(int(old_pid))
+            AuthStore.log_event("session_takeover", account_id, _peer_ip(int(old_pid)), "Sesión cerrada por nueva conexión de %s" % username)
+            rpc_id(int(old_pid), "s2c_auth_result", false, "session_closed", "Tu sesión se cerró porque la cuenta entró desde otra conexión.", {"username": username})
+            _host_clear_session(int(old_pid))
+            _schedule_kick(int(old_pid), 500)
+    var profile_key := "acc_" + username
+    var data: Dictionary = SaveGame.read(profile_key)
+    var created := bool(auth_res.get("new_account", false)) or data.is_empty()
+    if created:
+        var pname := display_name.strip_edges().substr(0, 16)
+        if pname == "":
+            pname = username.substr(0, 16)
+        data = _host_account_new_profile(pname)
+        SaveGame.write(profile_key, data)
+    _host_account_apply(sender, username, profile_key, data, account_id)
+    var out_data := {
+        "username": username,
+        "account_id": account_id,
+        "display_name": str(data.get("name", username)),
+        "created": created,
+        "profile_data": data,
+        "recovery_key": str(auth_res.get("recovery_key", "")),
+        "legacy_upgrade": bool(auth_res.get("legacy_upgrade", false)),
+        "encrypted": net_encrypted,
+    }
+    peer_auth_deadline.erase(sender)
+    rpc_id(sender, "s2c_auth_result", true, "", "", out_data)
+    _host_begin_session(sender)
+    print("CUENTA ", username, " pid=", sender, " nueva=", created, " takeover=", takeover)
 
 @rpc("any_peer", "call_remote", "reliable")
-func c2s_login(user: String, password: String, display_name: String) -> void:
+func c2s_auth_login(username: String, password: String, client_version: String, display_name: String) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_precheck(sender, client_version):
         return
-    if not accounts_enabled():
-        rpc_id(sender, "s2c_login", false, "Las cuentas no están activas en este servidor", "", {}, false)
+    var res: Dictionary = AuthStore.authenticate(username, password, _peer_ip(sender))
+    if not bool(res.get("ok", false)):
+        _auth_reject(sender, str(res.get("code", "bad_credentials")), str(res.get("error", AuthStore.MSG_BAD_CREDENTIALS)), false, _auth_error_data(res))
         return
-    var slug := SaveGame.account_slug(user)
-    if slug == "":
-        rpc_id(sender, "s2c_login", false, "Cuenta no válida: de 3 a 24 letras, números, - o _", "", {}, false)
+    _auth_complete_login(sender, res, display_name, false)
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_auth_register(username: String, password: String, client_version: String, display_name: String, accept_terms: bool) -> void:
+    if net_mode != "host":
         return
-    for p in peer_vitals.keys():
-        if int(p) != sender and str(peer_vitals[p].get("account", "")) == slug and str(peer_vitals[p].get("account_state", "")) == "ok":
-            rpc_id(sender, "s2c_login", false, "La cuenta ya está conectada", "", {}, false)
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_precheck(sender, client_version):
+        return
+    var res: Dictionary = AuthStore.register(username, password, _peer_ip(sender), -1, accept_terms)
+    if not bool(res.get("ok", false)):
+        _auth_reject(sender, str(res.get("code", "bad_credentials")), str(res.get("error", AuthStore.MSG_BAD_CREDENTIALS)), false, _auth_error_data(res))
+        return
+    res["new_account"] = true
+    _auth_complete_login(sender, res, display_name, false)
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_auth_recover(username: String, recovery_key: String, new_password: String, client_version: String) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_precheck(sender, client_version):
+        return
+    var res: Dictionary = AuthStore.recover(username, recovery_key, new_password, _peer_ip(sender))
+    if not bool(res.get("ok", false)):
+        _auth_reject(sender, str(res.get("code", "bad_recovery")), str(res.get("error", AuthStore.MSG_BAD_RECOVERY)), false, _auth_error_data(res))
+        return
+    rpc_id(sender, "s2c_auth_result", true, "recovered", "Contraseña actualizada", {"username": str(res.get("username", "")), "recovery_key": str(res.get("recovery_key", ""))})
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_auth_takeover(username: String, password: String, client_version: String, display_name: String) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_precheck(sender, client_version):
+        return
+    var res: Dictionary = AuthStore.authenticate(username, password, _peer_ip(sender))
+    if not bool(res.get("ok", false)):
+        _auth_reject(sender, str(res.get("code", "bad_credentials")), str(res.get("error", AuthStore.MSG_BAD_CREDENTIALS)), false, _auth_error_data(res))
+        return
+    _auth_complete_login(sender, res, display_name, true)
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_auth_result(ok: bool, code: String, message: String, data: Dictionary) -> void:
+    if net_mode != "join":
+        return
+    if ok:
+        if data.has("recovery_key") and not data.has("profile_data"):
+            notify("Contraseña actualizada. Nueva clave de recuperación: %s" % str(data.get("recovery_key", "")), Color("9ce8ec"), 6.0)
+            print("RECUPERACION ", str(data.get("username", "")), " clave=", str(data.get("recovery_key", "")))
+            _sfx_play("take_all", -4.0)
+            if login_ui != null:
+                login_ui.on_recovered(data)
+                net_mode = ""
+                account_state = "none"
+                auth_ui_flow = false
+                pending_auth_action = "login"
+                _close_client_peer()
+                net_user = ""
+                net_pass = ""
+                pending_recovery_key = ""
+                pending_recover_password = ""
             return
-    var auth: Dictionary = SaveGame.account_auth(user, password, true, display_name)
-    if not bool(auth.get("ok", false)):
-        rpc_id(sender, "s2c_login", false, str(auth.get("error", "Error de cuenta")), "", {}, false)
+        auth_register_tried = true
+        account_state = "ok"
+        account_error_code = ""
+        account_error_message = ""
+        account_name = str(data.get("username", ""))
+        account_id = int(data.get("account_id", 0))
+        var dname := str(data.get("display_name", ""))
+        if dname != "":
+            net_name = dname.strip_edges().substr(0, 16)
+        var profile = data.get("profile_data", {})
+        var applied := false
+        if profile is Dictionary and not profile.is_empty():
+            applied = SaveGame.apply(profile, combat, quests)
+        if applied:
+            _apply_save_look(profile.get("look", {}))
+            rebuild_look()
+            combat.hp = combat.hp_max
+            combat.state = Combat.State.ALIVE
+        var created := bool(data.get("created", false))
+        _sfx_play("take_all", -4.0)
+        if created:
+            notify("Cuenta creada: %s · %s" % [account_name, net_name], Color("9ce8ec"), 3.4)
+        elif applied:
+            notify("Sesión iniciada: %s · Nivel %d · %d Aureus" % [account_name, combat.level, combat.aureus], Color("9ce8ec"), 3.4)
+        else:
+            notify("Sesión iniciada: %s" % account_name, Color("9ce8ec"), 3.2)
+        var rk := str(data.get("recovery_key", ""))
+        if rk != "":
+            print("CLAVE_RECUPERACION cuenta=", account_name, " clave=", rk)
+            notify("Clave de recuperación (guárdala): %s" % rk, Color("ffd27a"), 8.0)
+        refresh(0.0)
+        if login_ui != null:
+            login_ui.on_login_ok(data)
+        net_pass = ""
         return
-    var profile_key := str(auth.get("profile", ""))
+    if code == "bad_credentials" and auth_auto_register and not auth_register_tried and net_user != "":
+        auth_register_tried = true
+        account_state = "pending"
+        rpc_id(1, "c2s_auth_register", net_user, net_pass, game_version(), net_name, true)
+        return
+    if code == "username_taken" and auth_register_tried and account_state == "pending":
+        code = "bad_credentials"
+        message = AuthStore.MSG_BAD_CREDENTIALS
+    account_state = "denied"
+    account_error_code = code
+    account_error_message = message
+    account_error_data = data.duplicate(true)
+    _sfx_play("error", -5.0)
+    if code == "session_closed":
+        notify("Sesión cerrada: %s" % message, Color("ff8a72"), 5.0)
+    else:
+        notify("Cuenta rechazada: %s" % message, Color("ff8a72"), 5.0)
+    print("AUTH_RECHAZADA ", code, " ", message)
+    if login_ui != null:
+        login_ui.on_auth_denied(code, message, account_error_data)
+
+
+# ---------- personajes de la cuenta (Fase C) ----------
+# RPC protegidos por _auth_ok: listar, crear (máx. 3), borrar y elegir personaje.
+# El perfil de juego de cada personaje se guarda en la tabla profiles con la clave char_<id>.
+
+# Sanea una apariencia guardada al formato numérico v1 (acepta el formato antiguo de texto).
+func _sanitize_appearance(raw) -> Dictionary:
+    return CharacterLooks.sanitize(raw)
+
+
+func _char_public(row: Dictionary) -> Dictionary:
+    var app = {}
+    var parsed = JSON.parse_string(str(row.get("appearance_json", "{}")))
+    if parsed is Dictionary:
+        app = parsed
+    var cid := int(row.get("id", 0))
+    var lvl := 1
+    var prof: Dictionary = SaveGame.read("char_%d" % cid)
+    if not prof.is_empty():
+        lvl = clampi(int(prof.get("level", 1)), 1, GameData.max_level())
+    return {
+        "id": cid,
+        "name": str(row.get("name", "")),
+        "appearance": _sanitize_appearance(app),
+        "level": lvl,
+        "intro_seen": int(row.get("intro_seen", 0)),
+        "tutorial_state": str(row.get("tutorial_state", "not_started")),
+        "tutorial_step": int(row.get("tutorial_step", 0)),
+        "last_played": str(row.get("last_played", "")),
+    }
+
+
+func _char_list_data(account_id: int) -> Dictionary:
+    var rows: Array = AuthStore.characters_for_account(account_id)
+    var out: Array = []
+    for r in rows:
+        if r is Dictionary:
+            out.append(_char_public(r))
+    return {"characters": out, "max": AuthStore.MAX_CHARACTERS_PER_ACCOUNT}
+
+
+func _char_reply(pid: int, ok: bool, code: String, message := "", data: Dictionary = {}) -> void:
+    rpc_id(pid, "s2c_char_result", ok, code, message, data)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_char_list() -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_char_list"):
+        return
+    var v: Dictionary = peer_vitals.get(sender, {})
+    _char_reply(sender, true, "list", "", _char_list_data(int(v.get("account_id", 0))))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_char_create(cname: String, appearance: Dictionary) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_char_create"):
+        return
+    var v: Dictionary = peer_vitals.get(sender, {})
+    var aid := int(v.get("account_id", 0))
+    # Validación estricta en el anfitrión: rangos y objetos desbloqueados.
+    var vals: Dictionary = CharacterLooks.validate_new(appearance)
+    if not bool(vals.get("ok", false)):
+        var vcode := str(vals.get("code", "invalid_appearance"))
+        var vmsg := "Aspecto no válido"
+        if vcode == "locked_item":
+            vmsg = "Ese objeto aún está bloqueado: se consigue jugando"
+        _char_reply(sender, false, vcode, vmsg, {})
+        return
+    var res: Dictionary = AuthStore.character_create(aid, cname, vals.get("appearance", {}), _peer_ip(sender))
+    if not bool(res.get("ok", false)):
+        _char_reply(sender, false, str(res.get("code", "db_error")), str(res.get("error", "")), {})
+        return
+    var data := _char_list_data(aid)
+    data["created_id"] = int(res.get("id", 0))
+    _char_reply(sender, true, "created", "", data)
+    print("PERSONAJE_CREADO ", str(res.get("name", "")), " cuenta=", str(v.get("account", "")))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_char_delete(char_id: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_char_delete"):
+        return
+    var v: Dictionary = peer_vitals.get(sender, {})
+    var aid := int(v.get("account_id", 0))
+    if not AuthStore.character_delete(aid, char_id):
+        _char_reply(sender, false, "not_found", "", {})
+        return
+    _char_reply(sender, true, "deleted", "", _char_list_data(aid))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_char_select(char_id: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_char_select"):
+        return
+    var v: Dictionary = peer_vitals.get(sender, {})
+    var aid := int(v.get("account_id", 0))
+    var row: Dictionary = AuthStore.character_find(aid, char_id)
+    if row.is_empty():
+        _char_reply(sender, false, "not_found", "", {})
+        return
+    var cname := str(row.get("name", ""))
+    var parsed = JSON.parse_string(str(row.get("appearance_json", "{}")))
+    var app := _sanitize_appearance(parsed)
+    var profile_key := "char_%d" % char_id
     var data: Dictionary = SaveGame.read(profile_key)
-    var created := bool(auth.get("created", false)) or data.is_empty()
-    if created:
-        data = _host_account_new_profile(str(auth.get("name", display_name)))
-        SaveGame.write(profile_key, data)
-    _host_account_apply(sender, slug, profile_key, data)
-    rpc_id(sender, "s2c_login", true, "", str(data.get("name", "")), data, created)
-    print("CUENTA ", slug, " pid=", sender, " nueva=", created)
+    if data.is_empty():
+        data = _host_account_new_profile(cname)
+    data["name"] = cname
+    data["look"] = CharacterLooks.to_look(app)
+    _host_account_apply(sender, str(v.get("account", "")), profile_key, data, aid, char_id)
+    AuthStore.character_touch(aid, char_id)
+    # Fase E: un personaje que aún no empezó el tutorial lo empieza al elegirse.
+    if str(row.get("tutorial_state", "not_started")) == "not_started":
+        if AuthStore.character_set_tutorial(char_id, "in_progress", 0):
+            row["tutorial_state"] = "in_progress"
+            row["tutorial_step"] = 0
+    v["tutorial_state"] = str(row.get("tutorial_state", "not_started"))
+    v["tutorial_step"] = maxi(0, int(row.get("tutorial_step", 0)))
+    AuthStore.log_event("character_selected", aid, _peer_ip(sender), "Personaje: %s" % cname)
+    _char_reply(sender, true, "selected", "", {"character": _char_public(row), "profile_data": data})
+    _host_begin_session(sender)
+    print("PERSONAJE ", cname, " cuenta=", str(v.get("account", "")), " pid=", sender)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_char_intro_seen(char_id: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_char_intro_seen"):
+        return
+    var v: Dictionary = peer_vitals.get(sender, {})
+    # Cada cliente solo puede marcar la introducción de su propio personaje.
+    if int(v.get("account_id", 0)) <= 0 or int(v.get("character_id", 0)) != char_id:
+        return
+    if AuthStore.character_set_intro_seen(char_id):
+        AuthStore.log_event("intro_seen", int(v.get("account_id", 0)), _peer_ip(sender), "Personaje: %s" % str(v.get("name", "")))
+        print("INTRO_VISTA ", str(v.get("name", "")), " cuenta=", str(v.get("account", "")), " pid=", sender)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_char_tutorial(char_id: int, state: String, step: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_char_tutorial"):
+        return
+    var v: Dictionary = peer_vitals.get(sender, {})
+    # Cada cliente solo puede guardar el tutorial de su personaje activo, sin retroceder.
+    if int(v.get("account_id", 0)) <= 0 or int(v.get("character_id", 0)) != char_id:
+        return
+    if state != "in_progress" and state != "done":
+        return
+    if str(v.get("tutorial_state", "")) == "done":
+        return
+    var cur_step := clampi(int(v.get("tutorial_step", 0)), 0, TUTORIAL_STEP_COUNT)
+    var new_step := clampi(step, 0, TUTORIAL_STEP_COUNT)
+    if new_step < cur_step:
+        return
+    if state == "in_progress" and new_step >= TUTORIAL_STEP_COUNT:
+        state = "done"
+    if not AuthStore.character_set_tutorial(char_id, state, new_step):
+        return
+    v["tutorial_state"] = state
+    v["tutorial_step"] = new_step
+    AuthStore.log_event("tutorial", int(v.get("account_id", 0)), _peer_ip(sender), "Personaje: %s · %s (paso %d)" % [str(v.get("name", "")), state, new_step])
+    print("TUTORIAL ", str(v.get("name", "")), " estado=", state, " paso=", new_step, " cuenta=", str(v.get("account", "")), " pid=", sender)
 
 
 @rpc("authority", "call_remote", "reliable")
-func s2c_login(ok: bool, error: String, display_name: String, data: Dictionary, created := false) -> void:
+func s2c_char_result(ok: bool, code: String, message: String, data: Dictionary) -> void:
     if net_mode != "join":
         return
-    if not ok:
-        account_state = "denied"
-        _sfx_play("error", -5.0)
-        notify("Cuenta rechazada: %s" % error, Color("ff8a72"), 4.0)
+    if ok and code == "selected":
+        var c: Dictionary = data.get("character", {})
+        var profile = data.get("profile_data", {})
+        if profile is Dictionary and not profile.is_empty():
+            if SaveGame.apply(profile, combat, quests):
+                _apply_save_look(profile.get("look", {}))
+                rebuild_look()
+                combat.hp = combat.hp_max
+                combat.state = Combat.State.ALIVE
+        character_id = int(c.get("id", 0))
+        tutorial_begin(str(c.get("tutorial_state", "done")), int(c.get("tutorial_step", 0)))
+        if tutorial_active() and tutorial_step == 0:
+            tutorial_tour_open()
+        var cname := str(c.get("name", "")).strip_edges().substr(0, 16)
+        if cname != "":
+            net_name = cname
+        refresh(0.0)
+        if login_ui != null:
+            login_ui.on_char_result(true, "selected", "", {"character": c})
+        net_pass = ""
         return
-    account_state = "ok"
-    account_name = SaveGame.account_slug(net_user)
-    if display_name != "":
-        net_name = display_name.strip_edges().substr(0, 16)
-    var applied := false
-    if data is Dictionary and not data.is_empty():
-        applied = SaveGame.apply(data, combat, quests)
-    if applied:
-        _apply_save_look(data.get("look", {}))
-        rebuild_look()
-        combat.hp = combat.hp_max
-        combat.state = Combat.State.ALIVE
-        _sfx_play("take_all", -4.0)
-        if bool(created):
-            notify("Cuenta creada: %s · %s" % [account_name, net_name], Color("9ce8ec"), 3.4)
-        else:
-            notify("Sesión iniciada: %s · Nivel %d · %d Aureus" % [account_name, combat.level, combat.aureus], Color("9ce8ec"), 3.4)
-    else:
-        if bool(created):
-            notify("Cuenta creada: %s" % account_name, Color("9ce8ec"), 3.2)
-        else:
-            notify("Sesión iniciada: %s" % account_name, Color("9ce8ec"), 3.2)
-    refresh(0.0)
+    if login_ui != null:
+        login_ui.on_char_result(ok, code, message, data)
 
 
 func _host_account_new_profile(pname: String) -> Dictionary:
@@ -2745,7 +4717,7 @@ func _host_account_new_profile(pname: String) -> Dictionary:
 
 
 # Aplica un perfil guardado al estado autoritativo del cliente en el anfitrión.
-func _host_account_apply(pid: int, slug: String, profile_key: String, data: Dictionary) -> void:
+func _host_account_apply(pid: int, slug: String, profile_key: String, data: Dictionary, account_id: int = 0, character_id: int = 0) -> void:
     if not peer_vitals.has(pid):
         return
     var v: Dictionary = peer_vitals[pid]
@@ -2755,6 +4727,11 @@ func _host_account_apply(pid: int, slug: String, profile_key: String, data: Dict
     v["name"] = pname.strip_edges().substr(0, 16)
     v["account"] = slug
     v["account_profile"] = profile_key
+    v["account_id"] = account_id
+    v["character_id"] = character_id
+    v["tutorial_state"] = "none"
+    v["tutorial_step"] = 0
+    v["auth"] = true
     v["account_state"] = "ok"
     v["stats_ready"] = false
     v["state"] = "ALIVE"
@@ -2814,8 +4791,14 @@ func _host_account_profile_data(pid: int) -> Dictionary:
     ids.sort()
     for iid in ids:
         var q := int(bag[iid])
-        if q > 0 and Combat.ITEMS.has(str(iid)):
-            inv.append({"id": str(iid), "qty": q})
+        if q <= 0 or not Combat.ITEMS.has(str(iid)):
+            continue
+        # El saneado de perfiles limita cada entrada a una pila: dividir en entradas.
+        var smax := maxi(1, int(Combat.ITEMS[str(iid)].get("stack", 1)))
+        while q > 0:
+            var take := mini(smax, q)
+            inv.append({"id": str(iid), "qty": take})
+            q -= take
     var w: Dictionary = v.get("wallet", {})
     var eq_in = v.get("equipped", {})
     var eq := {}
@@ -3013,7 +4996,7 @@ func c2s_trade(action: String, payload: Dictionary) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_trade"):
         return
     _host_trade_action(sender, action, payload)
 
@@ -3494,6 +5477,8 @@ func c2s_trade_result(seq: int, leftover: Dictionary) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_trade_result"):
+        return
     if not pending_trade_results.has(seq):
         return
     var pr: Dictionary = pending_trade_results[seq]
@@ -3667,7 +5652,7 @@ func c2s_warp(index: int) -> void:
     if net_mode != "host" or world == null:
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_warp"):
         return
     if str(peer_vitals[sender]["state"]) != "ALIVE":
         return
@@ -3680,12 +5665,17 @@ func c2s_warp(index: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_world(state: Array) -> void:
     if net_mode == "join" and life:
+        if menu_mode:
+            pending_server_world = state.duplicate()
+            return
         life.apply_server_state(state)
 
 # Un cliente pide al anfitrion cambiar la velocidad del tiempo o el clima.
 @rpc("any_peer", "call_remote", "reliable")
 func c2s_world_ctl(what: String) -> void:
     if net_mode != "host" or life == null:
+        return
+    if not _auth_ok(multiplayer.get_remote_sender_id(), "c2s_world_ctl"):
         return
     if what == "time":
         life.cycle_time_speed()
@@ -3705,7 +5695,7 @@ func c2s_attack(_face: int) -> void:
     if net_mode != "host" or life == null:
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_attack"):
         return
     var v: Dictionary = peer_vitals[sender]
     if str(v["state"]) != "ALIVE" or float(v["attack_cd"]) > 0.0:
@@ -3817,7 +5807,7 @@ func c2s_loot_take(bag_id: String, item_id: String) -> void:
     if net_mode != "host" or life == null:
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0:
+    if not _auth_ok(sender, "c2s_loot_take"):
         return
     _host_validate_and_take(sender, bag_id, item_id)
 
@@ -3880,6 +5870,8 @@ func c2s_loot_result(pickup_id: int, moved: int) -> void:
     if net_mode != "host" or life == null:
         return
     var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_loot_result"):
+        return
     if not pending_pickups.has(pickup_id):
         return
     var pk: Dictionary = pending_pickups[pickup_id]
@@ -3992,7 +5984,7 @@ func c2s_quest(action: String, qid: String) -> void:
     if net_mode != "host" or life == null or not GameData.quests().has(qid):
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_quest"):
         return
     var v: Dictionary = peer_vitals[sender]
     if str(v["state"]) != "ALIVE":
@@ -4032,7 +6024,7 @@ func c2s_shop_buy(item_id: String) -> void:
     if net_mode != "host" or not Combat.ITEMS.has(item_id):
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_shop_buy"):
         return
     var v: Dictionary = peer_vitals[sender]
     if str(v["state"]) != "ALIVE":
@@ -4076,6 +6068,8 @@ func c2s_shop_buy_result(seq: int, moved: int) -> void:
     if net_mode != "host":
         return
     var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_shop_buy_result"):
+        return
     if not pending_buys.has(seq):
         return
     var pb: Dictionary = pending_buys[seq]
@@ -4126,7 +6120,7 @@ func c2s_shop_sell(item_id: String) -> void:
     if net_mode != "host" or not Combat.ITEMS.has(item_id):
         return
     var sender := multiplayer.get_remote_sender_id()
-    if sender == 0 or not peer_vitals.has(sender):
+    if not _auth_ok(sender, "c2s_shop_sell"):
         return
     var v: Dictionary = peer_vitals[sender]
     if str(v["state"]) != "ALIVE":

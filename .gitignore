@@ -21,3 +21,6 @@ game/_live_out/
 
 # Configuración local de herramientas
 .claude/
+
+# Copias de seguridad locales antes de tocar archivos
+/backups/

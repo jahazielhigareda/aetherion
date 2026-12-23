@@ -1,6 +1,7 @@
 config_version=5
 [application]
 config/name="AETHERION"
+config/version="0.7.0"
 run/main_scene="res://preview.tscn"
 [display]
 window/size/viewport_width=1280

@@ -5,6 +5,7 @@ extends Control
 
 const TEX_FRAME = preload("res://assets/ui/frame.png")
 const TEX_RIBBON = preload("res://assets/ui/ribbon.png")
+const Texts = preload("res://texts.gd")
 
 const C_CREAM := Color("f2e6c8")
 const C_MUTED := Color("b8ae94")
@@ -32,6 +33,7 @@ var npc_title := ""
 var sheet_path := ""
 var body := ""
 var options: Array = []
+var tutorial_highlight := ""
 var body_lines: Array = []
 var opts_y := OPTS_Y0
 var win_h := 320.0
@@ -84,6 +86,7 @@ func show_node(p_npc_id: String, p_name: String, p_title: String, p_sheet: Strin
 func close() -> void:
     visible = false
     mouse_filter = Control.MOUSE_FILTER_IGNORE
+    tutorial_highlight = ""
     options.clear()
     npc_id = ""
     hover_pos = Vector2(-1, -1)
@@ -209,5 +212,27 @@ func _draw() -> void:
         draw_rect(Rect2(r.position.x + 7.0, r.position.y + 17.0, 6.0, 6.0), C_GOLD_L if hov else C_GOLD)
         var label := str(options[i].get("label", ""))
         text_left(label, r.position.x + 22.0, r.position.y + 10.0, 14, C_GOLD_XL if hov else C_CREAM, 3)
+
+    # Fase E: señalamiento de la opción que pide el tutorial (marco, flecha y etiqueta).
+    if tutorial_highlight != "":
+        for i in options.size():
+            if str(options[i].get("id", "")) != tutorial_highlight:
+                continue
+            var hr := option_rect(i)
+            var now := Time.get_ticks_msec() * 0.001
+            var pulse := 0.5 + 0.5 * sin(now * 5.0)
+            draw_rect(hr.grow(7.0 + 3.0 * pulse), Color(C_GOLD_L.r, C_GOLD_L.g, C_GOLD_L.b, 0.10 + 0.14 * pulse))
+            draw_rect(hr.grow(4.0), Color(C_GOLD_L.r, C_GOLD_L.g, C_GOLD_L.b, 0.55 + 0.40 * pulse), false, 2.0 + pulse)
+            var ay := hr.position.y + hr.size.y * 0.5
+            var ax := hr.position.x - 20.0 - 6.0 * pulse
+            draw_colored_polygon(PackedVector2Array([Vector2(ax - 20.0, ay), Vector2(ax + 4.0, ay - 15.0), Vector2(ax + 4.0, ay + 15.0)]), C_OUTLINE)
+            draw_colored_polygon(PackedVector2Array([Vector2(ax - 16.0, ay), Vector2(ax, ay - 11.0), Vector2(ax, ay + 11.0)]), C_GOLD_XL)
+            var tag := Texts.t("tutorial.option_tag")
+            var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+            var tr := Rect2(hr.end.x - tw - 40.0, hr.position.y + 11.0, tw + 24.0, 18.0)
+            draw_rect(tr, Color(0.24, 0.17, 0.07, 0.92))
+            draw_rect(tr, Color(C_GOLD_L.r, C_GOLD_L.g, C_GOLD_L.b, 0.65 + 0.35 * pulse), false, 1.0)
+            text_center(tag, tr.position.x + tr.size.x * 0.5, tr.position.y + 3.0, 10, C_GOLD_XL, 2)
+            break
 
     text_center("Elige una opción · Esc para cerrar", WIN_W * 0.5, win_h - 28.0, 11, C_MUTED)

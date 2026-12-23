@@ -740,10 +740,13 @@ def shield_ride(item, d, a, fr):
     b, s = mm.pose_quad(a, fr)
     view = mm.view_of(d)[0]
     had_mirror = mm.view_of(d)[1]
-    if view == "side":
-        _shield_shape(c, item, 6, 13 + b, True)
+    # Escudo pequeno sujeto al brazo lejano del jinete y pegado a su costado:
+    # detras en la vista lateral y junto a su brazo izquierdo de frente o de
+    # espaldas, en todos los angulos. No tapa al jinete ni a la montura.
+    if item == "escudo_torre":
+        _shield_shape(c, item, 10, 12 + b, False)
     else:
-        _shield_shape(c, item, 0, 12 + b, True)
+        _shield_shape(c, item, 12, 14 + b, False)
     return c.mirror() if had_mirror else c
 
 

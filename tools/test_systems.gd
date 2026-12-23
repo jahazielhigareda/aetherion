@@ -3,6 +3,11 @@ extends SceneTree
 # inventario lleno, arrastre, TOMAR TODO, caducidad, Aureus y ventanas.
 # Ejecutar: copiar a game/_test_systems.gd y lanzar con --headless --path game --script res://_test_systems.gd
 
+const AuthStore = preload("res://auth_store.gd")
+const CharacterLooks = preload("res://character_looks.gd")
+const GameDB = preload("res://game_db.gd")
+const SqliteStore = preload("res://sqlite_store.gd")
+
 var fails := 0
 var checks := 0
 var save_test_dir := ""
@@ -30,6 +35,18 @@ func clear_msg(scene) -> void:
     scene.combat.message = ""
     scene.combat.message_time = 0.0
     scene.notice_queue.clear()
+
+func remove_dir_recursive(path: String) -> void:
+    var abs_path := ProjectSettings.globalize_path(path)
+    if not DirAccess.dir_exists_absolute(abs_path):
+        return
+    var d := DirAccess.open(abs_path)
+    if d != null:
+        for sub in d.get_directories():
+            remove_dir_recursive(abs_path.path_join(str(sub)))
+        for fn in d.get_files():
+            DirAccess.remove_absolute(abs_path.path_join(str(fn)))
+    DirAccess.remove_absolute(abs_path)
 
 func wait_state(scene, st: int, seconds: float) -> bool:
     var t := 0.0
@@ -331,6 +348,70 @@ func _initialize() -> void:
     check(scene.win.visible, "ventana de personaje abre")
     scene.win.close()
     scene.equip_open = false
+    scene.refresh(0.0)
+    await process_frame
+
+    # Aspecto v1 en la ventana: sexo, piel, pelo, barba y ojos
+    var prev_look: Dictionary = scene.look.duplicate(true)
+    scene.combat.state = Combat.State.ALIVE
+    scene.look["outfit"] = "aventurero"
+    scene.look["mount"] = "ninguna"
+    for k in ["body", "skin", "hair_id", "hair_color_id", "beard", "beard_color_id", "beard_match", "eyes"]:
+        scene.look.erase(k)
+    scene.look["hair"] = "largo"
+    scene.look["hair_color"] = "rubio"
+    scene.rebuild_look()
+    var af: Array = scene.win.aspect_fields()
+    check(af.has("body") and af.has("skin") and af.has("hair_color") and af.has("beard") and af.has("beard_color") and af.has("beard_match") and af.has("eyes"), "Aspecto incluye Sexo, piel, peinado, colores, barba y ojos")
+    var cb: Rect2 = scene.win.aspect_card("body")
+    var ch: Rect2 = scene.win.aspect_card("head")
+    var cs: Rect2 = scene.win.aspect_card("style")
+    check(cb.end.y < ch.position.y and ch.end.y < cs.position.y and scene.win.win_rect().encloses(cs) and scene.win.win_rect().encloses(scene.win.preview_rect()), "Tarjetas de Aspecto y preview caben en la ventana sin solaparse")
+    scene.win.open("aspecto")
+    scene.equip_open = true
+    var prev_dir: int = scene.win.preview_dir
+    scene.win.aspect_notice = ""
+    scene.win.on_press(scene.win.aspect_body_option_rect(1).get_center())
+    check(int(scene.look.get("body", 0)) == 0 and not CharacterLooks.look_has_new(scene.look), "Aspecto no cambia el sexo: se elige al crear el personaje")
+    check(scene.win.aspect_notice.find("crear el personaje") >= 0 and scene.win.aspect_notice_t > 0.0, "pulsar el sexo bloqueado avisa en Aspecto")
+    check(scene.pick_look_value("body", 1) == false and int(scene.look.get("body", 0)) == 0, "pick_look_value rechaza cambiar el sexo en partida")
+    scene.cycle_look_dir("body", [], 1)
+    check(int(scene.look.get("body", 0)) == 0, "las flechas tampoco cambian el sexo")
+    scene.win.on_press(scene.win.aspect_swatch_rect("skin", 1).get_center())
+    check(int(scene.look.get("skin", -1)) == 1, "Paleta de piel cambia el tono al pulsar una muestra")
+    check(int(scene.look.get("hair_id", -1)) == 2 and str(scene.look.get("hair", "")) == "largo" and int(scene.look.get("hair_color_id", -1)) == 5, "Aspecto antiguo conserva pelo largo rubio al cambiarlo")
+    check(scene.win.aspect_value("body") == "Mujer" and scene.win.aspect_value("hair_color") == "Rubio", "Aspecto muestra textos de Sexo y color")
+    var app_b: Dictionary = CharacterLooks.from_look(scene.look)
+    app_b["body"] = 1
+    scene._apply_aspect_look(app_b)
+    check(scene.win.preview_layers().has("char_body_b") and scene.win.aspect_value("body") == "Hombre", "un personaje con cuerpo B se sigue dibujando con el cuerpo B")
+    var app_a: Dictionary = CharacterLooks.from_look(scene.look)
+    app_a["body"] = 0
+    scene._apply_aspect_look(app_a)
+    check(int(scene.look.get("body", -1)) == 0 and scene.win.aspect_value("body") == "Mujer", "Aspecto muestra Sexo Mujer")
+    scene.win.on_press(scene.win.aspect_swatch_rect("hair_color", 11).get_center())
+    check(int(scene.look.get("hair_color_id", -1)) == 11, "Paleta de pelo cambia al pulsar una muestra natural")
+    scene.win.on_press(scene.win.aspect_swatch_rect("hair_color", 12).get_center())
+    check(int(scene.look.get("hair_color_id", -1)) == 11 and scene.win.aspect_palette_shown("hair_color") == 16, "Muestra de fantasía bloqueada no cambia el color y se ve con candado")
+    scene.win.on_press(scene.win.aspect_arrow_rect("beard", 1).get_center())
+    check(int(scene.look.get("beard", -1)) == 1 and scene.win.preview_layers().has("char_beard_1"), "Aspecto cambia la barba y se ve en el preview")
+    scene.win.on_press(scene.win.aspect_swatch_rect("beard_color", 1).get_center())
+    check(int(scene.look.get("beard_match", -1)) == 1 and int(scene.look.get("beard_color_id", -1)) == 0, "Color de barba deshabilitado con Mismo color que el pelo")
+    scene.win.on_press(scene.win.aspect_toggle_rect().get_center())
+    check(int(scene.look.get("beard_match", -1)) == 0, "Interruptor Mismo color que el pelo se desmarca")
+    scene.win.on_press(scene.win.aspect_swatch_rect("beard_color", 1).get_center())
+    check(int(scene.look.get("beard_color_id", -1)) == 1, "Color de barba cambia al desmarcar el interruptor")
+    scene.win.on_press(scene.win.aspect_swatch_rect("eyes", 1).get_center())
+    check(int(scene.look.get("eyes", -1)) == 1, "Aspecto cambia el color de ojos")
+    scene.win.on_press(scene.win.aspect_arrow_rect("outfit", 1).get_center())
+    check(str(scene.look.get("outfit", "")) != "aventurero", "Flechas de Conjunto siguen cambiando el conjunto")
+    scene.win.on_press(scene.win.preview_arrow_rect(1).get_center())
+    check(scene.win.preview_dir == posmod(prev_dir + 1, 8), "Flechas del preview cambian la dirección")
+    scene.win.preview_dir = prev_dir
+    scene.win.close()
+    scene.equip_open = false
+    scene.look = prev_look
+    scene.rebuild_look()
     scene.refresh(0.0)
     await process_frame
 
@@ -718,40 +799,50 @@ func _initialize() -> void:
     check(has_msg(scene, "solo funcionan en red") and scene.my_group_members().is_empty(), "group_do en un jugador avisa de que requiere red")
     check(scene.my_group_id() == 0 and scene.group_pending_invite().is_empty(), "sin grupo en un jugador")
 
-    # ---------- 12. Fase 5: cuentas de cliente y comercio (local / sin red) ----------
+    # ---------- 12. Fase A: cuentas (AuthStore), perfiles y comercio (local / sin red) ----------
     save_test_dir = "user://_test_saves/acc_%d" % Time.get_ticks_msec()
     SaveGame.override_dir = save_test_dir
     SaveGame.disabled = false
-    check(SaveGame.account_slug("ab") == "" and SaveGame.account_slug("Ana María!") == "anamara" and SaveGame.account_slug("Jugador_1") == "jugador_1", "cuenta segura (3-24, [a-z0-9_-])")
-    check(SaveGame.account_profile("Heroe_1") == "acc_heroe_1" and SaveGame.account_profile("") == "", "perfil de cuenta acc_<cuenta>")
-    var ac: Dictionary = SaveGame.account_create("Heroe_1", "clave123", "Héroe")
-    check(bool(ac.get("ok", false)) and bool(ac.get("created", false)) and SaveGame.account_exists("heroe_1"), "crear cuenta nueva")
-    check(not bool(SaveGame.account_create("heroe_1", "otra_clave").get("ok", true)), "no se duplica una cuenta")
-    check(not bool(SaveGame.account_create("otro", "abc").get("ok", true)), "contraseña demasiado corta rechazada")
-    var bad_auth: Dictionary = SaveGame.account_auth("heroe_1", "mala_clave")
-    check(not bool(bad_auth.get("ok", true)) and str(bad_auth.get("error", "")) == "Contraseña incorrecta", "contraseña incorrecta rechazada")
-    var au: Dictionary = SaveGame.account_auth("HEROE_1", "clave123")
-    check(bool(au.get("ok", false)) and not bool(au.get("created", true)) and str(au.get("profile", "")) == "acc_heroe_1" and str(au.get("name", "")) == "Héroe", "autenticación correcta devuelve perfil")
-    check(not bool(SaveGame.account_auth("no_existe", "clave123", false).get("ok", true)), "cuenta inexistente sin autocreación falla")
-    var ac2: Dictionary = SaveGame.account_auth("nueva_2", "clave456", true, "Nueva")
-    check(bool(ac2.get("ok", false)) and bool(ac2.get("created", false)) and SaveGame.account_exists("nueva_2"), "autocrea cuenta al primer inicio de sesión")
-    check(not bool(SaveGame.account_auth("nueva_2", "clave4569", true).get("ok", true)), "cuenta existente con contraseña errónea no se autocrea")
-    var acc_db := FileAccess.get_file_as_bytes(SaveGame.db_path())
-    check(acc_db.size() > 4096 and acc_db.slice(0, 15).get_string_from_utf8() == "SQLite format 3", "cuentas en la misma base SQLite 3")
-    check(SaveGame.write("acc_heroe_1", {"version": SaveGame.VERSION, "name": "Héroe", "level": 3, "xp": 12, "aureus": 44, "inventory": [{"id": "daga", "qty": 1}], "look": {"outfit": "mago"}}) and int(SaveGame.read("acc_heroe_1").get("level", 0)) == 3, "perfil de cuenta guardado y leído en SQLite")
-    check(bool(SaveGame.account_auth("heroe_1", "clave123").get("ok", false)) and SaveGame.exists("acc_heroe_1"), "cuenta y perfil conviven en la base")
-    check(SaveGame.delete("acc_heroe_1") and bool(SaveGame.account_auth("heroe_1", "clave123").get("ok", false)) and not SaveGame.exists("acc_heroe_1"), "borrar el perfil no borra la cuenta")
-    check(SaveGame.account_remove("heroe_1") and not SaveGame.account_exists("heroe_1") and SaveGame.account_exists("nueva_2"), "account_remove borra solo su cuenta")
+    AuthStore.reset_runtime_limits()
+    check(AuthStore.valid_username("Heroe_1") and not AuthStore.valid_username("ab") and not AuthStore.valid_username("nombre con espacio") and not AuthStore.valid_username("ana-maria"), "cuenta válida: 3-16 letras, números o _")
+    check(AuthStore.valid_password("clave123") and not AuthStore.valid_password("abcdefgh") and not AuthStore.valid_password("12345678") and not AuthStore.valid_password("abc1"), "contraseña: mínimo 8 con letra y número")
+    var ini_a: Dictionary = AuthStore.initialize()
+    check(bool(ini_a.get("ok", false)) and int(ini_a.get("version", 0)) == 3 and AuthStore.latest_schema_version() == 3, "esquema SQLite v3 con schema_version")
+    var ac: Dictionary = AuthStore.register("Heroe_1", "clave123", "127.0.0.1")
+    check(bool(ac.get("ok", false)) and str(ac.get("username", "")) == "heroe_1" and str(ac.get("recovery_key", "")).length() == 19, "registro válido devuelve cuenta y clave de recuperación legible")
+    var row_h: Dictionary = AuthStore.get_account_by_username("HEROE_1")
+    check(not row_h.is_empty() and str(row_h.get("password_hash", "")) != "clave123" and int(row_h.get("iterations", 0)) >= 20000 and str(row_h.get("salt", "")).length() == 32, "contraseña con PBKDF2, sal única e iteraciones guardadas")
+    var cpu_t0 := Time.get_ticks_msec()
+    var au: Dictionary = AuthStore.authenticate("HEROE_1", "clave123", "127.0.0.1")
+    var auth_ms := Time.get_ticks_msec() - cpu_t0
+    check(bool(au.get("ok", false)) and str(au.get("username", "")) == "heroe_1" and auth_ms >= 30 and auth_ms <= 2000, "login correcto con PBKDF2 (~200 ms: %d ms)" % auth_ms)
+    check(not bool(AuthStore.register("heroe_1", "OtraClave1", "127.0.0.1").get("ok", true)), "no se duplica una cuenta (sin distinguir mayúsculas)")
+    check(str(AuthStore.register("otro", "abcdefgh").get("code", "")) == "weak_password" and str(AuthStore.register("otro", "abc1").get("code", "")) == "weak_password", "contraseña débil rechazada")
+    var bad_auth: Dictionary = AuthStore.authenticate("heroe_1", "mala_clave1", "127.0.0.2")
+    check(not bool(bad_auth.get("ok", true)) and str(bad_auth.get("code", "")) == "bad_credentials" and str(bad_auth.get("error", "")) == "Cuenta o contraseña incorrectas", "contraseña incorrecta rechazada con mensaje genérico")
+    var no_user: Dictionary = AuthStore.authenticate("no_existe", "clave123", "127.0.0.2")
+    check(not bool(no_user.get("ok", true)) and str(no_user.get("error", "")) == "Cuenta o contraseña incorrectas", "cuenta inexistente da el mismo mensaje genérico")
+    var raw_db := FileAccess.get_file_as_bytes(SaveGame.db_path())
+    var raw_hex := raw_db.hex_encode()
+    check(raw_db.slice(0, 15).get_string_from_utf8() == "SQLite format 3" and raw_hex.find("clave123".to_utf8_buffer().hex_encode()) == -1 and raw_hex.find(str(ac.get("recovery_key", "")).replace("-", "").to_lower().to_utf8_buffer().hex_encode()) == -1, "cuentas en SQLite 3 sin contraseña ni clave en claro")
+    var buf_profile := {"version": SaveGame.VERSION, "name": "Héroe", "level": 3, "xp": 12, "aureus": 44, "inventory": [{"id": "daga", "qty": 1}], "look": {"outfit": "mago"}}
+    check(SaveGame.write("acc_heroe_1", buf_profile) and int(SaveGame.read("acc_heroe_1").get("level", 0)) == 3, "perfil de cuenta guardado y leído en SQLite")
+    check(bool(AuthStore.authenticate("heroe_1", "clave123", "127.0.0.3").get("ok", false)) and SaveGame.exists("acc_heroe_1"), "cuenta y perfil conviven en la base")
+    check(SaveGame.delete("acc_heroe_1") and bool(AuthStore.authenticate("heroe_1", "clave123", "127.0.0.3").get("ok", false)) and not SaveGame.exists("acc_heroe_1"), "borrar el perfil no borra la cuenta")
     # compatibilidad con una base anterior de 5 tablas (sin accounts)
-    var SqliteStore = load("res://sqlite_store.gd")
-    var legacy_tables := {"meta": [{"key": "schema", "value": "1"}], "profiles": [], "inventory": [], "equipped": [], "quests": []}
-    var legacy_path := save_test_dir.path_join("legacy.db")
-    check(SqliteStore.write_file(legacy_path, SaveGame.SCHEMA_V1, legacy_tables), "base anterior de 5 tablas creada para la prueba")
-    var db_abs := ProjectSettings.globalize_path(SaveGame.db_path())
-    DirAccess.remove_absolute(db_abs)
-    DirAccess.copy_absolute(ProjectSettings.globalize_path(legacy_path), db_abs)
-    var legacy_auth: Dictionary = SaveGame.account_auth("legacy_1", "clave789", true, "Legado")
-    check(bool(legacy_auth.get("ok", false)) and SaveGame.account_exists("legacy_1"), "base anterior sin accounts se migra al crear una cuenta")
+    var legacy_dir := save_test_dir.path_join("legacy_db")
+    DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(legacy_dir))
+    var legacy_tables := {"meta": [{"key": "schema", "value": "1"}], "profiles": [{"profile": "viajero", "version": 1, "name": "Viejo", "saved_at": "", "level": 4, "xp": 0, "kills": 0, "aureus": 9, "aureus_earned": 9, "aureus_spent": 0, "outfit": "mago", "clothes": "azul", "hair": "corto", "hair_color": "negro", "mask": "ninguna", "mount": "ninguna"}], "inventory": [], "equipped": [], "quests": []}
+    var legacy_path := legacy_dir.path_join("aetherion.db")
+    check(SqliteStore.write_file(legacy_path, GameDB.LEGACY_V1_SCHEMA, legacy_tables), "base anterior de 5 tablas creada para la prueba")
+    SaveGame.override_dir = legacy_dir
+    var mig: Dictionary = AuthStore.initialize()
+    check(bool(mig.get("ok", false)) and bool(mig.get("migrated", false)) and AuthStore.latest_schema_version() == 3, "base anterior de 5 tablas se migra a v3")
+    var prof_old: Dictionary = SaveGame.read("viajero")
+    check(int(prof_old.get("level", 0)) == 4 and str(prof_old.get("name", "")) == "Viejo", "el perfil local sobrevive a la migración")
+    var mig_tables: Dictionary = GameDB.load_tables(SaveGame.db_path())["tables"]
+    check(mig_tables.has("accounts") and mig_tables.has("characters") and mig_tables.has("security_log") and mig_tables.has("character_unlocks") and (mig_tables["schema_version"] as Array).size() >= 3, "tablas nuevas y schema_version tras migrar")
+    SaveGame.override_dir = save_test_dir
     # comercio en un jugador: avisos y ventana
     clear_msg(scene)
     check(scene.trade_state().get("state", "") == "none" and scene.nearest_trade_player() == 0 and scene.trade_players_near().is_empty(), "sin comercio ni jugadores cerca en un jugador")
@@ -773,11 +864,8 @@ func _initialize() -> void:
     check(not scene.saves_enabled() and not scene._host_pid_exists(1) and scene.chat_name_for(1) == "Servidor" and scene.group_players().is_empty(), "servidor dedicado: sin jugador local ni perfil, nombre Servidor")
     scene.dedicated = false
     SaveGame.disabled = true
-    var da2 := DirAccess.open(save_test_dir)
-    if da2 != null:
-        for fn in da2.get_files():
-            da2.remove(fn)
-        DirAccess.remove_absolute(ProjectSettings.globalize_path(save_test_dir))
+    SaveGame.override_dir = ""
+    remove_dir_recursive(save_test_dir)
 
     print("== RESULTADO: %d comprobaciones, %d fallos == " % [checks, fails])
     print("TESTS ", "PASS" if fails == 0 else "FAIL")

@@ -187,6 +187,27 @@ def make_error():
     return mix(buzz, at(buzz, 0.11))
 
 
+def make_click():
+    # clic breve de interfaz (Fase B)
+    tick = tone_sweep(0.05, 920.0, 760.0, amp=0.30, decay=42.0, attack=0.002, wave_fn=sine)
+    tap = noise_burst(0.025, amp=0.16, decay=70.0, cutoff=0.65, seed=21, attack=0.001)
+    return mix(tick, tap)
+
+
+def make_confirm():
+    # confirmar: dos notas ascendentes suaves (Fase B)
+    a = tone_sweep(0.14, 523.25, 523.25, amp=0.26, decay=10.0, attack=0.004, wave_fn=sine)
+    b = tone_sweep(0.22, 783.99, 783.99, amp=0.24, decay=9.0, attack=0.004, wave_fn=sine)
+    return mix(a, at(b, 0.09))
+
+
+def make_back():
+    # volver: dos notas descendentes suaves (Fase B)
+    a = tone_sweep(0.13, 440.0, 392.0, amp=0.22, decay=12.0, attack=0.004, wave_fn=sine)
+    b = tone_sweep(0.18, 329.63, 293.66, amp=0.20, decay=11.0, attack=0.004, wave_fn=sine)
+    return mix(a, at(b, 0.07))
+
+
 SOUNDS = {
     "swing": make_swing,
     "hit": make_hit,
@@ -201,6 +222,9 @@ SOUNDS = {
     "loot_open": make_loot_open,
     "take_all": make_take_all,
     "error": make_error,
+    "click": make_click,
+    "confirm": make_confirm,
+    "back": make_back,
 }
 
 

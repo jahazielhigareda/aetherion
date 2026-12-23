@@ -36,7 +36,7 @@ tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name
 tools/Godot_v4.8-stable_win64_console.exe --path game -- --join 127.0.0.1 --name Beto
 ```
 
-Teclas: WASD/flechas mover, Shift correr, Espacio o J atacar, Enter o clic sobre un NPC para hablar, X botín, E personaje/equipo, O aspecto, Y chat (Enter envía; `/g ` escribe al grupo), P ventana de grupo, I ventana de comercio, Esc cerrar ventanas, H ocultar HUD. La lista completa está en `docs/MECANICAS.md`.
+Teclas: WASD/flechas o clic en el suelo para mover, Shift correr, Espacio o J atacar, Enter o clic sobre un NPC para hablar, X botín, E personaje/equipo, O aspecto, Y chat (Enter envía; `/g ` escribe al grupo), P ventana de grupo, I ventana de comercio, Esc cerrar ventanas (o abrir la pausa en partida), H ocultar HUD. El ratón usa un cursor pixel-art propio. La lista completa está en `docs/MECANICAS.md`.
 
 ## Contenido
 

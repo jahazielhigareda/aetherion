@@ -14,8 +14,11 @@ var _last_played := {}
 
 
 func _ready() -> void:
+    var sfx_bus := AudioServer.get_bus_index("SFX")
     for i in VOICES:
         var p := AudioStreamPlayer.new()
+        if sfx_bus >= 0:
+            p.bus = "SFX"
         add_child(p)
         players.append(p)
 

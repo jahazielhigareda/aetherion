@@ -262,6 +262,14 @@ static func _encode_record(row: Dictionary, cols: Array) -> PackedByteArray:
         if typeof(v) == TYPE_INT:
             types.append(6)  # entero de 8 bytes con signo
             body.append_array(_int64_bytes(int(v)))
+        elif typeof(v) == TYPE_FLOAT:
+            types.append(7)  # REAL de 8 bytes (IEEE 754)
+            var fb := PackedByteArray()
+            fb.resize(8)
+            fb.encode_double(0, float(v))
+            body.append_array(fb)
+        elif typeof(v) == TYPE_BOOL:
+            types.append(9 if bool(v) else 8)  # 1 / 0
         elif typeof(v) == TYPE_STRING:
             var b: PackedByteArray = str(v).to_utf8_buffer()
             types.append_array(_varint(13 + 2 * b.size()))
