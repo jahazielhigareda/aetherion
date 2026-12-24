@@ -458,11 +458,11 @@
   "fx": {
     "click_wave": {
       "file": "res://assets/fx/pixelfx/water/ripples/ripples.json",
-      "scale": 0.018, "height": 0.0, "blend": "add", "duration": 1.2, "space": "billboard", "top": true
+      "scale": 0.006, "height": 0.0, "blend": "add", "duration": 0.45, "space": "billboard", "top": true
     },
     "click_rune": {
       "file": "res://assets/fx/pixelfx/arcane/rune-circle/rune-circle.json",
-      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true
+      "scale": 0.008, "height": 0.0, "blend": "add", "duration": 4.0, "space": "billboard", "top": true
     },
     "rune_solkar": {
       "file": "res://assets/fx/pixelfx/arcane/rune-circle-solkar/rune-circle-solkar.json",
@@ -508,15 +508,15 @@
     },
     "double_slash": {
       "file": "res://assets/fx/pixelfx/melee/double-slash/double-slash.json",
-      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 0.55, "space": "billboard"
+      "scale": 0.010, "height": 0.0, "blend": "add", "duration": 0.55, "space": "billboard"
     },
     "hit_spark": {
       "file": "res://assets/fx/pixelfx/impacts/hit-spark/hit-spark.json",
-      "scale": 0.020, "height": 0.0, "blend": "add", "duration": 0.45, "space": "billboard"
+      "scale": 0.010, "height": 0.0, "blend": "add", "duration": 0.45, "space": "billboard"
     },
     "crit_hit": {
       "file": "res://assets/fx/pixelfx/impacts/crit-hit/crit-hit.json",
-      "scale": 0.014, "height": 0.0, "blend": "add", "duration": 0.6, "space": "billboard"
+      "scale": 0.008, "height": 0.0, "blend": "add", "duration": 0.6, "space": "billboard"
     },
     "coin_spin": {
       "file": "res://assets/fx/pixelfx/pickups/coin-spin/coin-spin.json",

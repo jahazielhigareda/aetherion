@@ -47,14 +47,16 @@ func _initialize() -> void:
 	check(all_ids, "data.json -> fx define los 12 efectos del paquete")
 	var c_hit: Dictionary = cfg.get("hit_spark", {})
 	check(str(c_hit.get("file", "")) == "res://assets/fx/pixelfx/impacts/hit-spark/hit-spark.json", "hit_spark.file en data.json")
-	check(near(float(c_hit.get("scale", 0.0)), 0.020) and near(float(c_hit.get("height", 1.0)), 0.0), "hit_spark escala y altura en data.json")
+	check(near(float(c_hit.get("scale", 0.0)), 0.010) and near(float(c_hit.get("height", 1.0)), 0.0), "hit_spark escala y altura en data.json")
 	check(str(c_hit.get("blend", "")) == "add" and near(float(c_hit.get("duration", 0.0)), 0.45), "hit_spark mezcla aditiva y duración 0.45")
 	check(str(cfg.get("double_slash", {}).get("blend", "")) == "add" and str(cfg.get("crit_hit", {}).get("blend", "")) == "add", "tajos y crítico con mezcla aditiva")
 	check(str(cfg.get("coin_spin", {}).get("blend", "")) == "mix" and str(cfg.get("chest_open", {}).get("blend", "")) == "mix", "moneda y cofre con mezcla normal")
 	check(str(cfg.get("poof", {}).get("blend", "")) == "mix" and str(cfg.get("brazier", {}).get("blend", "")) == "mix", "humo y brasero con mezcla normal")
 	check(str(cfg.get("disintegrate", {}).get("blend", "")) == "add" and str(cfg.get("respawn_beam", {}).get("blend", "")) == "add", "disolución y rayo con mezcla aditiva")
 	check(str(cfg.get("respawn_beam", {}).get("file", "")) == "res://assets/fx/pixelfx/holy/holy-pillar/holy-pillar.json", "respawn_beam apunta a holy-pillar")
-	check(bool(cfg.get("click_rune", {}).get("top", false)) and bool(cfg.get("click_wave", {}).get("top", false)), "anillos de clic sin prueba de profundidad (top)")
+	check(bool(cfg.get("click_rune", {}).get("top", false)) and bool(cfg.get("click_wave", {}).get("top", false)), "click_wave y click_rune sin prueba de profundidad (top)")
+	var c_wave: Dictionary = cfg.get("click_wave", {})
+	check(near(float(c_wave.get("scale", 0.0)), 0.006) and near(float(c_wave.get("duration", 0.0)), 0.45), "click_wave escala 0.006 y duración 0.45 (aviso simple)")
 	check(near(fm.playback_duration("collect_burst"), 1.35), "playback_duration usa la duración de data.json")
 
 	# ---------- 2. Cargador de hojas ----------
@@ -103,7 +105,7 @@ func _initialize() -> void:
 	var s3: Sprite3D = fx
 	check(s3.visible and s3.is_inside_tree() and s3.get_parent() == fm._world_root, "instancia visible bajo WorldFx")
 	check(s3.hframes == 4 and s3.vframes == 4 and s3.frame == 0, "billboard con 4x4 fotogramas")
-	check(near(s3.pixel_size, 0.020) and vec_near(s3.position, Vector3(0.48, 1.48, 22.0)), "escala 0.020 y pivote en (0,1,22)")
+	check(near(s3.pixel_size, 0.010) and vec_near(s3.position, Vector3(0.24, 1.24, 22.0)), "escala 0.010 y pivote en (0,1,22)")
 	check(s3.billboard == BaseMaterial3D.BILLBOARD_ENABLED and near(s3.rotation.x, 0.0), "billboard de cara a la cámara")
 	check(s3.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and not s3.shaded, "sin sombra y sin sombreado")
 	var mat = s3.material_override
@@ -176,8 +178,12 @@ func _initialize() -> void:
 	check(fl2 != null and (fl2 as Sprite3D).billboard == BaseMaterial3D.BILLBOARD_DISABLED and (fl2 as Sprite3D).material_override == null, "plano en el suelo con mezcla normal")
 	check(vec_near((fl2 as Sprite3D).position, Vector3(1.0, 0.02, 22.32)), "coin_spin en el suelo con pivote (28,48)")
 	fm.stop(fl2)
+	var cw = fm.play_at("click_wave", Vector3(0, 0, 22), {"duration": 0.15})
+	check(cw != null and near((cw as Sprite3D).pixel_size, 0.006) and vec_near((cw as Sprite3D).position, Vector3(0.0, 0.024, 22.0)), "click_wave escala 0.006 y pivote en (68,30)")
+	check(cw != null and (cw as Sprite3D).material_override is StandardMaterial3D and ((cw as Sprite3D).material_override as StandardMaterial3D).blend_mode == BaseMaterial3D.BLEND_MODE_ADD, "click_wave aditivo con billboard")
+	fm.stop(cw)
 	var rn = fm.play_at("click_rune", Vector3(0, 0, 22), {"duration": 0.15})
-	check(rn != null and near((rn as Sprite3D).pixel_size, 0.02) and vec_near((rn as Sprite3D).position, Vector3(0.0, 0.6, 22.0)), "click_rune escala 0.02 y pivote (68,80)")
+	check(rn != null and near((rn as Sprite3D).pixel_size, 0.008) and vec_near((rn as Sprite3D).position, Vector3(0.0, 0.24, 22.0)), "click_rune escala 0.008 y pivote (68,80)")
 	check(rn != null and (rn as Sprite3D).no_depth_test and (rn as Sprite3D).material_override is StandardMaterial3D and ((rn as Sprite3D).material_override as StandardMaterial3D).no_depth_test, "click_rune top=true sin prueba de profundidad")
 	check(rn != null and (rn as Sprite3D).material_override is StandardMaterial3D and ((rn as Sprite3D).material_override as StandardMaterial3D).billboard_mode == BaseMaterial3D.BILLBOARD_ENABLED, "click_rune aditivo con billboard")
 	fm.stop(rn)
@@ -188,11 +194,11 @@ func _initialize() -> void:
 	dummy.position = Vector3(3, 0, 22)
 	root.add_child(dummy)
 	var fol = fm.play_on("hit_spark", dummy, {"offset": Vector3(0, 1, 0), "duration": 0.4})
-	check(fol != null and vec_near((fol as Sprite3D).position, Vector3(3.48, 1.48, 22.0)), "play_on coloca el efecto sobre el nodo con offset")
+	check(fol != null and vec_near((fol as Sprite3D).position, Vector3(3.24, 1.24, 22.0)), "play_on coloca el efecto sobre el nodo con offset")
 	dummy.position = Vector3(5, 0, 25)
 	await process_frame
 	await process_frame
-	check(vec_near((fol as Sprite3D).position, Vector3(5.48, 1.48, 25.0)), "play_on sigue al nodo al moverse")
+	check(vec_near((fol as Sprite3D).position, Vector3(5.24, 1.24, 25.0)), "play_on sigue al nodo al moverse")
 	dummy.queue_free()
 	await process_frame
 	await create_timer(0.05).timeout

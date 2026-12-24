@@ -198,8 +198,7 @@ var attack_dir := 0
 var swing_on := false
 var swing := 0.0
 var fx_list: Array = []
-# Fase C: efectos pixelfx locales (anillo de clic y braseros de faroles).
-var click_fx: Node3D = null
+# Fase C: efectos pixelfx locales (aviso breve del clic y braseros de faroles).
 var lamp_fx: Array = []
 var cam_shake := 0.0
 var hit_frames: SpriteFrames
@@ -564,7 +563,6 @@ func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void
     menu_mode = true
     pause_open = false
     click_move_active = false
-    _stop_click_fx()
     _stop_lamp_fx()
     amber_tip_index = 0
     amber_tip_t = 0.0
@@ -2216,21 +2214,12 @@ func _on_creature_dust(pos: Vector3, target_h: float) -> void:
 
 # ---------- efectos pixelfx locales (Fase C) ----------
 
-func _stop_click_fx() -> void:
-    if click_fx != null:
-        var fm = get_node_or_null("/root/FxManager")
-        if fm != null:
-            fm.stop(click_fx)
-        click_fx = null
-
-
+# Aviso simple del clic: una sola onda pequeña y breve en el destino, sin círculo rúnico.
 func _start_click_fx(dest: Vector3) -> void:
-    _stop_click_fx()
     var fm = get_node_or_null("/root/FxManager")
     if fm == null:
         return
     fm.play_at("click_wave", dest, {"loop": false})
-    click_fx = fm.play_at("click_rune", dest, {"loop": true})
 
 
 func _stop_lamp_fx() -> void:
@@ -2262,7 +2251,6 @@ func _setup_lantern_fx() -> void:
 
 
 func _fx_cleanup() -> void:
-    _stop_click_fx()
     _stop_lamp_fx()
 
 # ---------- muerte y reaparición del jugador ----------
@@ -3902,8 +3890,6 @@ func _physics_process(delta):
     elif click_move_active:
         if not _click_move_step(delta):
             click_move_active = false
-    if not click_move_active:
-        _stop_click_fx()
     if any_npc_window_open():
         var tp := npc_pos(talk_npc_id)
         if talk_npc_id == "" or Vector2(tp.x - point.x, tp.z - point.z).length() > TALK_REACH + 1.0:
@@ -3946,10 +3932,11 @@ func _physics_process(delta):
             if float(loot_batch["t"]) <= 0.0:
                 _notify_take_all_client_result()
     if life != null:
-        # objetivos de las criaturas (solo anfitrión / un jugador): jugadores vivos y sin protección
+        # objetivos de las criaturas (anfitrión, servidor dedicado y un jugador): jugadores vivos y sin protección
         var targets: Array = []
-        if net_mode != "join" and combat != null and not dedicated:
-            targets.append({"pid": 1, "pos": point, "alive": combat.state == Combat.State.ALIVE, "protected": combat.is_protected()})
+        if net_mode != "join" and combat != null:
+            if not dedicated:
+                targets.append({"pid": 1, "pos": point, "alive": combat.state == Combat.State.ALIVE, "protected": combat.is_protected()})
             if net_mode == "host":
                 for pid in peer_vitals:
                     var v: Dictionary = peer_vitals[pid]
