@@ -92,6 +92,11 @@ const HOUSE_ACCENT := {
     "lyria": Color("3f6f9a"), "hao": Color("7a8a3f"), "mei_tejedora": Color("b5566a"),
     "mei_abuela": Color("8a5a8a"), "lin": Color("56778f"), "wen": Color("8a6a3f"),
     "bao": Color("4f8a4f"), "chen": Color("8f3f3f"), "pareja_puente": Color("4a6f8f"),
+    # Casas de servicio visitables (punto 7): acentos propios.
+    "tienda_general": Color("b58a4a"), "herreria": Color("9a4b3a"), "botica": Color("4f8f6a"),
+    "posada": Color("8a5a8a"), "banco": Color("c9a25a"), "gremio": Color("3f6f9a"),
+    "santuario": Color("6a5acd"), "panaderia": Color("d9a25a"), "taberna": Color("8a3f3f"),
+    "casa_te": Color("4f8f8a"), "casa_kaelen": Color("8a6a3f"),
 }
 
 var viewport: SubViewport
@@ -793,6 +798,142 @@ func _build_house_specific(hid: String, hv: Dictionary, accent: Color) -> void:
             _cyl(room_root, 0.02, 0.12, Vector3(top.x, top.y + 0.12, top.z + 0.24), Color("d9b56a"))
             _wall_deco(-1.3, 1.22, Color("4a6f8f"), 0.9, 0.6)
             _block(3.05, 1.5, 0.9, 0.3)
+        "tienda_general":
+            # Cajas, sacos, barril y género a granel.
+            _crate(-1.85, -2.55, 0.62)
+            _crate(-1.2, -2.68, 0.5)
+            _sack(-2.35, 1.92, Color("b59a6a"))
+            _sack(-1.78, 1.98, Color("a88a5a"))
+            _barrel(2.95, 1.55)
+            _cyl(room_root, 0.13, 0.26, Vector3(top.x - 0.42, top.y + 0.13, top.z + 0.1), Color("d8c9a8"))
+            _cyl(room_root, 0.11, 0.22, Vector3(top.x + 0.02, top.y + 0.11, top.z + 0.16), Color("b5566a"))
+            _sphere(room_root, 0.1, 0.14, Vector3(top.x + 0.4, top.y + 0.07, top.z - 0.02), Color("e8c46a"))
+            _wall_deco(-1.3, 1.22, Color("b58a4a"), 1.0, 0.6)
+            _block(-1.85, -2.55, 0.34, 0.34)
+            _block(-1.2, -2.68, 0.28, 0.28)
+            _block(2.95, 1.55, 0.3, 0.3)
+        "herreria":
+            # Yunque, barriles de temple y herramientas.
+            _box(room_root, Vector3(0.28, 0.5, 0.26), Vector3(2.95, 0.26, 1.35), wood_dark)
+            _box(room_root, Vector3(0.72, 0.2, 0.34), Vector3(2.95, 0.62, 1.35), _mat_col(Color("4a4f56"), 0.55))
+            _box(room_root, Vector3(0.3, 0.16, 0.2), Vector3(3.05, 0.62, 1.35), _mat_col(Color("3f444a"), 0.55))
+            _barrel(2.92, 2.3)
+            _barrel(2.3, 2.48)
+            _cyl(room_root, 0.03, 1.35, Vector3(top.x - 0.55, top.y + 0.06, top.z + 0.2), Color("7a8088"), Vector3(0, 0, PI * 0.5))
+            _cyl(room_root, 0.05, 0.16, Vector3(top.x + 0.05, top.y + 0.08, top.z - 0.05), Color("6a6f78"))
+            _box(room_root, Vector3(0.3, 0.05, 0.12), Vector3(top.x + 0.35, top.y + 0.03, top.z + 0.1), _mat_col(Color("9aa0a8"), 0.5))
+            _wall_deco(-1.3, 1.22, Color("9a4b3a"), 1.0, 0.62)
+            _block(2.95, 1.35, 0.42, 0.3)
+            _block(2.92, 2.3, 0.3, 0.3)
+            _block(2.3, 2.48, 0.3, 0.3)
+        "botica":
+            # Estantería de tarros, mortero y hierbas.
+            _box(room_root, Vector3(1.15, 1.9, 0.1), Vector3(-1.65, 1.15, -ROOM_D * 0.5 + 0.2), wood_dark)
+            for sy in [0.5, 0.95, 1.4, 1.85]:
+                _box(room_root, Vector3(1.1, 0.06, 0.24), Vector3(-1.65, sy, -ROOM_D * 0.5 + 0.27), wood_dark)
+            for i in 4:
+                _cyl(room_root, 0.09, 0.22, Vector3(-2.05 + i * 0.24, 1.1, -ROOM_D * 0.5 + 0.3), [Color("7aa36f"), Color("b5566a"), Color("6f9a9a"), Color("d9a25a")][i])
+                _sphere(room_root, 0.075, 0.12, Vector3(-2.05 + i * 0.24, 1.26, -ROOM_D * 0.5 + 0.3), Color("a88a5a"))
+            _cyl(room_root, 0.16, 0.14, Vector3(top.x - 0.4, top.y + 0.07, top.z + 0.05), Color("d8c9a8"))
+            _cyl(room_root, 0.04, 0.28, Vector3(top.x - 0.4, top.y + 0.2, top.z + 0.05), Color("8a6a4a"))
+            for i in 2:
+                _sphere(room_root, 0.06, 0.18, Vector3(top.x + 0.15 + i * 0.18, top.y + 0.16, top.z), [Color("7aa36f"), Color("c9a25a")][i], true)
+            _sack(-2.3, 2.1, Color("8aa36f"))
+            _block(-1.65, -ROOM_D * 0.5 + 0.28, 0.58, 0.16)
+        "posada":
+            # Cama extra, baúl y farolillo de cortesía.
+            _box(room_root, Vector3(1.75, 0.4, 0.8), Vector3(-1.85, 0.22, -2.55), wood_dark)
+            _box(room_root, Vector3(1.65, 0.14, 0.72), Vector3(-1.85, 0.47, -2.55), _mat_col(Color("8a5a8a"), 0.9))
+            _box(room_root, Vector3(0.5, 0.16, 0.32), Vector3(-2.35, 0.6, -2.55), _mat_col(Color("f2e6c8"), 0.92))
+            _crate(2.95, 1.4, 0.7)
+            _sphere(room_root, 0.11, 0.2, Vector3(top.x, top.y + 0.12, top.z + 0.12), Color("f2c14e"), true)
+            _cyl(room_root, 0.05, 0.05, Vector3(top.x, top.y + 0.25, top.z + 0.12), Color("8a6a4a"))
+            _block(-1.85, -2.55, 0.88, 0.42)
+            _block(2.95, 1.4, 0.38, 0.38)
+        "banco":
+            # Caja fuerte, monedas y libros de cuentas.
+            _box(room_root, Vector3(0.85, 0.8, 0.62), Vector3(2.95, 0.42, 1.3), _mat_col(Color("4a4f56"), 0.5))
+            _box(room_root, Vector3(0.72, 0.12, 0.5), Vector3(2.95, 0.86, 1.3), _mat_col(Color("5f666e"), 0.5))
+            _cyl(room_root, 0.09, 0.12, Vector3(2.72, 0.62, 1.62), Color("d9b56a"), Vector3(PI * 0.5, 0, 0))
+            _cyl(room_root, 0.03, 0.08, Vector3(2.95, 0.62, 1.64), Color("6a6f78"), Vector3(PI * 0.5, 0, 0))
+            _cyl(room_root, 0.1, 0.05, Vector3(3.0, 0.95, 1.3), Color("e8c46a"), Vector3(0.2, 0, 0.2))
+            _cyl(room_root, 0.1, 0.05, Vector3(3.16, 0.95, 1.38), Color("e8c46a"), Vector3(0.2, 0, 0.4))
+            _box(room_root, Vector3(0.32, 0.05, 0.24), Vector3(top.x - 0.35, top.y + 0.025, top.z + 0.05), _mat_col(Color("8a3f3f"), 0.88))
+            _box(room_root, Vector3(0.3, 0.04, 0.22), Vector3(top.x + 0.05, top.y + 0.02, top.z - 0.08), _mat_col(Color("3f5f8a"), 0.88))
+            _wall_deco(-1.3, 1.22, Color("c9a25a"), 1.0, 0.62)
+            _block(2.95, 1.3, 0.45, 0.34)
+        "gremio":
+            # Tablón de encargos, banco de espera y lanza de trofeo.
+            _box(room_root, Vector3(1.5, 1.05, 0.08), Vector3(-1.55, 1.45, -ROOM_D * 0.5 + 0.18), wood_dark)
+            _box(room_root, Vector3(1.3, 0.85, 0.03), Vector3(-1.55, 1.45, -ROOM_D * 0.5 + 0.23), _mat_col(Color("d8c9a8"), 0.92))
+            var ncols: Array = [Color("ecd7a2"), Color("c98a6a"), Color("dfe4ea"), Color("b8d0b0")]
+            var npos: Array = [Vector3(-1.86, 1.64, -ROOM_D * 0.5 + 0.26), Vector3(-1.54, 1.64, -ROOM_D * 0.5 + 0.26), Vector3(-1.86, 1.28, -ROOM_D * 0.5 + 0.26), Vector3(-1.54, 1.28, -ROOM_D * 0.5 + 0.26)]
+            for i in 4:
+                _box(room_root, Vector3(0.24, 0.28, 0.02), npos[i], _mat_col(ncols[i], 0.9))
+            _box(room_root, Vector3(1.65, 0.12, 0.48), Vector3(2.95, 0.46, 1.45), wood_dark)
+            for sx in [-0.68, 0.68]:
+                _box(room_root, Vector3(0.14, 0.44, 0.42), Vector3(2.95 + sx, 0.22, 1.45), wood_dark)
+            _cyl(room_root, 0.025, 1.45, Vector3(3.45, 0.76, 1.72), Color("8a8f96"), Vector3(0.18, 0, 0.2))
+            _cyl(room_root, 0.05, 0.15, Vector3(3.45, 1.5, 1.59), Color("c9ccd2"))
+            _block(-1.55, -ROOM_D * 0.5 + 0.2, 0.76, 0.14)
+            _block(2.95, 1.45, 0.84, 0.28)
+        "santuario":
+            # Altar con velas, florero y planta ceremonial.
+            _box(room_root, Vector3(1.3, 0.72, 0.6), Vector3(-1.6, 0.36, -2.86), _mat_col(Color("8a7a5a"), 0.82))
+            _box(room_root, Vector3(1.45, 0.1, 0.72), Vector3(-1.6, 0.77, -2.86), _mat_col(Color("d8c9a8"), 0.72))
+            for i in 3:
+                _cyl(room_root, 0.05, 0.2, Vector3(-2.0 + i * 0.4, 0.92, -2.86), Color("f2e6c8"))
+                _sphere(room_root, 0.045, 0.14, Vector3(-2.0 + i * 0.4, 1.08, -2.86), Color("ffd27a"), true)
+            _cyl(room_root, 0.1, 0.2, Vector3(-1.6, 0.92, -2.86), Color("d9b56a"))
+            _sphere(room_root, 0.09, 0.2, Vector3(-1.6, 1.1, -2.86), Color("9fd8e8"), true)
+            _plant(-3.95, 2.3, Color("6a5acd"))
+            _cyl(room_root, 0.09, 0.15, Vector3(top.x, top.y + 0.08, top.z), Color("f2e6c8"))
+            _block(-1.6, -2.86, 0.72, 0.36)
+        "panaderia":
+            # Horno de ladrillo, pala y panes recién hechos.
+            _box(room_root, Vector3(1.25, 1.15, 0.95), Vector3(2.85, 0.57, 1.55), _mat_col(Color("9a6a4a"), 0.88))
+            _box(room_root, Vector3(0.8, 0.5, 0.08), Vector3(2.85, 0.52, 1.05), _mat_col(Color("3f2a20"), 0.95))
+            _box(room_root, Vector3(1.2, 0.1, 0.9), Vector3(2.85, 1.18, 1.55), _mat_col(Color("7a5a46"), 0.88))
+            _cyl(room_root, 0.28, 0.08, Vector3(2.85, 0.8, 1.2), Color("ffb35c"), Vector3(PI * 0.5, 0, 0), 0.4)
+            _box(room_root, Vector3(0.9, 0.07, 0.7), Vector3(top.x, top.y + 0.035, top.z), _mat_col(Color("b58a5a"), 0.9))
+            for i in 3:
+                _sphere(room_root, 0.13, 0.22, Vector3(top.x - 0.28 + i * 0.28, top.y + 0.15, top.z + 0.04), Color("d9a25a"))
+            _sack(-1.95, 2.1, Color("e2d2b4"))
+            _sack(-2.45, 2.2, Color("d8c9a8"))
+            _block(2.85, 1.55, 0.66, 0.5)
+        "taberna":
+            # Barriles de sidra, taburete extra y jarras.
+            _barrel(-1.8, -2.45)
+            _barrel(-1.15, -2.55)
+            _box(room_root, Vector3(0.9, 0.5, 0.1), Vector3(-1.45, 0.75, -2.75), wood_dark)
+            _stool(1.25, 0.46)
+            _cyl(room_root, 0.09, 0.24, Vector3(top.x - 0.35, top.y + 0.12, top.z), Color("8a8f96"))
+            _cyl(room_root, 0.09, 0.24, Vector3(top.x + 0.05, top.y + 0.12, top.z + 0.1), Color("8a8f96"))
+            _cyl(room_root, 0.07, 0.2, Vector3(top.x + 0.4, top.y + 0.1, top.z - 0.06), Color("c9a25a"))
+            _block(-1.8, -2.45, 0.32, 0.3)
+            _block(-1.15, -2.55, 0.32, 0.3)
+        "casa_te":
+            # Mesa baja de té, tetera y cojines.
+            _box(room_root, Vector3(0.95, 0.3, 0.72), Vector3(-1.85, 0.16, -1.95), wood_dark)
+            _box(room_root, Vector3(1.05, 0.07, 0.82), Vector3(-1.85, 0.33, -1.95), _mat_col(Color("7a3f2a"), 0.82))
+            _sphere(room_root, 0.16, 0.26, Vector3(-1.85, 0.5, -1.95), Color("d8c9a8"))
+            _cyl(room_root, 0.04, 0.18, Vector3(-1.64, 0.56, -1.95), Color("d9b56a"), Vector3(0, 0, -0.9))
+            for i in 3:
+                _cyl(room_root, 0.055, 0.07, Vector3(-2.12 + i * 0.24, 0.4, -1.78), Color("f2e6c8"))
+            _box(room_root, Vector3(0.42, 0.14, 0.42), Vector3(-2.75, 0.1, -1.55), _mat_col(Color("b5566a"), 0.9))
+            _box(room_root, Vector3(0.42, 0.14, 0.42), Vector3(-2.55, 0.1, -1.15), _mat_col(Color("4f8f8a"), 0.9))
+            _block(-1.85, -1.95, 0.55, 0.44)
+        "casa_kaelen":
+            # Baúl de viaje, mapas enrollados y recuerdo luminoso.
+            _crate(2.95, 1.25, 0.78)
+            _box(room_root, Vector3(0.84, 0.1, 0.5), Vector3(2.95, 0.82, 1.25), _mat_col(Color("6b4a26"), 0.9))
+            _box(room_root, Vector3(0.6, 0.06, 0.42), Vector3(2.95, 0.9, 1.25), _mat_col(Color("4a6f8f"), 0.88))
+            _cyl(room_root, 0.065, 0.64, Vector3(top.x - 0.45, top.y + 0.06, top.z - 0.12), Color("d8c08a"), Vector3(0, 0, PI * 0.5))
+            _cyl(room_root, 0.06, 0.58, Vector3(top.x - 0.38, top.y + 0.06, top.z + 0.1), Color("c9a871"), Vector3(0, 0.35, PI * 0.5))
+            _sphere(room_root, 0.1, 0.2, Vector3(top.x + 0.35, top.y + 0.1, top.z + 0.04), Color("6f9a9a"), true)
+            _plant(-3.95, 2.35, Color("8a6a3f"))
+            _wall_deco(-1.3, 1.22, Color("8a6a3f"), 1.0, 0.66)
+            _block(2.95, 1.25, 0.42, 0.42)
         _:
             pass
 

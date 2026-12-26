@@ -100,6 +100,13 @@ func run() -> void:
 	var scene = (load("res://preview.tscn") as PackedScene).instantiate()
 	root.add_child(scene)
 	await _frames(12)
+	var qenv := OS.get_environment("CITY_F_QUALITY")
+	if qenv != "":
+		var ClientOptions = load("res://client_options.gd")
+		ClientOptions.ensure_loaded()
+		ClientOptions.data["hd2d_quality"] = clampi(int(qenv), 0, 2)
+		ClientOptions.apply_quality(scene.rig)
+		print("CALIDAD hd2d_quality=", ClientOptions.data["hd2d_quality"], " msaa=", root.msaa_3d, " scale3d=", root.scaling_3d_scale, " sombra_sol=", scene.rig.sun.shadow_enabled)
 	var load_ms := Time.get_ticks_msec() - t_load
 	scene.refresh(0.0)
 	await _frames(10)

@@ -417,8 +417,8 @@ func _initialize() -> void:
 
     # ---------- 8. Fase 3: NPC, diálogos, misión y tienda ----------
     var GameData = load("res://game_data.gd")
-    check(GameData.npcs().size() == 2 and scene.town.npcs_named.size() == 2, "2 NPC con nombre en la plaza")
-    check(scene.town.npcs_named.has("torvald") and scene.town.npcs_named.has("maren"), "Torvald y Maren registrados")
+    check(GameData.npcs().size() == 2 and scene.town.npcs_named.size() == 3, "2 NPC de datos y 3 con nombre en la plaza (incluye barbero)")
+    check(scene.town.npcs_named.has("torvald") and scene.town.npcs_named.has("maren") and scene.town.npcs_named.has("barbero"), "Torvald, Maren y barbero registrados")
     for npc_id in ["torvald", "maren"]:
         var np: Vector3 = scene.town.npcs_named[npc_id]["pos"]
         var gy_npc: float = scene.ground(np.x, np.z, 0.0)
@@ -807,7 +807,7 @@ func _initialize() -> void:
     check(AuthStore.valid_username("Heroe_1") and not AuthStore.valid_username("ab") and not AuthStore.valid_username("nombre con espacio") and not AuthStore.valid_username("ana-maria"), "cuenta válida: 3-16 letras, números o _")
     check(AuthStore.valid_password("clave123") and not AuthStore.valid_password("abcdefgh") and not AuthStore.valid_password("12345678") and not AuthStore.valid_password("abc1"), "contraseña: mínimo 8 con letra y número")
     var ini_a: Dictionary = AuthStore.initialize()
-    check(bool(ini_a.get("ok", false)) and int(ini_a.get("version", 0)) == 3 and AuthStore.latest_schema_version() == 3, "esquema SQLite v3 con schema_version")
+    check(bool(ini_a.get("ok", false)) and int(ini_a.get("version", 0)) == 4 and AuthStore.latest_schema_version() == 4, "esquema SQLite v4 con schema_version")
     var ac: Dictionary = AuthStore.register("Heroe_1", "clave123", "127.0.0.1")
     check(bool(ac.get("ok", false)) and str(ac.get("username", "")) == "heroe_1" and str(ac.get("recovery_key", "")).length() == 19, "registro válido devuelve cuenta y clave de recuperación legible")
     var row_h: Dictionary = AuthStore.get_account_by_username("HEROE_1")
@@ -837,11 +837,11 @@ func _initialize() -> void:
     check(SqliteStore.write_file(legacy_path, GameDB.LEGACY_V1_SCHEMA, legacy_tables), "base anterior de 5 tablas creada para la prueba")
     SaveGame.override_dir = legacy_dir
     var mig: Dictionary = AuthStore.initialize()
-    check(bool(mig.get("ok", false)) and bool(mig.get("migrated", false)) and AuthStore.latest_schema_version() == 3, "base anterior de 5 tablas se migra a v3")
+    check(bool(mig.get("ok", false)) and bool(mig.get("migrated", false)) and AuthStore.latest_schema_version() == 4, "base anterior de 5 tablas se migra a v4")
     var prof_old: Dictionary = SaveGame.read("viajero")
     check(int(prof_old.get("level", 0)) == 4 and str(prof_old.get("name", "")) == "Viejo", "el perfil local sobrevive a la migración")
     var mig_tables: Dictionary = GameDB.load_tables(SaveGame.db_path())["tables"]
-    check(mig_tables.has("accounts") and mig_tables.has("characters") and mig_tables.has("security_log") and mig_tables.has("character_unlocks") and (mig_tables["schema_version"] as Array).size() >= 3, "tablas nuevas y schema_version tras migrar")
+    check(mig_tables.has("accounts") and mig_tables.has("characters") and mig_tables.has("security_log") and mig_tables.has("character_unlocks") and mig_tables.has("profile_unlocks") and (mig_tables["schema_version"] as Array).size() >= 4, "tablas nuevas y schema_version tras migrar")
     SaveGame.override_dir = save_test_dir
     # comercio en un jugador: avisos y ventana
     clear_msg(scene)

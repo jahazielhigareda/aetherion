@@ -24,6 +24,7 @@ const QuestLogWindow = preload("res://quest_log_window.gd")
 const HouseInterior = preload("res://house_interior.gd")
 const TradeWindow = preload("res://trade_window.gd")
 const Neighbors = preload("res://neighbors.gd")
+const VisitableServices = preload("res://valdoria_services.gd")
 const TALK_REACH := 3.0
 const DOOR_REACH := 3.0
 const PALACE_TALK_REACH := 2.2
@@ -127,10 +128,15 @@ const LOOK_MOUNTS := ["ninguna", "caballo", "caballo_blanco", "caballo_negro", "
 const LOOK_MOUNT_NAMES := {"ninguna": "Ninguna", "caballo": "Caballo", "caballo_blanco": "Caballo blanco", "caballo_negro": "Caballo negro", "lobo": "Lobo", "jabali": "Jabalí", "vaca": "Vaca"}
 const MOUNT_SPEEDS := {"caballo": [6.4, 10.0], "caballo_blanco": [6.4, 10.0], "caballo_negro": [6.6, 10.2], "lobo": [7.2, 11.0], "jabali": [5.8, 9.0], "vaca": [5.2, 8.2]}
 const ATK_ANIM_TIME := 0.32
-# Barbero NPC (preparado, sin construir): cambiará el aspecto a cambio de Aureus y
-# desbloqueará objetos con AuthStore.character_grant_unlock(..., "barber").
+# Barbero NPC: cambia el aspecto a cambio de Aureus y desbloquea colores de fantasía.
+# En cuentas se guarda con AuthStore.character_grant_unlock(..., "barber"); en local/sin
+# cuenta se guarda en el perfil (profile_unlocks).
 const BARBER_NPC_ID := "barbero"
 const BARBER_COST_AUREUS := 50
+const BARBER_NAME := "Tilda"
+const BARBER_TITLE := "Barbera de Aldea Alba"
+const BARBER_SHEET := "purple"
+const BARBER_POS := Vector2(-3.4, 6.4)
 # Aspecto numérico de creación (claves nuevas de look; las de texto siguen para el resto).
 const LOOK_NEW_DEFAULT := {"body": 0, "skin": 0, "hair_id": 1, "hair_color_id": 2, "beard": 0, "beard_color_id": 0, "beard_match": 1, "eyes": 0}
 
@@ -224,6 +230,9 @@ var interior_house := ""
 var auto_door_watch := ""
 var quests
 var talk_npc_id := ""
+var barber_pending := false
+var local_unlocks: Array = []
+var character_hair_unlocks: Array = []
 var shop_npc_id := ""
 var quests_remote := {}
 var pending_buys := {}
@@ -642,6 +651,9 @@ func _enter_menu_mode(first_time: bool = true, boot_screen: bool = true) -> void
         net_mode = ""
         account_state = "none"
         character_id = 0
+        character_hair_unlocks.clear()
+        local_unlocks.clear()
+        barber_pending = false
         pending_auth_action = "login"
         auth_ui_flow = false
         save_profile_name = ""
@@ -929,6 +941,9 @@ func ui_cancel_auth() -> void:
     net_mode = ""
     account_state = "none"
     character_id = 0
+    character_hair_unlocks.clear()
+    local_unlocks.clear()
+    barber_pending = false
     tutorial_reset()
     auth_ui_flow = false
     pending_auth_action = "login"
@@ -1122,6 +1137,9 @@ func ui_logout() -> void:
     account_name = ""
     account_id = 0
     character_id = 0
+    character_hair_unlocks.clear()
+    local_unlocks.clear()
+    barber_pending = false
     account_error_code = ""
     account_error_message = ""
     auth_ui_flow = false
@@ -1289,6 +1307,43 @@ func swing_sheet_sprite(sheet_name: String, cell: int, priority: int) -> Animate
 
 func barber_cost() -> int:
     return BARBER_COST_AUREUS
+
+func _barber_fantasy_ids() -> Array:
+    var out: Array = []
+    for i in range(CharacterLooks.NATURAL_HAIR_COLORS, CharacterLooks.HAIR_COLORS.size()):
+        out.append(i)
+    return out
+
+func _barber_color_name(item_id: int) -> String:
+    return Texts.t("clooks.hair_color.%d" % item_id)
+
+# true si el personaje puede lucir ese color de pelo/barba (naturales o desbloqueados).
+func hair_color_unlocked(item_id: int) -> bool:
+    if CharacterLooks.is_natural_color(item_id):
+        return true
+    if item_id < CharacterLooks.NATURAL_HAIR_COLORS or item_id >= CharacterLooks.HAIR_COLORS.size():
+        return false
+    if character_id > 0:
+        return character_hair_unlocks.has(item_id)
+    return local_unlocks.has(item_id)
+
+func _local_unlock_rows() -> Array:
+    var out: Array = []
+    var stamp := Time.get_datetime_string_from_system(false, true)
+    for id in local_unlocks:
+        out.append({"item_type": "hair_color", "item_id": int(id), "source": "barber", "unlocked_at": stamp})
+    return out
+
+# Recorre solo los colores permitidos (naturales + desbloqueados) al pulsar las flechas.
+func cycle_unlocked_color(cur: int, step: int) -> int:
+    var allowed: Array = []
+    for ci in CharacterLooks.HAIR_COLORS.size():
+        if hair_color_unlocked(ci):
+            allowed.append(ci)
+    if allowed.is_empty():
+        return cur
+    var idx: int = maxi(0, allowed.find(cur))
+    return int(allowed[posmod(idx + step, allowed.size())])
 
 func mount_key(lk: Dictionary) -> String:
     if lk["outfit"] != "aventurero":
@@ -1550,7 +1605,7 @@ func pick_look_value(field: String, value: int) -> bool:
         return false
     if field == "body":
         return false
-    if field in ["hair_color", "beard_color"] and not CharacterLooks.is_natural_color(value):
+    if field in ["hair_color", "beard_color"] and not hair_color_unlocked(value):
         return false
     if not CharacterLooks.in_range(field, value):
         return false
@@ -1580,13 +1635,13 @@ func cycle_look_dir(field: String, keys: Array, step: int) -> void:
             "hair":
                 app["hair"] = posmod(int(app["hair"]) + step, CharacterLooks.HAIR_STYLES.size())
             "hair_color":
-                app["hair_color"] = posmod(int(app["hair_color"]) + step, CharacterLooks.NATURAL_HAIR_COLORS)
+                app["hair_color"] = cycle_unlocked_color(int(app["hair_color"]), step)
             "beard":
                 app["beard"] = posmod(int(app["beard"]) + step, CharacterLooks.BEARD_COUNT)
             "beard_color":
                 if int(app["beard_match"]) == 1:
                     return
-                app["beard_color"] = posmod(int(app["beard_color"]) + step, CharacterLooks.NATURAL_HAIR_COLORS)
+                app["beard_color"] = cycle_unlocked_color(int(app["beard_color"]), step)
             "beard_match":
                 app["beard_match"] = 1 - int(app["beard_match"])
             "eyes":
@@ -2944,6 +2999,8 @@ func request_loot_take_all(bag_id: String) -> void:
 # ---------- NPC, diálogos, misiones y tiendas (Fase 3) ----------
 
 func npc_def_for(npc_id: String) -> Dictionary:
+    if npc_id == BARBER_NPC_ID:
+        return {"name": BARBER_NAME, "title": BARBER_TITLE, "sheet": BARBER_SHEET, "pos": [BARBER_POS.x, BARBER_POS.y], "facing": 2}
     var gd: Dictionary = GameData.npc(npc_id)
     if not gd.is_empty():
         return gd
@@ -3234,10 +3291,37 @@ func _show_visitable_dialogue(node: String) -> void:
     var vtitle := str(vd.get("title", ""))
     var sheet := "res://assets/villager_%s.png" % str(vd.get("sheet", "blue"))
     var bye_lbl := Texts.t("valdoria.bye")
+    var qid: String = VisitableServices.quest_id_for_npc(talk_npc_id)
+    var qdef: Dictionary = VisitableServices.quest(qid) if qid != "" else {}
+    var has_shop: bool = VisitableServices.has_shop(interior_house)
     var body := str(vd.get("greet", ""))
     var opts: Array = []
     var handled := false
-    if node.begins_with("topic:"):
+    if qid != "" and node == "quest_offer":
+        body = str(qdef.get("offer", body))
+        opts = [
+            {"id": "quest_accept", "label": "Aceptar la misión"},
+            {"id": "back", "label": "Todavía no"},
+            {"id": "bye", "label": bye_lbl},
+        ]
+        handled = true
+    elif qid != "" and node == "quest_accepted":
+        body = "Misión aceptada: %s. %s" % [str(qdef.get("title", qid)), str(qdef.get("active", ""))]
+        opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": bye_lbl}]
+        handled = true
+    elif qid != "" and node == "quest_info":
+        body = str(qdef.get("active", body))
+        if quests != null and quests.status(qid) == "done":
+            body = str(qdef.get("claimed", body))
+        elif quests != null:
+            body += " (%d/%d)" % [quests.kills(qid), quests.need(qid)]
+        opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": bye_lbl}]
+        handled = true
+    elif qid != "" and node == "quest_claimed":
+        body = str(qdef.get("claimed", body))
+        opts = [{"id": "back", "label": "Volver"}, {"id": "bye", "label": bye_lbl}]
+        handled = true
+    if not handled and node.begins_with("topic:"):
         var tid := node.substr(6)
         for tp in vd.get("topics", []):
             if tp is Dictionary and str(tp.get("id", "")) == tid:
@@ -3250,6 +3334,17 @@ func _show_visitable_dialogue(node: String) -> void:
         for tp in vd.get("topics", []):
             if tp is Dictionary and str(tp.get("id", "")) != "" and str(tp.get("label", "")) != "":
                 opts.append({"id": "topic:" + str(tp["id"]), "label": str(tp["label"])})
+        if qid != "" and quests != null:
+            var st: String = quests.status(qid)
+            var qtitle: String = str(qdef.get("title", qid))
+            if st == "none":
+                opts.append({"id": "quest_offer", "label": "Misión: %s" % qtitle})
+            elif st == "active" and quests.is_ready(qid):
+                opts.append({"id": "quest_claim", "label": "Entregar misión: %s (+%d Aureus)" % [qtitle, int(qdef.get("reward_aureus", 0))]})
+            elif st == "active":
+                opts.append({"id": "quest_info", "label": "Misión en curso: %s (%d/%d)" % [qtitle, quests.kills(qid), quests.need(qid)]})
+        if has_shop:
+            opts.append({"id": "shop", "label": "Comprar y vender"})
         opts.append({"id": "bye", "label": bye_lbl})
     npc_win.show_node(talk_npc_id, vname, vtitle, sheet, body, opts)
 
@@ -4801,8 +4896,74 @@ func _show_valdoria_dialogue(node: String) -> void:
     npc_win.show_node(talk_npc_id, vname, vtitle, sheet, body, opts)
 
 
+func _show_barber_dialogue(node: String) -> void:
+    if npc_win == null:
+        return
+    var cost := barber_cost()
+    var body := ""
+    var opts: Array = []
+    if node.begins_with("barber_bought:"):
+        var bid := int(node.substr("barber_bought:".length()))
+        body = Texts.t("barber.bought", {"color": _barber_color_name(bid)})
+    elif node.begins_with("barber_worn:"):
+        var wid := int(node.substr("barber_worn:".length()))
+        body = Texts.t("barber.worn", {"color": _barber_color_name(wid)})
+    elif node == "barber_wait":
+        body = Texts.t("barber.wait")
+    else:
+        var have := int(combat.aureus) if combat != null else 0
+        body = Texts.t("barber.greet", {"cost": cost, "have": have})
+    if node != "barber_wait":
+        for id in _barber_fantasy_ids():
+            if hair_color_unlocked(id):
+                opts.append({"id": "barber_wear:%d" % id, "label": Texts.t("barber.option_wear", {"color": _barber_color_name(id)})})
+            else:
+                opts.append({"id": "barber_buy:%d" % id, "label": Texts.t("barber.option_buy", {"color": _barber_color_name(id), "cost": cost})})
+        opts.append({"id": "bye", "label": "Adiós"})
+    npc_win.show_node(talk_npc_id, BARBER_NAME, BARBER_TITLE, "res://assets/villager_%s.png" % BARBER_SHEET, body, opts)
+
+
+func _barber_request_unlock(item_id: int) -> void:
+    if _barber_fantasy_ids().find(item_id) < 0:
+        _show_barber_dialogue("greet")
+        return
+    if hair_color_unlocked(item_id):
+        if pick_look_value("hair_color", item_id):
+            _sfx_play("confirm", -5.0)
+        _show_barber_dialogue("barber_worn:%d" % item_id)
+        return
+    if net_mode == "join" and character_id > 0:
+        if barber_pending:
+            return
+        barber_pending = true
+        _show_barber_dialogue("barber_wait")
+        rpc_id(1, "c2s_barber_unlock", item_id)
+        return
+    var cost := barber_cost()
+    var have := int(combat.aureus) if combat != null else 0
+    if combat == null or have < cost:
+        _sfx_play("error", -5.0)
+        notify(Texts.t("barber.no_aureus", {"color": _barber_color_name(item_id), "cost": cost, "have": have}), Color("ff8a72"), 2.8)
+        _show_barber_dialogue("greet")
+        return
+    if not combat.spend_aureus(cost, "barbero"):
+        _show_barber_dialogue("greet")
+        return
+    if not local_unlocks.has(item_id):
+        local_unlocks.append(item_id)
+    pick_look_value("hair_color", item_id)
+    save_now()
+    cue_play("monedas_pagar")
+    notify(Texts.t("barber.unlocked", {"color": _barber_color_name(item_id), "cost": cost}), Color("ffd27a"), 3.2)
+    _show_barber_dialogue("barber_bought:%d" % item_id)
+
+
 func show_dialogue_node(node: String) -> void:
     if talk_npc_id == "" or npc_win == null:
+        return
+    if talk_npc_id == BARBER_NPC_ID:
+        _show_barber_dialogue(node)
+        refresh(0.0)
         return
     var vdef: Dictionary = Neighbors.npc(talk_npc_id)
     if not vdef.is_empty():
@@ -4875,6 +5036,26 @@ func dialogue_choose(option_id: String) -> void:
         close_talk()
         refresh(0.0)
         return
+    if talk_npc_id == BARBER_NPC_ID:
+        match option_id:
+            "bye":
+                close_talk()
+            "back":
+                _show_barber_dialogue("greet")
+            _:
+                if option_id.begins_with("barber_wear:"):
+                    var wid := int(option_id.substr("barber_wear:".length()))
+                    if hair_color_unlocked(wid) and pick_look_value("hair_color", wid):
+                        _sfx_play("confirm", -5.0)
+                        _show_barber_dialogue("barber_worn:%d" % wid)
+                    else:
+                        _show_barber_dialogue("greet")
+                elif option_id.begins_with("barber_buy:"):
+                    _barber_request_unlock(int(option_id.substr("barber_buy:".length())))
+                else:
+                    _show_barber_dialogue("greet")
+        refresh(0.0)
+        return
     if not _palace_npc_def(talk_npc_id).is_empty():
         match option_id:
             "bye":
@@ -4889,9 +5070,29 @@ func dialogue_choose(option_id: String) -> void:
         refresh(0.0)
         return
     if not _visitable_npc_def(talk_npc_id).is_empty():
+        var sqid := VisitableServices.quest_id_for_npc(talk_npc_id)
         match option_id:
             "bye":
                 close_talk()
+            "shop":
+                open_shop_for(talk_npc_id)
+            "quest_offer":
+                show_dialogue_node("quest_offer")
+            "quest_accept":
+                if sqid != "" and accept_quest(sqid):
+                    show_dialogue_node("quest_accepted")
+                else:
+                    show_dialogue_node("greet")
+            "quest_claim":
+                if sqid != "" and claim_quest(sqid):
+                    if net_mode == "join":
+                        close_talk()
+                    else:
+                        show_dialogue_node("quest_claimed")
+                else:
+                    show_dialogue_node("greet")
+            "quest_info":
+                show_dialogue_node("quest_info")
             "back":
                 show_dialogue_node("greet")
             _:
@@ -4975,6 +5176,8 @@ func npc_name_for(qid: String) -> String:
     var ndef: Dictionary = Neighbors.npc(nid)
     if ndef.is_empty():
         ndef = GameData.npc(nid)
+    if ndef.is_empty() and def.has("npc_name"):
+        return str(def.get("npc_name", "el mercader"))
     return str(ndef.get("name", "el mercader"))
 
 
@@ -5129,10 +5332,22 @@ func _close_level_up() -> void:
 
 # ---------- tienda ----------
 
+func shop_def(shop_id: String) -> Dictionary:
+    var sd: Dictionary = VisitableServices.shop_def(shop_id)
+    if not sd.is_empty():
+        return sd
+    return GameData.shop(shop_id)
+
+
+func _npc_shop_id(npc_id: String) -> String:
+    if npc_id.begins_with("vis_"):
+        return VisitableServices.npc_shop_id(npc_id)
+    return str(GameData.npc(npc_id).get("shop", ""))
+
+
 func open_shop_for(npc_id: String) -> void:
-    var ndef: Dictionary = GameData.npc(npc_id)
-    var shop_id: String = str(ndef.get("shop", ""))
-    if shop_id == "" or not GameData.shops().has(shop_id) or shop_win == null:
+    var shop_id: String = _npc_shop_id(npc_id)
+    if shop_id == "" or shop_def(shop_id).is_empty() or shop_win == null:
         return
     close_talk()
     talk_npc_id = npc_id
@@ -5150,7 +5365,7 @@ func _refresh_shop() -> void:
 func _shop_has(shop_id: String, item_id: String) -> bool:
     if not Combat.ITEMS.has(item_id):
         return false
-    return (GameData.shop(shop_id).get("items", []) as Array).has(item_id)
+    return (shop_def(shop_id).get("items", []) as Array).has(item_id)
 
 
 func _shop_id_near(pos: Vector3) -> String:
@@ -5161,10 +5376,29 @@ func _shop_id_near(pos: Vector3) -> String:
         var p: Array = def.get("pos", [0, 0])
         if Vector2(float(p[0]) - pos.x, float(p[1]) - pos.z).length() <= TALK_REACH + 0.75:
             return str(def["shop"])
+    for v in CityE.visitable_list():
+        if str(v.get("kind", "")) != "servicio":
+            continue
+        var sid: String = VisitableServices.shop_id_for_house(str(v.get("id", "")))
+        if sid == "":
+            continue
+        var fr: Array = v.get("front", [])
+        if fr.size() < 3:
+            continue
+        if Vector2(float(fr[0]) - pos.x, float(fr[2]) - pos.z).length() <= TALK_REACH + 0.75:
+            return sid
     return ""
 
 
 func _shop_too_far() -> bool:
+    if shop_npc_id.begins_with("vis_"):
+        var vhid := shop_npc_id.substr(4)
+        if interior_active and interior_house == vhid and VisitableServices.has_shop(vhid):
+            return false
+        close_talk()
+        _sfx_play("error", -5.0)
+        notify("Estás demasiado lejos del mercader", Color("b8ae94"), 2.2)
+        return true
     var sp := npc_pos(shop_npc_id)
     if shop_npc_id == "" or Vector2(sp.x - point.x, sp.z - point.z).length() > TALK_REACH + 0.75:
         close_talk()
@@ -5177,8 +5411,7 @@ func _shop_too_far() -> bool:
 func request_shop_buy(item_id: String) -> bool:
     if not player_can_act() or combat == null or shop_npc_id == "":
         return false
-    var ndef: Dictionary = GameData.npc(shop_npc_id)
-    if not _shop_has(str(ndef.get("shop", "")), item_id):
+    if not _shop_has(_npc_shop_id(shop_npc_id), item_id):
         return false
     if _shop_too_far():
         return false
@@ -5288,10 +5521,15 @@ func quest_log_entries() -> Dictionary:
             if not nd.is_empty():
                 giver = str(nd.get("name", nid))
                 giver_title = str(nd.get("title", ""))
+            elif def.has("npc_name"):
+                giver = str(def.get("npc_name", nid))
+                giver_title = str(def.get("npc_title", ""))
         var hname := ""
         var hid := str(def.get("house", ""))
         if hid != "":
             hname = str(Neighbors.house(hid).get("name", hid))
+            if CityE.is_visitable(hid):
+                hname = CityE.visitable_name(hid)
         var ready: bool = st == "active" and kills_n >= need_n
         var text_key := "claimed" if st == "done" else ("ready" if ready else "active")
         var entry := {
@@ -5840,6 +6078,9 @@ func _city_e_transparency() -> void:
 
 
 var _cam_solids: Array = []
+# Distancia (m) al objetivo por debajo de la cual se oculta el personaje local: con la camara
+# pegada por el choque en calles estrechas su espalda tapaba toda la pantalla.
+const CAM_CLOSE_HIDE := 5.0
 
 # Evita que la camara en tercera persona quede dentro de un edificio en calles estrechas:
 # si el tramo del jugador a la camara cruza un solido, la camara se acerca hasta el roce.
@@ -5990,6 +6231,8 @@ func refresh(delta: float):
                     _cam_solids.append(sd_cam)
         cam.position = _camera_pull_in(target, target + cam_off)
     cam.look_at(target)
+    if not overview and look_root != null and cam.position.distance_to(target) < CAM_CLOSE_HIDE:
+        look_root.visible = false
     if audio_listener != null:
         audio_listener.global_position = point + Vector3(0.0, 1.5, 0.0)
         audio_listener.rotation.y = yaw
@@ -6073,9 +6316,15 @@ func refresh(delta: float):
             hud.minimap_city = {}
             hud.minimap_district_name = ""
             hud.minimap_visible = minimap_on and not valdoria_state.is_empty() and map_bounds.has_point(Vector2(point.x, point.z)) and tutorial_tour < 0 and not pause_open and not any_modal_open() and not interior_active
+        var hc_label: String = LOOK_HAIR_COLOR_NAMES[look["hair_color"]]
+        if look.has("hair_color_id"):
+            var hc_key := "clooks.hair_color.%d" % int(look["hair_color_id"])
+            var hc_txt := Texts.t(hc_key)
+            if hc_txt != "" and hc_txt != hc_key:
+                hc_label = hc_txt
         hud.look_lines = [
             "Aspecto: %s  ·  Ropa: %s" % [LOOK_OUTFIT_NAMES[look["outfit"]], LOOK_CLOTHES_NAMES[look["clothes"]]],
-            "Peinado: %s (%s)  ·  Máscara: %s" % [LOOK_HAIR_NAMES[look["hair"]], LOOK_HAIR_COLOR_NAMES[look["hair_color"]], LOOK_MASK_NAMES[look["mask"]]],
+            "Peinado: %s (%s)  ·  Máscara: %s" % [LOOK_HAIR_NAMES[look["hair"]], hc_label, LOOK_MASK_NAMES[look["mask"]]],
             "Montura: %s  ·  Aureus: %d" % [LOOK_MOUNT_NAMES[look["mount"]], combat.aureus],
         ]
         var save_label := save_profile_name if saves_enabled() else "no"
@@ -7140,7 +7389,7 @@ func accounts_enabled() -> bool:
 func save_now(announce: bool = false) -> bool:
     if not saves_enabled():
         return false
-    var data: Dictionary = SaveGame.collect(combat, quests, look, net_name)
+    var data: Dictionary = SaveGame.collect(combat, quests, look, net_name, _local_unlock_rows())
     var ok: bool = SaveGame.write(save_profile_name, data)
     if ok and announce:
         cue_play("guardar")
@@ -7151,8 +7400,16 @@ func load_profile() -> bool:
     if not saves_enabled():
         return false
     var data: Dictionary = SaveGame.read(save_profile_name)
+    local_unlocks.clear()
     if data.is_empty():
         return false
+    var raw_u = data.get("unlocks", [])
+    if raw_u is Array:
+        for u in raw_u:
+            if u is Dictionary and str(u.get("item_type", "")) == "hair_color":
+                var uid := int(u.get("item_id", -1))
+                if uid >= CharacterLooks.NATURAL_HAIR_COLORS and uid < CharacterLooks.HAIR_COLORS.size() and not local_unlocks.has(uid):
+                    local_unlocks.append(uid)
     if not SaveGame.apply(data, combat, quests):
         return false
     _apply_save_look(data.get("look", {}))
@@ -8307,6 +8564,10 @@ func _char_public(row: Dictionary) -> Dictionary:
     if parsed is Dictionary:
         app = parsed
     var cid := int(row.get("id", 0))
+    var unlocks: Array = []
+    for u in AuthStore.character_unlocks(cid):
+        if u is Dictionary and str(u.get("item_type", "")) == "hair_color":
+            unlocks.append({"item_type": "hair_color", "item_id": int(u.get("item_id", -1)), "source": str(u.get("source", ""))})
     var lvl := 1
     var prof: Dictionary = SaveGame.read("char_%d" % cid)
     if not prof.is_empty():
@@ -8320,6 +8581,7 @@ func _char_public(row: Dictionary) -> Dictionary:
         "tutorial_state": str(row.get("tutorial_state", "not_started")),
         "tutorial_step": int(row.get("tutorial_step", 0)),
         "last_played": str(row.get("last_played", "")),
+        "unlocks": unlocks,
     }
 
 
@@ -8486,6 +8748,15 @@ func s2c_char_result(ok: bool, code: String, message: String, data: Dictionary) 
                 combat.hp = combat.hp_max
                 combat.state = Combat.State.ALIVE
         character_id = int(c.get("id", 0))
+        character_hair_unlocks.clear()
+        barber_pending = false
+        var raw_ul = c.get("unlocks", [])
+        if raw_ul is Array:
+            for u in raw_ul:
+                if u is Dictionary and str(u.get("item_type", "")) == "hair_color":
+                    var uid := int(u.get("item_id", -1))
+                    if uid >= CharacterLooks.NATURAL_HAIR_COLORS and uid < CharacterLooks.HAIR_COLORS.size() and not character_hair_unlocks.has(uid):
+                        character_hair_unlocks.append(uid)
         tutorial_begin(str(c.get("tutorial_state", "done")), int(c.get("tutorial_step", 0)))
         if tutorial_active() and tutorial_step == 0:
             tutorial_tour_open()
@@ -8499,6 +8770,93 @@ func s2c_char_result(ok: bool, code: String, message: String, data: Dictionary) 
         return
     if login_ui != null:
         login_ui.on_char_result(ok, code, message, data)
+
+
+# ---------- barbero (Tilda): desbloqueo de colores de fantasía ----------
+# En cuentas el anfitrión valida cercanía y saldo, cobra 50 Aureus y guarda el desbloqueo
+# con AuthStore.character_grant_unlock(..., "barber"). En local/sin cuenta se cobra y se
+# guarda en profile_unlocks del perfil.
+
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_barber_unlock(item_id: int) -> void:
+    if net_mode != "host":
+        return
+    var sender := multiplayer.get_remote_sender_id()
+    if not _auth_ok(sender, "c2s_barber_unlock"):
+        return
+    var res: Dictionary = _host_barber_unlock(sender, item_id)
+    rpc_id(sender, "s2c_barber_result", bool(res.get("ok", false)), str(res.get("code", "")), item_id)
+
+
+# Devuelve {ok, code}: unlocked / already / no_aureus / too_far / no_character /
+# invalid_item / not_ready / db_error.
+func _host_barber_unlock(sender: int, item_id: int) -> Dictionary:
+    if not peer_vitals.has(sender):
+        return {"ok": false, "code": "not_ready"}
+    var v: Dictionary = peer_vitals[sender]
+    var cid := int(v.get("character_id", 0))
+    var aid := int(v.get("account_id", 0))
+    if cid <= 0 or aid <= 0:
+        return {"ok": false, "code": "no_character"}
+    if item_id < CharacterLooks.NATURAL_HAIR_COLORS or item_id >= CharacterLooks.HAIR_COLORS.size():
+        return {"ok": false, "code": "invalid_item"}
+    if AuthStore.character_find(aid, cid).is_empty():
+        return {"ok": false, "code": "no_character"}
+    var st: Dictionary = net_states.get(sender, {})
+    if st.is_empty():
+        return {"ok": false, "code": "not_ready"}
+    var pos: Vector3 = st.get("pos", Vector3.ZERO)
+    if Vector2(pos.x - BARBER_POS.x, pos.z - BARBER_POS.y).length() > 5.0:
+        return {"ok": false, "code": "too_far"}
+    if AuthStore.character_has_unlock(cid, "hair_color", item_id):
+        return {"ok": true, "code": "already"}
+    var cost := barber_cost()
+    var w: Dictionary = v.get("wallet", {})
+    if int(w.get("balance", 0)) < cost:
+        return {"ok": false, "code": "no_aureus"}
+    if not AuthStore.character_grant_unlock(cid, "hair_color", item_id, "barber"):
+        return {"ok": false, "code": "db_error"}
+    w["balance"] = int(w.get("balance", 0)) - cost
+    w["spent"] = int(w.get("spent", 0)) + cost
+    v["wallet"] = w
+    AuthStore.log_event("barber_unlock", aid, _peer_ip(sender), "Personaje: %s · color %d (-%d Aureus)" % [str(v.get("name", "")), item_id, cost])
+    rpc_id(sender, "s2c_wallet", int(w["balance"]), int(w.get("earned", 0)), int(w.get("spent", 0)))
+    return {"ok": true, "code": "unlocked"}
+
+
+@rpc("authority", "call_remote", "reliable")
+func s2c_barber_result(ok: bool, code: String, item_id: int) -> void:
+    if net_mode != "join":
+        return
+    barber_pending = false
+    if ok:
+        if not character_hair_unlocks.has(item_id):
+            character_hair_unlocks.append(item_id)
+        var cname := _barber_color_name(item_id)
+        if pick_look_value("hair_color", item_id):
+            if code == "unlocked":
+                cue_play("monedas_pagar")
+                notify(Texts.t("barber.unlocked", {"color": cname, "cost": barber_cost()}), Color("ffd27a"), 3.2)
+            else:
+                notify(Texts.t("barber.already"), Color("f4d696"), 2.4)
+        if talk_npc_id == BARBER_NPC_ID and npc_win != null and npc_win.visible:
+            _show_barber_dialogue("barber_bought:%d" % item_id if code == "unlocked" else "barber_worn:%d" % item_id)
+        refresh(0.0)
+        return
+    var msg := Texts.t("barber.fail")
+    match code:
+        "no_aureus":
+            var have := int(combat.aureus) if combat != null else 0
+            msg = Texts.t("barber.no_aureus", {"color": _barber_color_name(item_id), "cost": barber_cost(), "have": have})
+        "too_far":
+            msg = Texts.t("barber.too_far")
+        "no_character":
+            msg = Texts.t("barber.no_character")
+    _sfx_play("error", -5.0)
+    notify(msg, Color("ff8a72"), 2.8)
+    if talk_npc_id == BARBER_NPC_ID and npc_win != null and npc_win.visible:
+        _show_barber_dialogue("greet")
+    refresh(0.0)
 
 
 func _host_account_new_profile(pname: String) -> Dictionary:
@@ -9805,6 +10163,15 @@ func s2c_player_state(pid: int, state_code: String, pname: String, pos: Vector3,
 # ---------- RPC de NPC, misiones y tienda (Fase 3) ----------
 
 func _near_npc_pos(pos: Vector3, npc_id: String) -> bool:
+    if npc_id.begins_with("vis_"):
+        var vhid := npc_id.substr(4)
+        var vv: Dictionary = CityE.visitable(vhid)
+        if vv.is_empty():
+            return false
+        var vfr: Array = vv.get("front", [])
+        if vfr.size() < 3:
+            return false
+        return Vector2(float(vfr[0]) - pos.x, float(vfr[2]) - pos.z).length() <= TALK_REACH + 1.0
     var vdef: Dictionary = Neighbors.npc(npc_id)
     if not vdef.is_empty():
         var s: Dictionary = Neighbors.schedule_for(npc_id, life.hour if life != null else 12.0)

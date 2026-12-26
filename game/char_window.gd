@@ -279,10 +279,10 @@ func aspect_palette_shown(field: String) -> int:
     return CharacterLooks.HAIR_COLORS.size()
 
 
-func aspect_locked_from(field: String) -> int:
+func aspect_is_locked(field: String, id: int) -> bool:
     if field == "hair_color" or field == "beard_color":
-        return CharacterLooks.NATURAL_HAIR_COLORS
-    return -1
+        return game == null or not game.hair_color_unlocked(id)
+    return false
 
 
 func aspect_swatch_rect(field: String, id: int) -> Rect2:
@@ -570,8 +570,7 @@ func on_press(pos: Vector2) -> void:
         for sid in aspect_palette_shown(f):
             if not aspect_swatch_rect(f, sid).has_point(pos):
                 continue
-            var locked_from := aspect_locked_from(f)
-            if locked_from >= 0 and sid >= locked_from:
+            if aspect_is_locked(f, sid):
                 aspect_notice = Texts.t("clooks.locked") + "."
                 aspect_notice_t = 2.5
                 return
@@ -929,10 +928,9 @@ func aspect_swatch_hover() -> Dictionary:
         var f := str(field)
         if f == "beard_color" and int(app["beard_match"]) == 1:
             continue
-        var locked_from := aspect_locked_from(f)
         for i in aspect_palette_shown(f):
             if aspect_swatch_rect(f, i).has_point(hover_pos):
-                return {"field": f, "id": i, "locked": locked_from >= 0 and i >= locked_from}
+                return {"field": f, "id": i, "locked": aspect_is_locked(f, i)}
     return {}
 
 
@@ -1000,7 +998,6 @@ func draw_aspect_selector(field: String) -> void:
 
 func draw_aspect_palette(field: String, match_on: bool) -> void:
     var dim: bool = field == "beard_color" and match_on
-    var locked_from := aspect_locked_from(field)
     var kind := "hair_color" if (field == "hair_color" or field == "beard_color") else field
     var cur: int = int(CharacterLooks.from_look(game.look)[field])
     var card := aspect_card("body") if field == "skin" else aspect_card("head")
@@ -1008,7 +1005,7 @@ func draw_aspect_palette(field: String, match_on: bool) -> void:
     text_left(aspect_label(field).to_upper(), card.position.x + 14.0, y0 + 5.0, 11, C_MUTED if dim else C_GOLD)
     for i in aspect_palette_shown(field):
         var sr := aspect_swatch_rect(field, i)
-        var locked: bool = locked_from >= 0 and i >= locked_from
+        var locked: bool = aspect_is_locked(field, i)
         var sel: bool = i == cur and not dim and not locked
         var hov: bool = sr.has_point(hover_pos) and not dim and not locked
         var col: Color = CharacterLooks.swatch(kind, i)
@@ -1047,7 +1044,7 @@ func draw_aspect_notes() -> void:
     if aspect_notice_t > 0.0 and aspect_notice != "":
         text_left(aspect_notice, x, y + 39.0, 10, C_TEAL)
     else:
-        text_left("Colores de fantasía: se consiguen jugando.", x, y + 39.0, 10, C_MUTED)
+        text_left(Texts.t("barber.unlock_hint", {"cost": game.barber_cost() if game != null else 50}), x, y + 39.0, 10, C_MUTED)
 
 
 func draw_aspect_tab() -> void:

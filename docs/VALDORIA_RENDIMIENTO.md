@@ -2,6 +2,22 @@
 
 Medición integrada de `preview.tscn` en ventana real 1280×720, Forward+, MSAA 2×, VSync desactivado, 1,1 s de calentamiento y 300 fotogramas por vista (RTX 3060 Laptop). Sonda: `tools/measure_fase_f.sh` (`tools/measure_fase_f.gd`). **Referencia actual (26/12/2026)**: medición completa repetida con el HUD nuevo (`game/hud_static.gd`) y servidor y cliente cerrados; JSON y log en `backups/valdoria_clic_hud_20261226/medicion_faseF_hud/medicion_faseF.json/.log` (primera sección). La medición limpia previa al HUD y la tabla de Fase F se conservan como histórico.
 
+## Intel UHD: medición real y calidad Baja (26/12/2026)
+
+El portátil de referencia lista dos dispositivos Vulkan: #0 `NVIDIA GeForce RTX 3060 Laptop GPU` y #1 `Intel(R) UHD Graphics`. `tools/measure_fase_f.sh` acepta ahora `CITY_F_GPU_INDEX` (pasa `--gpu-index`), `CITY_F_VERBOSE` y `CITY_F_QUALITY` (0/1/2; `tools/measure_fase_f.gd` aplica la calidad al rig con `ClientOptions.apply_quality`). Medición completa 14 vistas × 300 fotogramas en ventana 1280×720 con `CITY_F_GPU_INDEX=1` (Intel UHD); JSON y logs en `backups/valdoria_mision_20261226/medicion_intel_uhd/`.
+
+- **`apply_quality` (nuevo comportamiento)**: calidad 0 (Baja) → sin sombra solar, sin SSAO/glow, sin MSAA y `scaling_3d_scale` 0,5 (render 3D a media resolución; HUD a resolución completa); calidad 1 (Media) → 0,75 sin MSAA; calidad 2 (Alta, por defecto) → 1,0 y MSAA 2×. `test_ui` 320/320 comprueba Baja y la restauración de Alta. La calidad Alta por defecto no cambia respecto a las mediciones RTX anteriores (no se repitió la medición RTX).
+
+| Vista / calidad en Intel UHD | FPS medio | 1 % bajo | p95 (ms) | dc medio / pico | Primitivas pico |
+|---|---:|---:|---:|---:|---:|
+| Calidad Alta (MSAA 2×, 1280×720): 14 vistas, rango | 20,8–24,0 | 11,4–20,5 | 45,60–51,31 | a pie 112,6 de media / 310 pico; altas 1.596,1 / 1.779 | 365.564 |
+| Calidad Baja, pasada 2 (`budget_ok: true`): 14 vistas, rango | **95,5–125,6** | **68,7–83,7** | 10,48–13,40 | a pie 61,5 de media / 249 pico; altas 619,7 / 799 | 182.359 |
+
+- **Calidad Alta en Intel UHD** (`medicion_faseF_intel_uhd.json/.log`): FPS 20,8–24,0; 1 % bajo 11,4–20,5; p95 45,60–51,31 ms; dc a pie media 112,6/pico 310 y altas 1.596,1/1.779; primitivas máx. 365.564; vídeo 381,5 MB; estática 190,8 MB; carga 7.113 ms; RAM working set 1.392,2 MB y pico 1.649,9 MB; `budget_ok: false` (incumple FPS ≥ 60, p1 ≥ 45, p95 ≤ 20 ms y carga ≤ 5 s; el presupuesto de ≥ 30 FPS del plan §7 para Intel UHD en calidad baja tampoco se cumple en Alta).
+- **Calidad Baja en Intel UHD** (`medicion_faseF_intel_uhd_baja2.json/.log`): FPS medio **95,5–125,6** (mínimo 95,5 en Plaza de Alba lluvia día; 96,0 en Plaza día/noche; 115,9–125,6 en el resto), 1 % bajo **68,7–83,7**, p95 **10,48–13,40 ms**, dc a pie media **61,5** y pico **249** (11 vistas), altas **619,7/799**, primitivas máx. **182.359**, vídeo 282,4 MB, estática 193,7 MB, carga **3.118 ms**, RAM working set 1.349,7 MB y pico 1.349,8 MB, **`budget_ok: true`**. Cumple el objetivo de ≥ 30 FPS en Intel UHD (calidad baja) con margen amplio.
+- **Primera pasada con calidad Baja** (`medicion_faseF_intel_uhd_baja.json/.log`): FPS 93,0–125,1, p95 ≤ 13,40 ms, pero `budget_ok: false` solo por `fps_p1 20,3 < 45` en `plaza_central_dia` (primera vista tras la carga; `proc=74 ms` de media en esa vista frente a 8–12 ms en el resto, indicio de compilación/arranque en frío). La repetición con las mismas condiciones dio p1 68,7–83,7 y `budget_ok: true`.
+- **Nota**: el 1 % bajo de la primera pasada muestra que el primer tramo medido tras cargar puede sufrir un tirón puntual en Intel UHD; el resto de vistas y la repetición completa cumplen. La calidad Media (1) no se midió. La calidad Baja también reduce el render 3D del menú si se elige.
+
 ## Medición con HUD nuevo (26/12/2026)
 
 `bash tools/measure_fase_f.sh` con servidor y cliente cerrados, `preview.tscn` actual y la capa estática `game/hud_static.gd` activa; 10 vistas × 300 fotogramas. JSON y log: `backups/valdoria_clic_hud_20261226/medicion_faseF_hud/medicion_faseF.json/.log`.
@@ -117,7 +133,7 @@ Sonda del HUD: `probe_hud_dc.gd` en ventana real 1280×720 con `preview.tscn` (o
 | RAM total del proceso | Sin medir | ≤ 2,5 GB | No medido | **1.166,8 MB de pico** (working set 1.165,0; `Get-Process`) | **Cumple** |
 | Tiempo de carga | 4,1 s | ≤ 5 s | 2,756 s | **2,567 s** | Cumple |
 | Peso de `game/city/` | — | ≤ 150 MB (texturas ≤ 64; mallas ≤ 80) | 46 MB en disco (sin desglose) | **47,06 MB** (46,58 MB de 116 mallas `.res`, 0,47 MB `city.tscn`, 4 KB `samples.tscn`; 0 MB de texturas propias) | **Cumple** |
-| FPS en Intel UHD (calidad baja) | Sin medir | ≥ 30 FPS | No medido | No medido | Pendiente |
+| FPS en Intel UHD (calidad baja) | Sin medir | ≥ 30 FPS | No medido | **Calidad Baja: 95,5–125,6 FPS, 1 % 68,7–83,7, p95 ≤ 13,40 ms, `budget_ok: true`** (Alta: 20,8–24,0 FPS, no cumple) | **Cumple en calidad Baja** (26/12/2026, dispositivo Vulkan #1) |
 
 ## Prueba real con ratón y teclado (26/12/2026)
 
@@ -169,5 +185,5 @@ Tabla de la primera medición integrada de Fase F (servidor y cliente abiertos, 
 ## Notas y pendientes
 
 - **HUD > 80 (resuelto el 26/12/2026)**: el HUD dibujaba ~109 llamadas (25 del minimapa y ~84 del resto de paneles). Ahora una capa estática cacheada (`game/hud_static.gd`, `SubViewport` `UPDATE_ONCE`) dibuja tarjeta de estado, panel de ambiente, tarjeta de Ámbar y panel del minimapa nuevo, y `hud.gd` pinta la textura y solo lo animado: **18,0 dc en Mercado día** (≤ 80; 14 sin mapa + 4 de mapa), Plaza 39,5, Colina 18,0 y Campanas noche 18,0. Detalle en «Clic lejano y coste del HUD». Medición completa con el HUD nuevo (`measure_fase_f.sh`, 10 vistas): dc a pie media 106,5 y pico 127; `budget_ok: true`.
-- Medidos el 26/12/2026: RAM total (pico 1.166,8 MB), 4 vistas de lluvia y peso de `game/city/` (secciones anteriores). Siguen sin medir: Intel UHD (no hay ese equipo), escucha humana y otros equipos. Plaza de Alba queda en 1.776 de pico frente a 1.800 (margen 24 dc) y el clic lejano más largo sigue en ~0,3 s en frío.
+- Medidos el 26/12/2026: RAM total (pico 1.166,8 MB), 4 vistas de lluvia, peso de `game/city/` e **Intel UHD** (dispositivo Vulkan #1; calidad Alta 20,8–24,0 FPS y calidad Baja 95,5–125,6 FPS con `budget_ok: true`; ver «Intel UHD: medición real y calidad Baja»). Siguen sin medir: calidad Media, escucha humana y otros equipos. Plaza de Alba queda en 1.776 de pico frente a 1.800 (margen 24 dc) y el clic lejano más largo sigue en ~0,3 s en frío.
 - La sonda clasifica las vistas en `walk` y `alta`; `medicion_faseF.json` incluye `budget_note` y los campos `dc_walk_mean`, `dc_walk_peak`, `dc_alta_max`.

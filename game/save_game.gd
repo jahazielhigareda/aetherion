@@ -12,6 +12,7 @@ extends RefCounted
 const Combat = preload("res://combat.gd")
 const GameData = preload("res://game_data.gd")
 const Neighbors = preload("res://neighbors.gd")
+const VisitableServices = preload("res://valdoria_services.gd")
 const GameDB = preload("res://game_db.gd")
 
 const VERSION := 1
@@ -83,7 +84,7 @@ static func write(profile: String, data: Dictionary) -> bool:
     if tables.is_empty():
         tables = GameDB.empty_tables()
     GameDB._ensure_tables(tables)
-    for k in ["profiles", "inventory", "equipped", "quests"]:
+    for k in ["profiles", "inventory", "equipped", "quests", "profile_unlocks"]:
         var kept: Array = []
         for r in tables[k]:
             if r is Dictionary and str(r.get("profile", "")) != slug:
@@ -135,6 +136,16 @@ static func write(profile: String, data: Dictionary) -> bool:
             if not (qe is Dictionary):
                 continue
             tables["quests"].append({"profile": slug, "id": str(qid), "status": str(qe.get("status", "none")), "kills": int(qe.get("kills", 0))})
+    var raw_u = data.get("unlocks", [])
+    if raw_u is Array:
+        for u in raw_u:
+            if not (u is Dictionary):
+                continue
+            var utype := str(u.get("item_type", ""))
+            var uid := int(u.get("item_id", -1))
+            if utype == "" or uid < 0:
+                continue
+            tables["profile_unlocks"].append({"profile": slug, "item_type": utype, "item_id": uid, "source": str(u.get("source", "")), "unlocked_at": str(u.get("unlocked_at", ""))})
     return GameDB.write(db_path(), tables)
 
 
@@ -146,7 +157,7 @@ static func delete(profile: String) -> bool:
     var tables := _load_tables()
     if tables.is_empty() or _find_profile(tables, slug).is_empty():
         return false
-    for k in ["profiles", "inventory", "equipped", "quests"]:
+    for k in ["profiles", "inventory", "equipped", "quests", "profile_unlocks"]:
         var kept: Array = []
         for r in tables.get(k, []):
             if r is Dictionary and str(r.get("profile", "")) != slug:
@@ -158,7 +169,7 @@ static func delete(profile: String) -> bool:
 
 # Instantánea serializable del estado del jugador local (personaje, inventario, misiones,
 # nivel y XP, monedero). No guarda la posición en el mundo.
-static func collect(combat, quests, look: Dictionary, pname: String) -> Dictionary:
+static func collect(combat, quests, look: Dictionary, pname: String, unlocks: Array = []) -> Dictionary:
     return {
         "version": VERSION,
         "name": pname,
@@ -173,6 +184,7 @@ static func collect(combat, quests, look: Dictionary, pname: String) -> Dictiona
         "equipped": combat.equipped.duplicate(true),
         "look": look.duplicate(true),
         "quests": quests.export_state() if quests != null else {},
+        "unlocks": unlocks.duplicate(true),
     }
 
 
@@ -238,6 +250,8 @@ static func _sanitize_quests(raw) -> Dictionary:
         var def: Dictionary = GameData.quest(str(id))
         if def.is_empty():
             def = Neighbors.quest(str(id))
+        if def.is_empty():
+            def = VisitableServices.quest(str(id))
         if def.is_empty() or not (raw[id] is Dictionary):
             continue
         var e: Dictionary = raw[id]
@@ -310,6 +324,7 @@ static func _profile_from_tables(tables: Dictionary, slug: String) -> Dictionary
         "equipped": {},
         "look": {},
         "quests": {},
+        "unlocks": [],
     }
     for key in LOOK_KEYS:
         data["look"][key] = str(row.get(key, ""))
@@ -331,4 +346,7 @@ static func _profile_from_tables(tables: Dictionary, slug: String) -> Dictionary
     for r in tables.get("quests", []):
         if r is Dictionary and str(r.get("profile", "")) == slug:
             data["quests"][str(r.get("id", ""))] = {"status": str(r.get("status", "none")), "kills": int(r.get("kills", 0))}
+    for r in tables.get("profile_unlocks", []):
+        if r is Dictionary and str(r.get("profile", "")) == slug:
+            data["unlocks"].append({"item_type": str(r.get("item_type", "")), "item_id": int(r.get("item_id", 0)), "source": str(r.get("source", "")), "unlocked_at": str(r.get("unlocked_at", ""))})
     return data

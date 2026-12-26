@@ -10,7 +10,7 @@ extends RefCounted
 
 const SqliteStore = preload("res://sqlite_store.gd")
 
-const DB_VERSION := 3
+const DB_VERSION := 4
 const BACKUP_KEEP := 7
 const DB_FILE := "aetherion.db"
 
@@ -20,6 +20,7 @@ const MIGRATIONS := [
 	{"version": 1, "name": "base_local", "applied_at": ""},
 	{"version": 2, "name": "auth_characters_security", "applied_at": ""},
 	{"version": 3, "name": "character_creation", "applied_at": ""},
+	{"version": 4, "name": "profile_unlocks", "applied_at": ""},
 ]
 
 const LEGACY_V1_SCHEMA := [
@@ -66,9 +67,10 @@ const SCHEMA := [
 	{"name": "characters", "columns": ["id", "account_id", "name", "appearance_json", "created_at", "last_played", "play_time_seconds", "intro_seen", "tutorial_state", "tutorial_step", "pos_x", "pos_y", "pos_z", "hp", "aureus_balance", "aureus_total_earned", "aureus_total_spent", "inventory_json", "equipment_json"], "sql": 'CREATE TABLE characters(id INTEGER, account_id INTEGER, name TEXT, appearance_json TEXT, created_at TEXT, last_played TEXT, play_time_seconds INTEGER, intro_seen INTEGER, tutorial_state TEXT, tutorial_step INTEGER, pos_x REAL, pos_y REAL, pos_z REAL, hp REAL, aureus_balance INTEGER, aureus_total_earned INTEGER, aureus_total_spent INTEGER, inventory_json TEXT, equipment_json TEXT)'},
 	{"name": "security_log", "columns": ["id", "time", "event", "account_id", "peer_ip", "detail"], "sql": 'CREATE TABLE security_log(id INTEGER, time TEXT, event TEXT, account_id INTEGER, peer_ip TEXT, detail TEXT)'},
 	{"name": "character_unlocks", "columns": ["character_id", "item_type", "item_id", "source", "unlocked_at"], "sql": 'CREATE TABLE character_unlocks(character_id INTEGER, item_type TEXT, item_id INTEGER, source TEXT, unlocked_at TEXT)'},
+	{"name": "profile_unlocks", "columns": ["profile", "item_type", "item_id", "source", "unlocked_at"], "sql": 'CREATE TABLE profile_unlocks(profile TEXT, item_type TEXT, item_id INTEGER, source TEXT, unlocked_at TEXT)'},
 ]
 
-const TABLE_NAMES := ["schema_version", "meta", "profiles", "inventory", "equipped", "quests", "legacy_accounts", "accounts", "characters", "security_log", "character_unlocks"]
+const TABLE_NAMES := ["schema_version", "meta", "profiles", "inventory", "equipped", "quests", "legacy_accounts", "accounts", "characters", "security_log", "character_unlocks", "profile_unlocks"]
 
 
 static func now_text() -> String:
@@ -134,6 +136,9 @@ static func apply_migrations(tables: Dictionary) -> Dictionary:
 		# (las filas antiguas quedan con NULL en las columnas nuevas).
 		if v == 3:
 			_ensure_tables(tables)
+		# Migración 3 -> 4: desbloqueos de perfil local (barbero fuera de cuenta).
+		if v == 4:
+			_ensure_tables(tables)
 		append_log(tables, "migration", 0, "", "Migración %d→%d (%s)" % [v - 1, v, str(m["name"])])
 		tables["schema_version"].append({"version": v, "applied_at": now_text()})
 	return tables
@@ -156,8 +161,7 @@ static func migrate_legacy(legacy_tables: Dictionary) -> Dictionary:
 	append_log(out, "migration", 0, "", "Migración 1→2 desde base anterior")
 	out["schema_version"].append({"version": 2, "applied_at": now_text()})
 	_ensure_tables(out)
-	append_log(out, "migration", 0, "", "Migración 2→%d (character_creation)" % DB_VERSION)
-	out["schema_version"].append({"version": DB_VERSION, "applied_at": now_text()})
+	apply_migrations(out)
 	return out
 
 

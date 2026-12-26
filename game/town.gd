@@ -1655,7 +1655,8 @@ func build_villagers() -> void:
 # Las definiciones (posición, hoja, título, tienda y misión) están en data.json -> npcs.
 func build_named_npcs() -> void:
 	npcs_named.clear()
-	var defs: Dictionary = GameData.npcs()
+	var defs: Dictionary = GameData.npcs().duplicate(true)
+	defs["barbero"] = {"name": "Tilda", "title": "Barbera de Aldea Alba", "sheet": "purple", "pos": [-3.4, 6.4], "facing": 2}
 	var sheets := ["blue", "red", "purple", "cream", "gray"]
 	for id in defs.keys():
 		var def: Dictionary = defs[id]

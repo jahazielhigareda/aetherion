@@ -13,6 +13,13 @@ cleanup() {
 }
 trap cleanup EXIT
 cp "$ROOT/tools/measure_fase_f.gd" "$GAMEDIR/_measure_fase_f.gd" || exit 1
-MSYS2_ARG_CONV_EXCL='--path' "$GODOT" --path game --script res://_measure_fase_f.gd
+EXTRA=()
+if [ -n "${CITY_F_GPU_INDEX:-}" ]; then
+  EXTRA+=(--gpu-index "$CITY_F_GPU_INDEX")
+fi
+if [ -n "${CITY_F_VERBOSE:-}" ]; then
+  EXTRA+=(--verbose)
+fi
+MSYS2_ARG_CONV_EXCL='--path' "$GODOT" "${EXTRA[@]}" --path game --script res://_measure_fase_f.gd
 RC=$?
 exit $RC

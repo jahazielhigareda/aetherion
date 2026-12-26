@@ -7,6 +7,7 @@ extends RefCounted
 
 const GameData = preload("res://game_data.gd")
 const Neighbors = preload("res://neighbors.gd")
+const VisitableServices = preload("res://valdoria_services.gd")
 
 var states := {}   # quest_id -> {"status": String, "kills": int}
 
@@ -14,6 +15,11 @@ var states := {}   # quest_id -> {"status": String, "kills": int}
 # Todas las definiciones (Valdoria + data.json; data.json gana si hay colisión de id).
 static func all_defs() -> Dictionary:
     var out := {}
+    var svc_q: Dictionary = VisitableServices.quests()
+    for id in svc_q.keys():
+        var ds = svc_q[id]
+        if ds is Dictionary:
+            out[str(id)] = ds
     var local_q: Dictionary = Neighbors.quests()
     for id in local_q.keys():
         var d = local_q[id]
@@ -31,7 +37,10 @@ static func def_of(id: String) -> Dictionary:
     var d: Dictionary = GameData.quest(id)
     if not d.is_empty():
         return d
-    return Neighbors.quest(id)
+    d = Neighbors.quest(id)
+    if not d.is_empty():
+        return d
+    return VisitableServices.quest(id)
 
 
 func status(id: String) -> String:

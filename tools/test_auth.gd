@@ -153,7 +153,7 @@ func run_local_tests(local_dir: String) -> void:
 
     # --- esquema y registro válido ---
     var ini: Dictionary = AuthStore.initialize()
-    check(bool(ini.get("ok", false)) and int(ini.get("version", 0)) == 3 and AuthStore.latest_schema_version() == 3, "initialize crea el esquema v3 y schema_version")
+    check(bool(ini.get("ok", false)) and int(ini.get("version", 0)) == 4 and AuthStore.latest_schema_version() == 4, "initialize crea el esquema v4 y schema_version")
     var tab0: Dictionary = GameDB.load_tables(SaveGame.db_path())["tables"]
     var col_ok := true
     for need in ["accounts", "characters", "security_log", "schema_version", "legacy_accounts", "character_unlocks"]:
@@ -176,7 +176,7 @@ func run_local_tests(local_dir: String) -> void:
     var vers: Array = []
     for r in tab0.get("schema_version", []):
         vers.append(int(r.get("version", 0)))
-    check(vers.has(1) and vers.has(2) and vers.has(3), "schema_version guarda las migraciones numeradas (%s)" % str(vers))
+    check(vers.has(1) and vers.has(2) and vers.has(3) and vers.has(4), "schema_version guarda las migraciones numeradas (%s)" % str(vers))
 
     var reg: Dictionary = AuthStore.register("Heroe_1", "ClaveSegura1", "10.1.0.1")
     var rk1 := str(reg.get("recovery_key", ""))
@@ -332,12 +332,12 @@ func run_local_tests(local_dir: String) -> void:
     check(SqliteStore.write_file(legacy_path, GameDB.LEGACY_V2_SCHEMA, legacy_tables), "base antigua v1 (6 tablas) creada para la migración")
     SaveGame.override_dir = legacy_dir
     var mig: Dictionary = AuthStore.initialize()
-    check(bool(mig.get("ok", false)) and bool(mig.get("migrated", false)) and AuthStore.latest_schema_version() == 3, "migración numerada hasta v3 aplicada al abrir la base antigua")
+    check(bool(mig.get("ok", false)) and bool(mig.get("migrated", false)) and AuthStore.latest_schema_version() == 4, "migración numerada hasta v4 aplicada al abrir la base antigua")
     var mt: Dictionary = GameDB.load_tables(legacy_path)["tables"]
     var mv: Array = []
     for r in mt.get("schema_version", []):
         mv.append(int(r.get("version", 0)))
-    check(mv.has(1) and mv.has(2) and mv.has(3) and mt.has("accounts") and mt.has("characters") and mt.has("security_log") and mt.has("character_unlocks"), "schema_version con v1, v2 y v3 y tablas nuevas tras migrar")
+    check(mv.has(1) and mv.has(2) and mv.has(3) and mv.has(4) and mt.has("accounts") and mt.has("characters") and mt.has("security_log") and mt.has("character_unlocks") and mt.has("profile_unlocks"), "schema_version con v1..v4 y tablas nuevas tras migrar")
     check(GameDB.find_row(mt, "legacy_accounts", {"account": "viejo_1"}).size() > 0 and (mt["accounts"] as Array).is_empty(), "cuenta antigua archivada en legacy_accounts")
     var old_prof: Dictionary = SaveGame.read("acc_viejo_1")
     check(int(old_prof.get("level", 0)) == 5 and int(old_prof.get("aureus", 0)) == 33 and (old_prof.get("inventory", []) as Array).size() == 1 and str(old_prof.get("equipped", {}).get("mano_derecha", "")) == "espada_hierro", "perfil, inventario y equipo antiguos sobreviven a la migración")
@@ -495,7 +495,7 @@ func run_verify() -> bool:
     SaveGame.override_dir = server_dir
     SaveGame.disabled = false
     AuthStore.reset_runtime_limits()
-    check(AuthStore.latest_schema_version() == 3, "R: esquema v3 persiste en un proceso nuevo")
+    check(AuthStore.latest_schema_version() == 4, "R: esquema v4 persiste en un proceso nuevo")
     var row: Dictionary = AuthStore.get_account_by_username("red_uno")
     check(not row.is_empty() and int(row.get("iterations", 0)) >= 20000 and str(row.get("password_hash", "")).length() == 64, "R: cuenta red_uno leída desde disco tras reiniciar")
     var t0 := Time.get_ticks_msec()

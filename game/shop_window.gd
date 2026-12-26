@@ -98,6 +98,8 @@ func _process(delta: float) -> void:
 # ---------- datos ----------
 
 func shop_def() -> Dictionary:
+    if game != null and game.has_method("shop_def"):
+        return game.shop_def(shop_id)
     return GameData.shop(shop_id)
 
 

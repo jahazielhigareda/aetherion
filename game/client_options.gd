@@ -278,3 +278,15 @@ static func apply_quality(rig) -> void:
     var q := clampi(int(data.get("hd2d_quality", 2)), 0, 2)
     rig.blur = [0.02, 0.04, 0.06][q]
     rig.depth_enabled = q >= 1
+    # Calidad Baja (0): sin sombras solares, sin SSAO/glow, sin MSAA y render 3D a media
+    # resolución (el HUD se dibuja a resolución completa). Media (1): 0,75 y sin MSAA.
+    if rig.sun != null:
+        rig.sun.shadow_enabled = q >= 1
+    if rig.env != null:
+        rig.env.ssao_enabled = q >= 1
+        rig.env.glow_enabled = q >= 1
+    if rig.camera != null:
+        var vp: Viewport = rig.camera.get_viewport()
+        if vp != null:
+            vp.msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+            vp.scaling_3d_scale = [0.5, 0.75, 1.0][q]
