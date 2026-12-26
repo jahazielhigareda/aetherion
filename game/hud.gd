@@ -7,11 +7,14 @@ const TEX_RIBBON = preload("res://assets/ui/ribbon.png")
 const TEX_BAR_BG = preload("res://assets/ui/bar_bg.png")
 const TEX_BAR_FILL = preload("res://assets/ui/bar_fill.png")
 const Texts = preload("res://texts.gd")
+const Neighbors = preload("res://neighbors.gd")
 
 const TUTORIAL_CARD := Rect2(18.0, 186.0, 356.0, 176.0)
 const TUTORIAL_DEMO := Rect2(18.0, 374.0, 356.0, 232.0)
 const AMBER_CARD := Rect2(18.0, 486.0, 356.0, 108.0)
 const TOUR_PANEL := Rect2(170.0, 54.0, 940.0, 612.0)
+const MINIMAP_W := 276.0
+const MINIMAP_H := 244.0
 const TOUR_STAGE := Rect2(214.0, 150.0, 852.0, 296.0)
 const BOND_COLORS := [Color("f4d696"), Color("8fe08a"), Color("ff8a5c"), Color("7cc4ff"), Color("c9a2ff"), Color("9ce8ec"), Color("8a7a9c")]
 const C_CREAM := Color("f2e6c8")
@@ -43,6 +46,19 @@ var tutorial_tour_hover := ""
 var amber_card_visible := false
 var amber_tip := ""
 var amber_pointer: Dictionary = {}
+# Fase D: minimapa de Valdoria (estado ya sincronizado del anfitrión).
+var minimap_visible := false
+var minimap_icons: Array = []
+var minimap_player := Vector2.ZERO
+var minimap_dir := Vector2(0.0, 1.0)
+# Fase E: minimapa de la ciudad rehecha (8 barrios, canal, puentes, portales y 25 casas visitables).
+var minimap_new := false
+var minimap_bounds_override := Rect2()
+var minimap_city: Dictionary = {}
+var minimap_district_name := ""
+var _static_vp: SubViewport = null
+var _static_layer: Control = null
+var _static_key := ""
 
 var font: Font
 var sb_frame: StyleBoxTexture
@@ -124,117 +140,282 @@ func wrap_lines(lines: Array, width: float, size: int) -> Array:
     return out
 
 
-func draw_divider(x: float, y: float, w: float) -> void:
-    var mid := x + w * 0.5
-    draw_line(Vector2(x, y), Vector2(mid - 10, y), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.8), 1.0)
-    draw_line(Vector2(mid + 10, y), Vector2(x + w, y), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.8), 1.0)
-    draw_rect(Rect2(mid - 3, y - 3, 6, 6), C_GOLD)
-    draw_rect(Rect2(mid - 1, y - 1, 2, 2), C_GOLD_XL)
-
-
 func _draw() -> void:
     if combat == null:
         return
     var W := size.x
     var H := size.y
-    draw_status_card()
-    draw_env_panel(W)
+    _draw_static(W, H)
+    if minimap_visible:
+        if minimap_new:
+            _draw_map_player(minimap_player_screen(W, H), minimap_dir)
+            draw_rect(minimap_map_rect(W, H), Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.6), false, 1.2)
+        else:
+            draw_minimap(W, H)
     draw_toast(W, H)
     draw_hint(W, H)
     draw_tutorial()
     draw_tutorial_demo()
     draw_tutorial_pointer()
     draw_amber_pointer()
-    draw_amber_helper()
     draw_footer(W, H)
     draw_tutorial_tour()
 
 
-# ---------- tarjeta de estado (arriba izquierda) ----------
+# ---------- capa estatica cacheada (hud_static.gd en un SubViewport UPDATE_ONCE) ----------
+# Tarjeta de estado, panel de ambiente, tarjeta de Ambar, ayuda y minimapa se dibujan una
+# sola vez en una textura que solo se renueva cuando cambia su contenido; _draw() pinta esa
+# textura (1 llamada) y encima lo animado.
 
-func draw_status_card() -> void:
-    var card := Rect2(18, 14, 356, 160)
-    draw_style_box(sb_frame, card)
-    var cx := card.position.x + 22
-    var cy := card.position.y + 16
-
-    draw_icon("icon_sword", Vector2(card.position.x + 26, cy + 2), 16)
-    text_left(title.to_upper(), cx + 22, cy, 19, C_GOLD_L, 4)
-    if combat.state != 0:
-        var st_txt := "DERRIBADO"
-        if combat.state == 2:
+func _static_data(W: float, H: float) -> Dictionary:
+    var hp_max := maxf(float(combat.hp_max), 1.0)
+    var state := int(combat.state)
+    var st_txt := ""
+    if state != 0:
+        st_txt = "DERRIBADO"
+        if state == 2:
             st_txt = "MUERTO · %.1f s" % maxf(0.0, float(combat.state_t))
-        elif combat.state == 3:
+        elif state == 3:
             st_txt = "REAPARECIENDO"
-        text_right(st_txt, card.position.x + card.size.x - 22, cy + 4, 12, Color("ff8a72"), 4)
-    elif combat.protect_t > 0.0:
-        text_right("PROTEGIDO %.1f s" % float(combat.protect_t), card.position.x + card.size.x - 22, cy + 4, 11, C_TEAL, 4)
-    cy += 28
-
-    # barra de PV
-    draw_icon("icon_heart", Vector2(cx - 2, cy), 32)
-    var bar_rect := Rect2(cx + 38, cy + 8, 194, 22)
-    draw_style_box(sb_bar_bg, bar_rect)
-    var ratio := clampf(float(combat.hp) / maxf(float(combat.hp_max), 1.0), 0.0, 1.0)
-    if ratio > 0.0:
-        var fw := maxf(10.0, (bar_rect.size.x - 10.0) * ratio)
-        draw_style_box(sb_bar_fill, Rect2(bar_rect.position.x + 5, bar_rect.position.y + 5, fw, 12))
-    var hp_txt := "%d / %d" % [int(ceil(combat.hp)), int(combat.hp_max)]
-    text_right(hp_txt, card.position.x + card.size.x - 22, cy + 12, 15, C_CREAM, 4)
-    cy += 38
-
-    # ataque, defensa y monedero Aureus
-    draw_icon("icon_sword", Vector2(cx, cy), 16)
-    text_left("Ataque %d" % int(combat.atk), cx + 20, cy, 14, C_CREAM, 4)
-    draw_icon("icon_shield", Vector2(cx + 128, cy), 16)
-    text_left("Defensa %d" % int(combat.def), cx + 148, cy, 14, C_CREAM, 4)
-    draw_icon("icon_aureus", Vector2(cx + 262, cy + 1), 16)
-    text_right(str(int(combat.aureus)), card.position.x + card.size.x - 22, cy + 1, 14, C_GOLD_L, 4)
-
-    # nivel y experiencia (Fase 4)
-    cy += 24
-    text_left("Nivel %d" % int(combat.level), cx, cy, 13, C_GOLD_L, 4)
+    var prot := 0.0
+    if state == 0 and float(combat.protect_t) > 0.0:
+        prot = snappedf(float(combat.protect_t), 0.1)
     var xp_next: int = int(combat.xp_to_next())
-    var xp_label := "NIVEL MÁXIMO" if xp_next <= 0 else "XP %d / %d" % [int(combat.xp), xp_next]
-    text_right(xp_label, card.position.x + card.size.x - 22, cy, 12, C_CREAM, 4)
-    var xbar := Rect2(cx, cy + 20.0, card.size.x - 44.0, 18.0)
-    draw_style_box(sb_bar_bg, xbar)
-    if xp_next > 0:
-        var xr := clampf(float(combat.xp) / float(xp_next), 0.0, 1.0)
-        if xr > 0.0:
-            draw_style_box(sb_bar_fill, Rect2(xbar.position.x + 5.0, xbar.position.y + 5.0, maxf(8.0, (xbar.size.x - 10.0) * xr), 8.0))
+    var mm_on := minimap_visible and minimap_new
+    var d := {
+        "W": W, "H": H,
+        "title": title.to_upper(),
+        "state": state, "st_txt": st_txt, "prot": prot,
+        "hp_txt": "%d / %d" % [int(ceil(combat.hp)), int(combat.hp_max)],
+        "ratio_hp": snappedf(clampf(float(combat.hp) / hp_max, 0.0, 1.0), 0.002),
+        "atk": int(combat.atk), "def": int(combat.def), "aureus": int(combat.aureus),
+        "level": int(combat.level), "xp": float(int(combat.xp)), "xp_next": xp_next,
+        "xp_ratio": snappedf(clampf(float(combat.xp) / float(maxi(xp_next, 1)), 0.0, 1.0), 0.002) if xp_next > 0 else 0.0,
+        "env_title": env_title, "env_lines": env_lines.duplicate(), "look_lines": look_lines.duplicate(),
+        "debug_line": debug_line, "controls": controls.duplicate(),
+        "amber_on": amber_card_visible and amber_tip != "", "amber_tip": amber_tip if amber_card_visible else "",
+        "mm_on": mm_on,
+    }
+    if mm_on:
+        d["mm_panel"] = minimap_panel_rect(W, H)
+        d["mm_rect"] = minimap_map_rect(W, H)
+        d["mm_bounds"] = _minimap_bounds()
+        d["mm_city_hash"] = hash(minimap_city)
+        d["mm_district"] = minimap_district_name
+    return d
 
 
-# ---------- panel de ambiente (arriba derecha) ----------
+func _draw_static(W: float, H: float) -> void:
+    var d := _static_data(W, H)
+    var px := Vector2i(maxi(1, int(round(W))), maxi(1, int(round(H))))
+    var key := "%d,%d|%s" % [px.x, px.y, str(d)]
+    if key != _static_key or _static_vp == null or _static_vp.size != px:
+        if bool(d.get("mm_on", false)):
+            d["mm_city"] = minimap_city
+        _static_update(d, key, px)
+    if _static_vp != null:
+        draw_texture_rect(_static_vp.get_texture(), Rect2(Vector2.ZERO, Vector2(px)), false)
 
-func draw_env_panel(W: float) -> void:
-    var pw := 372.0
-    var content_w := pw - 44.0
-    var env_wrap := wrap_lines(env_lines, content_w, 13)
-    var look_wrap := wrap_lines(look_lines, content_w, 13)
-    var ph := 14.0 + 26.0 + env_wrap.size() * 18.0 + 22.0 + look_wrap.size() * 18.0
-    if debug_line != "":
-        ph += 26.0
-    ph += 14.0
-    var rect := Rect2(W - 18.0 - pw, 14, pw, ph)
-    draw_style_box(sb_frame, rect)
-    var cx := rect.position.x + 22
-    var cy := rect.position.y + 14
-    draw_icon("icon_clock", Vector2(cx, cy + 2), 16)
-    text_left(env_title, cx + 22, cy, 17, C_GOLD_L, 4)
-    cy += 26
-    for line in env_wrap:
-        text_left(line, cx, cy, 13, C_CREAM, 3)
-        cy += 18.0
-    cy += 6.0
-    draw_divider(cx, cy + 4, content_w)
-    cy += 16.0
-    for line in look_wrap:
-        text_left(line, cx, cy, 13, C_MUTED, 3)
-        cy += 18.0
-    if debug_line != "":
-        cy += 4.0
-        text_left(debug_line, cx, cy, 12, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.7), 3)
+
+func _static_update(d: Dictionary, key: String, px: Vector2i) -> void:
+    if _static_vp == null:
+        var layer_script = load("res://hud_static.gd")
+        _static_vp = SubViewport.new()
+        _static_vp.transparent_bg = true
+        _static_vp.disable_3d = true
+        _static_vp.gui_disable_input = true
+        _static_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+        _static_layer = layer_script.new()
+        _static_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        _static_layer.set("host", self)
+        _static_vp.add_child(_static_layer)
+        add_child(_static_vp)
+    if _static_vp.size != px:
+        _static_vp.size = px
+    _static_layer.size = Vector2(px)
+    _static_layer.call("setup", d)
+    _static_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+    _static_key = key
+
+
+
+
+
+# ---------- minimapa de Valdoria (Fase D) ----------
+
+func minimap_panel_rect(W: float, H: float) -> Rect2:
+    return Rect2(W - 18.0 - MINIMAP_W, H - 122.0 - MINIMAP_H, MINIMAP_W, MINIMAP_H)
+
+
+func _minimap_bounds() -> Rect2:
+    if minimap_bounds_override.size.x > 0.0 and minimap_bounds_override.size.y > 0.0:
+        return minimap_bounds_override
+    return Neighbors.minimap_bounds_rect()
+
+
+func _map_hex(hex: String, fallback: Color) -> Color:
+    var t := hex.strip_edges()
+    if t.begins_with("#"):
+        t = t.substr(1)
+    if t.length() == 6:
+        return Color(t)
+    return fallback
+
+
+func minimap_map_rect(W: float, H: float) -> Rect2:
+    var pr := minimap_panel_rect(W, H)
+    var inner := Rect2(pr.position.x + 14.0, pr.position.y + 34.0, MINIMAP_W - 28.0, 178.0)
+    # Ajusta el mapa a la proporción de la ciudad (sin deformarla) y lo centra.
+    var b: Rect2 = _minimap_bounds()
+    if b.size.x > 0.0 and b.size.y > 0.0:
+        var sc: float = minf(inner.size.x / b.size.x, inner.size.y / b.size.y)
+        var sz := Vector2(b.size.x * sc, b.size.y * sc)
+        return Rect2(inner.position + (inner.size - sz) * 0.5, sz)
+    return inner
+
+
+# Convierte coordenadas del mundo (x, z) a píxeles del mapa, con recorte a los límites.
+func minimap_world_to_screen(world_pos: Vector2, W: float, H: float) -> Vector2:
+    var b: Rect2 = _minimap_bounds()
+    var mr := minimap_map_rect(W, H)
+    if b.size.x <= 0.0 or b.size.y <= 0.0:
+        return mr.position
+    var u := clampf((world_pos.x - b.position.x) / b.size.x, 0.0, 1.0)
+    var v := clampf((world_pos.y - b.position.y) / b.size.y, 0.0, 1.0)
+    return Vector2(mr.position.x + u * mr.size.x, mr.position.y + v * mr.size.y)
+
+
+func minimap_world_rect_to_screen(wr: Rect2, W: float, H: float) -> Rect2:
+    var a := minimap_world_to_screen(wr.position, W, H)
+    var b := minimap_world_to_screen(wr.end, W, H)
+    return Rect2(a, b - a)
+
+
+func minimap_player_screen(W: float, H: float) -> Vector2:
+    var b: Rect2 = _minimap_bounds()
+    var p := Vector2(clampf(minimap_player.x, b.position.x, b.end.x), clampf(minimap_player.y, b.position.y, b.end.y))
+    return minimap_world_to_screen(p, W, H)
+
+
+func _world_rect2(v) -> Rect2:
+    if not (v is Array) or v.size() < 4:
+        return Rect2()
+    return Rect2(float(v[0]), float(v[1]), float(v[2]) - float(v[0]), float(v[3]) - float(v[1]))
+
+
+func _draw_map_diamond(c: Vector2, rad: float, col: Color) -> void:
+    var d := rad + 2.0
+    draw_colored_polygon(PackedVector2Array([c + Vector2(0.0, -d), c + Vector2(d, 0.0), c + Vector2(0.0, d), c + Vector2(-d, 0.0)]), C_OUTLINE)
+    draw_colored_polygon(PackedVector2Array([c + Vector2(0.0, -rad), c + Vector2(rad, 0.0), c + Vector2(0.0, rad), c + Vector2(-rad, 0.0)]), col)
+    var q := rad * 0.42
+    draw_colored_polygon(PackedVector2Array([c + Vector2(0.0, -q), c + Vector2(q, 0.0), c + Vector2(0.0, q), c + Vector2(-q, 0.0)]), Color(C_OUTLINE.r, C_OUTLINE.g, C_OUTLINE.b, 0.45))
+
+
+func _draw_map_dot(c: Vector2, rad: float, col: Color) -> void:
+    draw_circle(c, rad + 1.8, C_OUTLINE)
+    draw_circle(c, rad, col)
+    draw_circle(c + Vector2(-rad * 0.3, -rad * 0.3), maxf(0.8, rad * 0.28), Color(1.0, 1.0, 1.0, 0.55))
+
+
+func _draw_map_house(c: Vector2, col: Color, mission: bool) -> void:
+    if mission:
+        _draw_map_diamond(c, 4.8, col)
+    else:
+        _draw_map_dot(c, 3.7, col)
+
+
+func _draw_map_player(c: Vector2, dir: Vector2) -> void:
+    var d := dir.normalized() if dir.length() > 0.01 else Vector2(0.0, 1.0)
+    var perp := Vector2(-d.y, d.x)
+    var tip := c + d * 8.5
+    var back := c - d * 4.5
+    draw_colored_polygon(PackedVector2Array([tip + d * 2.5, back + perp * 6.0 - d * 2.0, back - perp * 6.0 - d * 2.0]), C_OUTLINE)
+    draw_colored_polygon(PackedVector2Array([tip, back + perp * 4.2, back - perp * 4.2]), C_TEAL)
+    draw_circle(c, 1.8, C_GOLD_XL)
+
+
+func draw_minimap(W: float, H: float) -> void:
+    if not minimap_visible:
+        return
+    var panel := minimap_panel_rect(W, H)
+    draw_style_box(sb_frame, panel)
+    text_left(Texts.t("minimap.title"), panel.position.x + 18.0, panel.position.y + 8.0, 13, C_GOLD_L, 3)
+    text_right(Texts.t("minimap.hint"), panel.end.x - 18.0, panel.position.y + 10.0, 10, C_MUTED, 2)
+    var mr := minimap_map_rect(W, H)
+    draw_rect(mr.grow(2.0), C_OUTLINE)
+    draw_rect(mr, Color("18241f"))
+    var city: Dictionary = Neighbors.city()
+    var streets = city.get("streets", [])
+    if streets is Array:
+        for s in streets:
+            if s is Dictionary:
+                var sr := _world_rect2(s.get("rect", []))
+                if sr.size.x > 0.0 and sr.size.y > 0.0:
+                    draw_rect(minimap_world_rect_to_screen(sr, W, H), Color("6a604f"))
+    var plazas = city.get("plazas", [])
+    if plazas is Array:
+        for pz in plazas:
+            if pz is Dictionary:
+                var pzr := _world_rect2(pz.get("rect", []))
+                if pzr.size.x > 0.0 and pzr.size.y > 0.0:
+                    draw_rect(minimap_world_rect_to_screen(pzr, W, H), Color("8a7d64"))
+    # Huellas de las casas
+    for hid in Neighbors.houses().keys():
+        var hv: Dictionary = Neighbors.house(str(hid))
+        var center = hv.get("center", [])
+        var sz = hv.get("size", [])
+        if center is Array and center.size() >= 2 and sz is Array and sz.size() >= 2:
+            var c := Vector2(float(center[0]), float(center[1]))
+            var half := Vector2(float(sz[0]) * 0.5, float(sz[1]) * 0.5)
+            var fr := minimap_world_rect_to_screen(Rect2(c - half, half * 2.0), W, H)
+            draw_rect(fr, Color("222c39"))
+            draw_rect(fr, Color(0.42, 0.50, 0.60, 0.35), false, 1.0)
+    # Palacio de Valdoria: huella destacada en el bloque noroeste (según los datos).
+    var pal_world := Neighbors.palace_rect()
+    if pal_world.size.x > 0.0 and pal_world.size.y > 0.0:
+        var pal_rect := minimap_world_rect_to_screen(pal_world, W, H)
+        draw_rect(pal_rect, Color("3a2b22"))
+        draw_rect(pal_rect, Color("d9b56a"), false, 1.0)
+    var river := Neighbors.river_rect()
+    if river.size.x > 0.0 and river.size.y > 0.0:
+        draw_rect(minimap_world_rect_to_screen(river, W, H), Color("2b5f80"))
+    var bridge := Neighbors.bridge_rect()
+    if bridge.size.x > 0.0 and bridge.size.y > 0.0:
+        draw_rect(minimap_world_rect_to_screen(bridge, W, H), Color("b98b4e"))
+    # Iconos del estado autoritativo: casas (diamante misión, círculo charla), NPC fuera y puerta.
+    for entry in minimap_icons:
+        if not (entry is Dictionary):
+            continue
+        var pos = entry.get("pos", [])
+        if not (pos is Array) or pos.size() < 2:
+            continue
+        var p := minimap_world_to_screen(Vector2(float(pos[0]), float(pos[1])), W, H)
+        var etype := str(entry.get("type", ""))
+        var col: Color = entry.get("color", C_MUTED) if entry.get("color") is Color else C_MUTED
+        if etype == "house":
+            _draw_map_house(p, col, str(entry.get("kind", "")) == "quest")
+        elif etype == "npc":
+            _draw_map_dot(p, 2.5, col)
+        elif etype == "gate":
+            _draw_map_diamond(p, 4.2, col)
+    _draw_map_player(minimap_player_screen(W, H), minimap_dir)
+    draw_rect(mr, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.6), false, 1.2)
+    text_left(Texts.t("minimap.north"), mr.position.x + 5.0, mr.position.y + 3.0, 10, C_GOLD_XL, 2)
+    # Leyenda
+    var ly := panel.position.y + 216.0
+    var lx := panel.position.x + 18.0
+    _draw_map_diamond(Vector2(lx + 5.0, ly + 6.0), 3.6, C_GOLD_L)
+    lx += 14.0
+    lx += text_left(Texts.t("minimap.legend_quest"), lx, ly, 10, C_MUTED, 0) + 9.0
+    _draw_map_dot(Vector2(lx + 4.0, ly + 6.0), 3.0, C_CREAM)
+    lx += 12.0
+    lx += text_left(Texts.t("minimap.legend_talk"), lx, ly, 10, C_MUTED, 0) + 9.0
+    _draw_map_dot(Vector2(lx + 4.0, ly + 6.0), 2.5, Color("ffd27a"))
+    lx += 10.0
+    lx += text_left(Texts.t("minimap.legend_npc"), lx, ly, 10, C_MUTED, 0) + 9.0
+    draw_colored_polygon(PackedVector2Array([Vector2(lx + 5.0, ly + 1.0), Vector2(lx + 9.0, ly + 10.0), Vector2(lx + 1.0, ly + 10.0)]), C_TEAL)
+    lx += 13.0
+    text_left(Texts.t("minimap.legend_you"), lx, ly, 10, C_MUTED, 0)
 
 
 # ---------- aviso emergente (abajo al centro) ----------
@@ -262,6 +443,15 @@ func draw_hint(W: float, H: float) -> void:
     var r := Rect2((W - tw - 56.0) * 0.5, H - 176.0, tw + 56.0, 48.0)
     draw_style_box(sb_frame, r)
     text_center(near_hint, W * 0.5, r.position.y + 15.0, tsize, C_GOLD_XL, 3)
+
+
+# ---------- ayuda de teclas (abajo izquierda) ----------
+
+func draw_footer(W: float, H: float) -> void:
+    var y := H - 30.0 - 18.0 * float(controls.size())
+    for line in controls:
+        text_left(line, 22, y, 12, Color(C_CREAM.r, C_CREAM.g, C_CREAM.b, 0.86), 4)
+        y += 18.0
 
 
 # ---------- tutorial guiado (Fase E) ----------
@@ -307,15 +497,6 @@ func draw_tutorial() -> void:
     draw_rect(sr, Color(0.13, 0.19, 0.28, 0.92) if tutorial_skip_hover else Color(0.09, 0.13, 0.20, 0.82))
     draw_rect(sr, Color(C_GOLD_L.r, C_GOLD_L.g, C_GOLD_L.b, 0.95) if tutorial_skip_hover else Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.55), false, 1.0)
     text_center(Texts.t("tutorial.skip"), sr.position.x + sr.size.x * 0.5, sr.position.y + 5.0, 11, C_GOLD_XL if tutorial_skip_hover else C_MUTED, 2)
-
-
-# ---------- ayuda de teclas (abajo izquierda) ----------
-
-func draw_footer(W: float, H: float) -> void:
-    var y := H - 30.0 - 18.0 * float(controls.size())
-    for line in controls:
-        text_left(line, 22, y, 12, Color(C_CREAM.r, C_CREAM.g, C_CREAM.b, 0.86), 4)
-        y += 18.0
 
 
 # ---------- Fase E: ayudas visuales del tutorial ----------
@@ -640,50 +821,6 @@ func draw_tutorial_pointer() -> void:
 
 
 # ---------- Ámbar: compañero guía local ----------
-
-func draw_amber_badge(c: Vector2, r: float = 25.0) -> void:
-    var now := Time.get_ticks_msec() * 0.001
-    var orange := Color("f08a2e")
-    var orange_d := Color("c96a1e")
-    var cream := Color("ffe9c4")
-    var ear_in := Color("3a1c10")
-    draw_circle(c, r + 5.0, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.14 + 0.05 * sin(now * 2.5)))
-    draw_circle(c, r + 2.0, C_OUTLINE)
-    draw_circle(c, r, Color(0.11, 0.075, 0.05, 0.98))
-    draw_arc(c, r, 0.0, TAU, 32, C_GOLD, 2.0, true)
-    # Orejas
-    draw_colored_polygon(PackedVector2Array([c + Vector2(-16.0, -13.0), c + Vector2(-13.0, -22.0), c + Vector2(-5.0, -15.0)]), orange)
-    draw_colored_polygon(PackedVector2Array([c + Vector2(16.0, -13.0), c + Vector2(13.0, -22.0), c + Vector2(5.0, -15.0)]), orange)
-    draw_colored_polygon(PackedVector2Array([c + Vector2(-12.5, -15.0), c + Vector2(-11.5, -19.5), c + Vector2(-8.0, -15.5)]), ear_in)
-    draw_colored_polygon(PackedVector2Array([c + Vector2(12.5, -15.0), c + Vector2(11.5, -19.5), c + Vector2(8.0, -15.5)]), ear_in)
-    # Cara
-    draw_colored_polygon(PackedVector2Array([c + Vector2(-18.0, -12.0), c + Vector2(18.0, -12.0), c + Vector2(15.0, 3.0), c + Vector2(8.0, 11.0), c + Vector2(0.0, 16.0), c + Vector2(-8.0, 11.0), c + Vector2(-15.0, 3.0)]), orange)
-    draw_colored_polygon(PackedVector2Array([c + Vector2(-15.0, 2.0), c + Vector2(-8.0, 5.0), c + Vector2(-8.0, 11.0), c + Vector2(-15.0, 3.0)]), orange_d)
-    draw_colored_polygon(PackedVector2Array([c + Vector2(15.0, 2.0), c + Vector2(8.0, 5.0), c + Vector2(8.0, 11.0), c + Vector2(15.0, 3.0)]), orange_d)
-    # Hocico y mejillas
-    draw_colored_polygon(PackedVector2Array([c + Vector2(-10.0, 5.0), c + Vector2(10.0, 5.0), c + Vector2(0.0, 16.0)]), cream)
-    # Ojos y nariz
-    draw_circle(c + Vector2(-7.0, -3.0), 2.2, C_OUTLINE)
-    draw_circle(c + Vector2(7.0, -3.0), 2.2, C_OUTLINE)
-    draw_circle(c + Vector2(-6.2, -3.8), 0.7, C_GOLD_XL)
-    draw_circle(c + Vector2(7.8, -3.8), 0.7, C_GOLD_XL)
-    draw_circle(c + Vector2(0.0, 10.5), 2.7, C_OUTLINE)
-
-
-func draw_amber_helper() -> void:
-    if not amber_card_visible or amber_tip == "":
-        return
-    var card := AMBER_CARD
-    draw_style_box(sb_frame, card)
-    draw_amber_badge(Vector2(card.position.x + 44.0, card.position.y + 58.0), 25.0)
-    var cx := card.position.x + 82.0
-    var cw := card.position.x + card.size.x - 18.0 - cx
-    text_left(Texts.t("amber.title").to_upper(), cx, card.position.y + 12.0, 11, C_GOLD_L, 3)
-    var cy := card.position.y + 31.0
-    for line in wrap_lines([amber_tip], cw, 13):
-        text_left(str(line), cx, cy, 13, C_CREAM, 3)
-        cy += 18.0
-
 
 func draw_amber_pointer() -> void:
     if amber_pointer.is_empty() or not amber_card_visible:

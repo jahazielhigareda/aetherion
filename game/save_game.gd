@@ -11,6 +11,7 @@ extends RefCounted
 
 const Combat = preload("res://combat.gd")
 const GameData = preload("res://game_data.gd")
+const Neighbors = preload("res://neighbors.gd")
 const GameDB = preload("res://game_db.gd")
 
 const VERSION := 1
@@ -235,6 +236,8 @@ static func _sanitize_quests(raw) -> Dictionary:
         return out
     for id in raw.keys():
         var def: Dictionary = GameData.quest(str(id))
+        if def.is_empty():
+            def = Neighbors.quest(str(id))
         if def.is_empty() or not (raw[id] is Dictionary):
             continue
         var e: Dictionary = raw[id]

@@ -105,6 +105,8 @@ func floor_at(x: float, z: float) -> float:
 
 func blocked(x: float, z: float, pad: float) -> bool:
     for b in world.solids:
+        if bool(b.get("disabled", false)):
+            continue
         if x >= b.x - pad and x <= b.X + pad and z >= b.z - pad and z <= b.Z + pad:
             return true
     return false

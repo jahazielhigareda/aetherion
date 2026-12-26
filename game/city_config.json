@@ -1,0 +1,2651 @@
+{
+ "version": 1,
+ "name": "Valdoria rehecha",
+ "seed": 20261225,
+ "city": {
+  "x0": -150,
+  "z0": -286,
+  "x1": 150,
+  "z1": 14,
+  "block_size": 32,
+  "block_cols": 10,
+  "block_rows": 10
+ },
+ "preserved": {
+  "rect": [
+   -14,
+   -25,
+   14,
+   14
+  ],
+  "note": "Casco antiguo de world.json: Puerta Sur, Plaza de Alba, fuente, Escalera Norte, terraza y campanario"
+ },
+ "canal": {
+  "x0": -150,
+  "x1": 150,
+  "z0": -37,
+  "z1": -29,
+  "water_y": -1.1,
+  "bed_y": -1.6
+ },
+ "terraces": [
+  {
+   "id": "muelle_sur",
+   "layer": "Ribera",
+   "x0": -150,
+   "z0": -29,
+   "x1": 150,
+   "z1": -25,
+   "y": 0.0,
+   "exclude": []
+  },
+  {
+   "id": "viejo",
+   "layer": "Ribera",
+   "x0": -150,
+   "z0": -25,
+   "x1": 150,
+   "z1": 14,
+   "y": 1.0,
+   "exclude": [
+    [
+     -14,
+     -25,
+     14,
+     14
+    ]
+   ]
+  },
+  {
+   "id": "ribera",
+   "layer": "Ribera",
+   "x0": -150,
+   "z0": -60,
+   "x1": 150,
+   "z1": -37,
+   "y": 0.0,
+   "exclude": []
+  },
+  {
+   "id": "mercado",
+   "layer": "Ciudad baja",
+   "x0": -150,
+   "z0": -90,
+   "x1": 150,
+   "z1": -60,
+   "y": 3.6,
+   "exclude": []
+  },
+  {
+   "id": "oficios",
+   "layer": "Ciudad baja",
+   "x0": -150,
+   "z0": -118,
+   "x1": 150,
+   "z1": -90,
+   "y": 4.6,
+   "exclude": []
+  },
+  {
+   "id": "campanas_baja",
+   "layer": "Ciudad media",
+   "x0": -150,
+   "z0": -154,
+   "x1": 150,
+   "z1": -118,
+   "y": 7.6,
+   "exclude": []
+  },
+  {
+   "id": "campanas_alta",
+   "layer": "Ciudad media",
+   "x0": -150,
+   "z0": -192,
+   "x1": 150,
+   "z1": -154,
+   "y": 9.2,
+   "exclude": []
+  },
+  {
+   "id": "colina_1",
+   "layer": "Colina alta",
+   "x0": -150,
+   "z0": -228,
+   "x1": 150,
+   "z1": -192,
+   "y": 12.5,
+   "exclude": []
+  },
+  {
+   "id": "colina_2",
+   "layer": "Colina alta",
+   "x0": -150,
+   "z0": -258,
+   "x1": 150,
+   "z1": -228,
+   "y": 15.0,
+   "exclude": []
+  },
+  {
+   "id": "colina_3",
+   "layer": "Colina alta",
+   "x0": -150,
+   "z0": -286,
+   "x1": 150,
+   "z1": -258,
+   "y": 18.0,
+   "exclude": []
+  }
+ ],
+ "bridges": [
+  {
+   "id": "puente_mayor",
+   "x": 0.0,
+   "width": 8.0,
+   "z0": -37.0,
+   "z1": -29.0,
+   "rise": 0.45,
+   "kind": "piedra"
+  },
+  {
+   "id": "puente_oeste_lejos",
+   "x": -78.0,
+   "width": 4.4,
+   "z0": -37.0,
+   "z1": -29.0,
+   "rise": 0.3,
+   "kind": "piedra"
+  },
+  {
+   "id": "puente_oeste",
+   "x": -28.0,
+   "width": 4.4,
+   "z0": -37.0,
+   "z1": -29.0,
+   "rise": 0.3,
+   "kind": "madera"
+  },
+  {
+   "id": "puente_este",
+   "x": 28.0,
+   "width": 4.4,
+   "z0": -37.0,
+   "z1": -29.0,
+   "rise": 0.3,
+   "kind": "madera"
+  },
+  {
+   "id": "puente_este_lejos",
+   "x": 78.0,
+   "width": 4.4,
+   "z0": -37.0,
+   "z1": -29.0,
+   "rise": 0.3,
+   "kind": "piedra"
+  }
+ ],
+ "stairs": [
+  {
+   "id": "esc_canal_oeste_core",
+   "x0": -8.5,
+   "z0": -29,
+   "x1": -5.5,
+   "z1": -25,
+   "axis": "z",
+   "y0": 0.0,
+   "y1": 1.8,
+   "steps": 12
+  },
+  {
+   "id": "esc_canal_este_core",
+   "x0": 5.5,
+   "z0": -29,
+   "x1": 8.5,
+   "z1": -25,
+   "axis": "z",
+   "y0": 0.0,
+   "y1": 1.8,
+   "steps": 12
+  },
+  {
+   "id": "esc_muelle_oeste",
+   "x0": -20,
+   "z0": -29,
+   "x1": -17,
+   "z1": -25,
+   "axis": "z",
+   "y0": 0.0,
+   "y1": 1.0,
+   "steps": 7
+  },
+  {
+   "id": "esc_muelle_este",
+   "x0": 17,
+   "z0": -29,
+   "x1": 20,
+   "z1": -25,
+   "axis": "z",
+   "y0": 0.0,
+   "y1": 1.0,
+   "steps": 7
+  },
+  {
+   "id": "esc_plaza_oeste",
+   "x0": -17.4,
+   "z0": -2,
+   "x1": -14,
+   "z1": 2,
+   "axis": "x",
+   "y0": 1.0,
+   "y1": 0.0,
+   "steps": 7
+  },
+  {
+   "id": "esc_plaza_este",
+   "x0": 14,
+   "z0": -2,
+   "x1": 17.4,
+   "z1": 2,
+   "axis": "x",
+   "y0": 0.0,
+   "y1": 1.0,
+   "steps": 7
+  },
+  {
+   "id": "esc_ribera_mercado_eje",
+   "x0": -3,
+   "z0": -67.2,
+   "x1": 3,
+   "z1": -60,
+   "axis": "z",
+   "y0": 3.6,
+   "y1": 0.0,
+   "steps": 24
+  },
+  {
+   "id": "esc_ribera_mercado_oeste",
+   "x0": -11.6,
+   "z0": -67.2,
+   "x1": -8.6,
+   "z1": -60,
+   "axis": "z",
+   "y0": 3.6,
+   "y1": 0.0,
+   "steps": 24
+  },
+  {
+   "id": "esc_ribera_mercado_este",
+   "x0": 8.6,
+   "z0": -67.2,
+   "x1": 11.6,
+   "z1": -60,
+   "axis": "z",
+   "y0": 3.6,
+   "y1": 0.0,
+   "steps": 24
+  },
+  {
+   "id": "esc_mercado_oficios_eje",
+   "x0": -3,
+   "z0": -92.4,
+   "x1": 3,
+   "z1": -90,
+   "axis": "z",
+   "y0": 4.6,
+   "y1": 3.6,
+   "steps": 7
+  },
+  {
+   "id": "esc_oficios_campanas_eje",
+   "x0": -3,
+   "z0": -124,
+   "x1": 3,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6,
+   "steps": 20
+  },
+  {
+   "id": "esc_oficios_campanas_oeste",
+   "x0": -26,
+   "z0": -124,
+   "x1": -23,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6,
+   "steps": 20
+  },
+  {
+   "id": "esc_oficios_campanas_este",
+   "x0": 23,
+   "z0": -124,
+   "x1": 26,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6,
+   "steps": 20
+  },
+  {
+   "id": "esc_campanas_baja_alta_eje",
+   "x0": -3,
+   "z0": -157.2,
+   "x1": 3,
+   "z1": -154,
+   "axis": "z",
+   "y0": 9.2,
+   "y1": 7.6,
+   "steps": 11
+  },
+  {
+   "id": "esc_campanas_baja_alta_oeste",
+   "x0": -26,
+   "z0": -157.2,
+   "x1": -23,
+   "z1": -154,
+   "axis": "z",
+   "y0": 9.2,
+   "y1": 7.6,
+   "steps": 11
+  },
+  {
+   "id": "esc_campanas_baja_alta_este",
+   "x0": 23,
+   "z0": -157.2,
+   "x1": 26,
+   "z1": -154,
+   "axis": "z",
+   "y0": 9.2,
+   "y1": 7.6,
+   "steps": 11
+  },
+  {
+   "id": "esc_colina1_eje",
+   "x0": -3,
+   "z0": -198.6,
+   "x1": 3,
+   "z1": -192,
+   "axis": "z",
+   "y0": 12.5,
+   "y1": 9.2,
+   "steps": 22
+  },
+  {
+   "id": "esc_colina1_oeste",
+   "x0": -26,
+   "z0": -198.6,
+   "x1": -23,
+   "z1": -192,
+   "axis": "z",
+   "y0": 12.5,
+   "y1": 9.2,
+   "steps": 22
+  },
+  {
+   "id": "esc_colina1_este",
+   "x0": 23,
+   "z0": -198.6,
+   "x1": 26,
+   "z1": -192,
+   "axis": "z",
+   "y0": 12.5,
+   "y1": 9.2,
+   "steps": 22
+  },
+  {
+   "id": "esc_colina2_eje",
+   "x0": -3,
+   "z0": -233,
+   "x1": 3,
+   "z1": -228,
+   "axis": "z",
+   "y0": 15.0,
+   "y1": 12.5,
+   "steps": 17
+  },
+  {
+   "id": "esc_colina2_oeste",
+   "x0": -26,
+   "z0": -233,
+   "x1": -23,
+   "z1": -228,
+   "axis": "z",
+   "y0": 15.0,
+   "y1": 12.5,
+   "steps": 17
+  },
+  {
+   "id": "esc_colina2_este",
+   "x0": 23,
+   "z0": -233,
+   "x1": 26,
+   "z1": -228,
+   "axis": "z",
+   "y0": 15.0,
+   "y1": 12.5,
+   "steps": 17
+  },
+  {
+   "id": "esc_colina3_eje",
+   "x0": -3,
+   "z0": -264,
+   "x1": 3,
+   "z1": -258,
+   "axis": "z",
+   "y0": 18.0,
+   "y1": 15.0,
+   "steps": 20
+  },
+  {
+   "id": "esc_colina3_oeste",
+   "x0": -26,
+   "z0": -264,
+   "x1": -23,
+   "z1": -258,
+   "axis": "z",
+   "y0": 18.0,
+   "y1": 15.0,
+   "steps": 20
+  },
+  {
+   "id": "esc_colina3_este",
+   "x0": 23,
+   "z0": -264,
+   "x1": 26,
+   "z1": -258,
+   "axis": "z",
+   "y0": 18.0,
+   "y1": 15.0,
+   "steps": 20
+  }
+ ],
+ "ramps": [
+  {
+   "id": "rampa_mercado_oficios_oeste",
+   "x0": -6.6,
+   "z0": -100,
+   "x1": -4.0,
+   "z1": -90,
+   "axis": "z",
+   "y0": 4.6,
+   "y1": 3.6
+  },
+  {
+   "id": "rampa_mercado_oficios_este",
+   "x0": 4.0,
+   "z0": -100,
+   "x1": 6.6,
+   "z1": -90,
+   "axis": "z",
+   "y0": 4.6,
+   "y1": 3.6
+  },
+  {
+   "id": "rampa_oficios_campanas_sec56_oeste",
+   "x0": -57.6,
+   "z0": -148,
+   "x1": -54.4,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6
+  },
+  {
+   "id": "rampa_oficios_campanas_sec56_este",
+   "x0": 54.4,
+   "z0": -148,
+   "x1": 57.6,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6
+  },
+  {
+   "id": "rampa_oficios_campanas_sec96_oeste",
+   "x0": -97.6,
+   "z0": -148,
+   "x1": -94.4,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6
+  },
+  {
+   "id": "rampa_oficios_campanas_sec96_este",
+   "x0": 94.4,
+   "z0": -148,
+   "x1": 97.6,
+   "z1": -118,
+   "axis": "z",
+   "y0": 7.6,
+   "y1": 4.6
+  },
+  {
+   "id": "rampa_campanas_baja_alta_oeste",
+   "x0": -6.6,
+   "z0": -170,
+   "x1": -4.0,
+   "z1": -154,
+   "axis": "z",
+   "y0": 9.2,
+   "y1": 7.6
+  },
+  {
+   "id": "rampa_campanas_baja_alta_este",
+   "x0": 4.0,
+   "z0": -170,
+   "x1": 6.6,
+   "z1": -154,
+   "axis": "z",
+   "y0": 9.2,
+   "y1": 7.6
+  },
+  {
+   "id": "rampa_colina1_oeste",
+   "x0": -6.6,
+   "z0": -225,
+   "x1": -4.0,
+   "z1": -192,
+   "axis": "z",
+   "y0": 12.5,
+   "y1": 9.2
+  },
+  {
+   "id": "rampa_colina1_este",
+   "x0": 4.0,
+   "z0": -225,
+   "x1": 6.6,
+   "z1": -192,
+   "axis": "z",
+   "y0": 12.5,
+   "y1": 9.2
+  },
+  {
+   "id": "rampa_colina2_oeste",
+   "x0": -6.6,
+   "z0": -253,
+   "x1": -4.0,
+   "z1": -228,
+   "axis": "z",
+   "y0": 15.0,
+   "y1": 12.5
+  },
+  {
+   "id": "rampa_colina2_este",
+   "x0": 4.0,
+   "z0": -253,
+   "x1": 6.6,
+   "z1": -228,
+   "axis": "z",
+   "y0": 15.0,
+   "y1": 12.5
+  },
+  {
+   "id": "rampa_colina3_oeste",
+   "x0": -6.6,
+   "z0": -285,
+   "x1": -4.0,
+   "z1": -258,
+   "axis": "z",
+   "y0": 18.0,
+   "y1": 15.0
+  },
+  {
+   "id": "rampa_colina3_este",
+   "x0": 4.0,
+   "z0": -285,
+   "x1": 6.6,
+   "z1": -258,
+   "axis": "z",
+   "y0": 18.0,
+   "y1": 15.0
+  }
+ ],
+ "gates": [
+  {
+   "id": "puerta_norte",
+   "side": "north",
+   "x": 0.0,
+   "z": -286.0,
+   "width": 8.0,
+   "floor": 18.0
+  },
+  {
+   "id": "puerta_este",
+   "side": "east",
+   "x": 150.0,
+   "z": -78.0,
+   "width": 8.0,
+   "floor": 3.6
+  },
+  {
+   "id": "puerta_oeste",
+   "side": "west",
+   "x": -150.0,
+   "z": -78.0,
+   "width": 8.0,
+   "floor": 3.6
+  },
+  {
+   "id": "puerta_agua_este",
+   "side": "east",
+   "x": 150.0,
+   "z": -33.0,
+   "width": 8.0,
+   "floor": 0.0,
+   "water": true
+  },
+  {
+   "id": "puerta_agua_oeste",
+   "side": "west",
+   "x": -150.0,
+   "z": -33.0,
+   "width": 8.0,
+   "floor": 0.0,
+   "water": true
+  }
+ ],
+ "streets": [
+  {
+   "id": "calle_mayor",
+   "x0": -3,
+   "z0": -286,
+   "x1": 3,
+   "z1": -37,
+   "color": "#8d8a82"
+  },
+  {
+   "id": "paseo_canal_norte",
+   "x0": -150,
+   "z0": -39.8,
+   "x1": 150,
+   "z1": -37,
+   "color": "#8b8880"
+  },
+  {
+   "id": "paseo_canal_sur",
+   "x0": -150,
+   "z0": -29,
+   "x1": 150,
+   "z1": -27,
+   "color": "#8b8880"
+  },
+  {
+   "id": "calle_ribera",
+   "x0": -150,
+   "z0": -51.8,
+   "x1": 150,
+   "z1": -47.8,
+   "color": "#9a958b"
+  },
+  {
+   "id": "calle_mercado",
+   "x0": -132,
+   "z0": -79,
+   "x1": 132,
+   "z1": -74,
+   "color": "#b98a55"
+  },
+  {
+   "id": "calle_oficios",
+   "x0": -132,
+   "z0": -107,
+   "x1": 132,
+   "z1": -102,
+   "color": "#7f8b94"
+  },
+  {
+   "id": "calle_campanas_sur",
+   "x0": -132,
+   "z0": -148,
+   "x1": 132,
+   "z1": -144,
+   "color": "#d8c9a5"
+  },
+  {
+   "id": "calle_campanas_norte",
+   "x0": -132,
+   "z0": -177,
+   "x1": 132,
+   "z1": -173,
+   "color": "#cdbfb0"
+  },
+  {
+   "id": "callejon_campanas_sur_oeste",
+   "x0": -132,
+   "z0": -134.6,
+   "x1": -28,
+   "z1": -132.2,
+   "color": "#c9b79a"
+  },
+  {
+   "id": "callejon_campanas_sur_este",
+   "x0": 28,
+   "z0": -134.6,
+   "x1": 132,
+   "z1": -132.2,
+   "color": "#c9b79a"
+  },
+  {
+   "id": "calle_muralla_oeste",
+   "x0": -149.4,
+   "z0": -192,
+   "x1": -145.8,
+   "z1": -60,
+   "color": "#8a877f"
+  },
+  {
+   "id": "calle_muralla_este",
+   "x0": 145.8,
+   "z0": -192,
+   "x1": 149.4,
+   "z1": -60,
+   "color": "#8a877f"
+  },
+  {
+   "id": "calle_sec56_oeste",
+   "x0": -57.6,
+   "z0": -192,
+   "x1": -54.4,
+   "z1": -60,
+   "color": "#98938a"
+  },
+  {
+   "id": "calle_sec56_este",
+   "x0": 54.4,
+   "z0": -192,
+   "x1": 57.6,
+   "z1": -60,
+   "color": "#98938a"
+  },
+  {
+   "id": "calle_sec96_oeste",
+   "x0": -97.6,
+   "z0": -192,
+   "x1": -94.4,
+   "z1": -60,
+   "color": "#98938a"
+  },
+  {
+   "id": "calle_sec96_este",
+   "x0": 94.4,
+   "z0": -192,
+   "x1": 97.6,
+   "z1": -60,
+   "color": "#98938a"
+  },
+  {
+   "id": "calle_vieja_oeste",
+   "x0": -54,
+   "z0": -11,
+   "x1": -14,
+   "z1": -7,
+   "color": "#a09a8f"
+  },
+  {
+   "id": "calle_vieja_este",
+   "x0": 14,
+   "z0": -11,
+   "x1": 54,
+   "z1": -7,
+   "color": "#a09a8f"
+  },
+  {
+   "id": "calle_puerta_oeste",
+   "x0": -138,
+   "z0": -11,
+   "x1": -54,
+   "z1": -7,
+   "color": "#a09a8f"
+  },
+  {
+   "id": "calle_puerta_este",
+   "x0": 54,
+   "z0": -11,
+   "x1": 138,
+   "z1": -7,
+   "color": "#a09a8f"
+  },
+  {
+   "id": "calle_colina_sur",
+   "x0": -78,
+   "z0": -216,
+   "x1": 78,
+   "z1": -212.5,
+   "color": "#8c9a86"
+  },
+  {
+   "id": "calle_colina_media",
+   "x0": -78,
+   "z0": -247,
+   "x1": 78,
+   "z1": -244,
+   "color": "#8c9a86"
+  }
+ ],
+ "plazas": [
+  {
+   "id": "plaza_mercado",
+   "x0": -10,
+   "z0": -84,
+   "x1": 10,
+   "z1": -70,
+   "color": "#c79a61"
+  },
+  {
+   "id": "plaza_campanas",
+   "x0": -22,
+   "z0": -144,
+   "x1": 22,
+   "z1": -122,
+   "color": "#e0d2b4"
+  },
+  {
+   "id": "plaza_colina",
+   "x0": -18,
+   "z0": -284,
+   "x1": 18,
+   "z1": -266,
+   "color": "#c9b990"
+  }
+ ],
+ "districts": [
+  {
+   "id": "puerta_sur",
+   "name": "Puerta Sur",
+   "houses": 30,
+   "rects": [
+    [
+     -138,
+     -25,
+     -54,
+     14
+    ],
+    [
+     54,
+     -25,
+     138,
+     14
+    ]
+   ],
+   "floors": [
+    1.0
+   ],
+   "paving": "#9d978b",
+   "palettes": [
+    "blanco_teja_gris",
+    "gris_calido",
+    "ocre_mercado"
+   ],
+   "trees": [
+    "sofora"
+   ],
+   "flowers": [
+    "rojas"
+   ]
+  },
+  {
+   "id": "viejo",
+   "name": "Barrio Viejo",
+   "houses": 20,
+   "rects": [
+    [
+     -54,
+     -25,
+     -14,
+     14
+    ],
+    [
+     14,
+     -25,
+     54,
+     14
+    ]
+   ],
+   "floors": [
+    1.0
+   ],
+   "paving": "#a69e90",
+   "palettes": [
+    "gris_calido",
+    "crema_teja_azul",
+    "blanco_rojo"
+   ],
+   "trees": [
+    "ciruelo"
+   ],
+   "flowers": [
+    "rojas"
+   ]
+  },
+  {
+   "id": "ribera",
+   "name": "Ribera",
+   "houses": 30,
+   "rects": [
+    [
+     -150,
+     -60,
+     150,
+     -37
+    ]
+   ],
+   "floors": [
+    0.0
+   ],
+   "paving": "#8f8d86",
+   "palettes": [
+    "ribera_blanco",
+    "blanco_teja_gris",
+    "azul_oficios"
+   ],
+   "trees": [
+    "sauce"
+   ],
+   "flowers": [
+    "glicina"
+   ]
+  },
+  {
+   "id": "mercado",
+   "name": "Mercado",
+   "houses": 40,
+   "rects": [
+    [
+     -150,
+     -90,
+     150,
+     -60
+    ]
+   ],
+   "floors": [
+    3.6
+   ],
+   "paving": "#b8946a",
+   "palettes": [
+    "ocre_mercado",
+    "crema_teja_azul",
+    "blanco_rojo"
+   ],
+   "trees": [
+    "ginkgo"
+   ],
+   "flowers": [
+    "calendula"
+   ]
+  },
+  {
+   "id": "oficios",
+   "name": "Calle de los Oficios",
+   "houses": 40,
+   "rects": [
+    [
+     -150,
+     -118,
+     150,
+     -90
+    ]
+   ],
+   "floors": [
+    4.6
+   ],
+   "paving": "#858f98",
+   "palettes": [
+    "azul_oficios",
+    "gris_calido",
+    "blanco_teja_gris"
+   ],
+   "trees": [
+    "bambu",
+    "ciruelo"
+   ],
+   "flowers": [
+    "blancas",
+    "azules"
+   ]
+  },
+  {
+   "id": "campanas",
+   "name": "Barrio de las Campanas",
+   "houses": 50,
+   "rects": [
+    [
+     -150,
+     -192,
+     150,
+     -118
+    ]
+   ],
+   "floors": [
+    7.6,
+    9.2
+   ],
+   "paving": "#cfc3ae",
+   "palettes": [
+    "lavanda_campanas",
+    "crema_teja_azul",
+    "blanco_rojo",
+    "blanco_teja_gris"
+   ],
+   "trees": [
+    "cerezo",
+    "osmanthus"
+   ],
+   "flowers": [
+    "lavanda"
+   ]
+  },
+  {
+   "id": "colina",
+   "name": "Colina alta",
+   "houses": 20,
+   "rects": [
+    [
+     -150,
+     -286,
+     150,
+     -192
+    ]
+   ],
+   "floors": [
+    12.5,
+    15.0,
+    18.0
+   ],
+   "paving": "#9aa391",
+   "palettes": [
+    "jade_colina",
+    "blanco_rojo",
+    "crema_teja_azul"
+   ],
+   "trees": [
+    "pino",
+    "cerezo",
+    "ciruelo",
+    "bambu"
+   ],
+   "flowers": [
+    "peonia",
+    "loto"
+   ]
+  },
+  {
+   "id": "murallas",
+   "name": "Murallas Este y Oeste",
+   "houses": 20,
+   "rects": [
+    [
+     -150,
+     -192,
+     -132,
+     -60
+    ],
+    [
+     132,
+     -192,
+     150,
+     -60
+    ]
+   ],
+   "floors": [
+    3.6,
+    4.6,
+    7.6,
+    9.2
+   ],
+   "paving": "#8c8a82",
+   "palettes": [
+    "muralla_piedra",
+    "gris_calido",
+    "azul_oficios"
+   ],
+   "trees": [
+    "arbol_frutal"
+   ],
+   "flowers": [
+    "huerto"
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "id": "ps_norte",
+   "district": "puerta_sur",
+   "axis": "z",
+   "center": -16.6,
+   "depth": 9.6,
+   "facing": 0,
+   "segments": [
+    [
+     -138,
+     -54
+    ],
+    [
+     54,
+     138
+    ]
+   ],
+   "count": 16,
+   "min_w": 6.0,
+   "max_w": 9.6,
+   "floor_y": 1.0
+  },
+  {
+   "id": "ps_sur",
+   "district": "puerta_sur",
+   "axis": "z",
+   "center": -1.4,
+   "depth": 9.6,
+   "facing": 4,
+   "segments": [
+    [
+     -138,
+     -54
+    ],
+    [
+     54,
+     138
+    ]
+   ],
+   "count": 14,
+   "min_w": 6.0,
+   "max_w": 11.0,
+   "floor_y": 1.0
+  },
+  {
+   "id": "vy_norte",
+   "district": "viejo",
+   "axis": "z",
+   "center": -16.6,
+   "depth": 9.6,
+   "facing": 0,
+   "segments": [
+    [
+     -54,
+     -14
+    ],
+    [
+     14,
+     54
+    ]
+   ],
+   "count": 10,
+   "min_w": 6.0,
+   "max_w": 8.0,
+   "floor_y": 1.0
+  },
+  {
+   "id": "vy_sur",
+   "district": "viejo",
+   "axis": "z",
+   "center": -1.4,
+   "depth": 9.6,
+   "facing": 4,
+   "segments": [
+    [
+     -54,
+     -18.4
+    ],
+    [
+     18.4,
+     54
+    ]
+   ],
+   "count": 10,
+   "min_w": 6.0,
+   "max_w": 8.0,
+   "floor_y": 1.0
+  },
+  {
+   "id": "rb_norte",
+   "district": "ribera",
+   "axis": "z",
+   "center": -55.8,
+   "depth": 8.0,
+   "facing": 0,
+   "segments": [
+    [
+     -148.5,
+     -81.4
+    ],
+    [
+     -74.6,
+     -31.4
+    ],
+    [
+     -24.6,
+     -5.2
+    ],
+    [
+     5.2,
+     24.6
+    ],
+    [
+     31.4,
+     74.6
+    ],
+    [
+     81.4,
+     148.5
+    ]
+   ],
+   "count": 15,
+   "min_w": 6.0,
+   "max_w": 12.5,
+   "floor_y": 0.0
+  },
+  {
+   "id": "rb_sur",
+   "district": "ribera",
+   "axis": "z",
+   "center": -43.8,
+   "depth": 8.0,
+   "facing": 0,
+   "segments": [
+    [
+     -148.5,
+     -81.4
+    ],
+    [
+     -74.6,
+     -31.4
+    ],
+    [
+     -24.6,
+     -5.2
+    ],
+    [
+     5.2,
+     24.6
+    ],
+    [
+     31.4,
+     74.6
+    ],
+    [
+     81.4,
+     148.5
+    ]
+   ],
+   "count": 15,
+   "min_w": 6.0,
+   "max_w": 12.5,
+   "floor_y": 0.0
+  },
+  {
+   "id": "mc_norte",
+   "district": "mercado",
+   "axis": "z",
+   "center": -85.5,
+   "depth": 9.0,
+   "facing": 0,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -13.2
+    ],
+    [
+     13.2,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 20,
+   "min_w": 6.0,
+   "max_w": 9.6,
+   "floor_y": 3.6
+  },
+  {
+   "id": "mc_sur",
+   "district": "mercado",
+   "axis": "z",
+   "center": -67.5,
+   "depth": 9.0,
+   "facing": 4,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -13.2
+    ],
+    [
+     13.2,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 20,
+   "min_w": 6.0,
+   "max_w": 9.6,
+   "floor_y": 3.6
+  },
+  {
+   "id": "of_norte",
+   "district": "oficios",
+   "axis": "z",
+   "center": -113.5,
+   "depth": 9.0,
+   "facing": 0,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -13.2
+    ],
+    [
+     13.2,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 20,
+   "min_w": 6.0,
+   "max_w": 9.6,
+   "floor_y": 4.6
+  },
+  {
+   "id": "of_sur",
+   "district": "oficios",
+   "axis": "z",
+   "center": -95.5,
+   "depth": 9.0,
+   "facing": 4,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -13.2
+    ],
+    [
+     13.2,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 20,
+   "min_w": 6.0,
+   "max_w": 9.6,
+   "floor_y": 4.6
+  },
+  {
+   "id": "cp_baja_norte",
+   "district": "campanas",
+   "axis": "z",
+   "center": -139.0,
+   "depth": 8.8,
+   "facing": 4,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -28.0
+    ],
+    [
+     28.0,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 13,
+   "min_w": 6.0,
+   "max_w": 12.5,
+   "floor_y": 7.6
+  },
+  {
+   "id": "cp_baja_sur",
+   "district": "campanas",
+   "axis": "z",
+   "center": -127.8,
+   "depth": 8.8,
+   "facing": 0,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -28.0
+    ],
+    [
+     28.0,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 13,
+   "min_w": 6.0,
+   "max_w": 12.5,
+   "floor_y": 7.6
+  },
+  {
+   "id": "cp_alta_norte",
+   "district": "campanas",
+   "axis": "z",
+   "center": -181.7,
+   "depth": 8.2,
+   "facing": 0,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -13.2
+    ],
+    [
+     13.2,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 12,
+   "min_w": 6.0,
+   "max_w": 12.5,
+   "floor_y": 9.2
+  },
+  {
+   "id": "cp_alta_sur",
+   "district": "campanas",
+   "axis": "z",
+   "center": -168.3,
+   "depth": 8.2,
+   "facing": 4,
+   "segments": [
+    [
+     -132,
+     -99.6
+    ],
+    [
+     -93.4,
+     -58.8
+    ],
+    [
+     -53.2,
+     -13.2
+    ],
+    [
+     13.2,
+     53.2
+    ],
+    [
+     58.8,
+     93.4
+    ],
+    [
+     99.6,
+     132
+    ]
+   ],
+   "count": 12,
+   "min_w": 6.0,
+   "max_w": 12.5,
+   "floor_y": 9.2
+  },
+  {
+   "id": "co_1a",
+   "district": "colina",
+   "axis": "z",
+   "center": -207.0,
+   "depth": 8.0,
+   "facing": 0,
+   "segments": [
+    [
+     -78,
+     -13.2
+    ],
+    [
+     13.2,
+     78
+    ]
+   ],
+   "count": 4,
+   "min_w": 6.0,
+   "max_w": 14.0,
+   "floor_y": 12.5
+  },
+  {
+   "id": "co_1b",
+   "district": "colina",
+   "axis": "z",
+   "center": -221.5,
+   "depth": 8.0,
+   "facing": 4,
+   "segments": [
+    [
+     -78,
+     -13.2
+    ],
+    [
+     13.2,
+     78
+    ]
+   ],
+   "count": 4,
+   "min_w": 6.0,
+   "max_w": 14.0,
+   "floor_y": 12.5
+  },
+  {
+   "id": "co_2a",
+   "district": "colina",
+   "axis": "z",
+   "center": -238.5,
+   "depth": 8.0,
+   "facing": 0,
+   "segments": [
+    [
+     -78,
+     -13.2
+    ],
+    [
+     13.2,
+     78
+    ]
+   ],
+   "count": 4,
+   "min_w": 6.0,
+   "max_w": 14.0,
+   "floor_y": 15.0
+  },
+  {
+   "id": "co_2b",
+   "district": "colina",
+   "axis": "z",
+   "center": -252.5,
+   "depth": 8.0,
+   "facing": 4,
+   "segments": [
+    [
+     -78,
+     -13.2
+    ],
+    [
+     13.2,
+     78
+    ]
+   ],
+   "count": 4,
+   "min_w": 6.0,
+   "max_w": 14.0,
+   "floor_y": 15.0
+  },
+  {
+   "id": "co_3",
+   "district": "colina",
+   "axis": "z",
+   "center": -281.5,
+   "depth": 8.0,
+   "facing": 0,
+   "segments": [
+    [
+     -78,
+     -13.2
+    ],
+    [
+     13.2,
+     78
+    ]
+   ],
+   "count": 4,
+   "min_w": 6.0,
+   "max_w": 14.0,
+   "floor_y": 18.0
+  },
+  {
+   "id": "mu_oeste_mercado",
+   "district": "murallas",
+   "axis": "x",
+   "center": -138.3,
+   "depth": 8.6,
+   "facing": 2,
+   "segments": [
+    [
+     -89.2,
+     -60.8
+    ]
+   ],
+   "count": 3,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 3.6
+  },
+  {
+   "id": "mu_este_mercado",
+   "district": "murallas",
+   "axis": "x",
+   "center": 138.3,
+   "depth": 8.6,
+   "facing": 6,
+   "segments": [
+    [
+     -89.2,
+     -60.8
+    ]
+   ],
+   "count": 3,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 3.6
+  },
+  {
+   "id": "mu_oeste_oficios",
+   "district": "murallas",
+   "axis": "x",
+   "center": -138.3,
+   "depth": 8.6,
+   "facing": 2,
+   "segments": [
+    [
+     -117.2,
+     -90.8
+    ]
+   ],
+   "count": 3,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 4.6
+  },
+  {
+   "id": "mu_este_oficios",
+   "district": "murallas",
+   "axis": "x",
+   "center": 138.3,
+   "depth": 8.6,
+   "facing": 6,
+   "segments": [
+    [
+     -117.2,
+     -90.8
+    ]
+   ],
+   "count": 3,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 4.6
+  },
+  {
+   "id": "mu_oeste_cb",
+   "district": "murallas",
+   "axis": "x",
+   "center": -138.3,
+   "depth": 8.6,
+   "facing": 2,
+   "segments": [
+    [
+     -153.0,
+     -118.8
+    ]
+   ],
+   "count": 2,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 7.6
+  },
+  {
+   "id": "mu_este_cb",
+   "district": "murallas",
+   "axis": "x",
+   "center": 138.3,
+   "depth": 8.6,
+   "facing": 6,
+   "segments": [
+    [
+     -153.0,
+     -118.8
+    ]
+   ],
+   "count": 2,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 7.6
+  },
+  {
+   "id": "mu_oeste_ca",
+   "district": "murallas",
+   "axis": "x",
+   "center": -138.3,
+   "depth": 8.6,
+   "facing": 2,
+   "segments": [
+    [
+     -191.2,
+     -154.8
+    ]
+   ],
+   "count": 2,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 9.2
+  },
+  {
+   "id": "mu_este_ca",
+   "district": "murallas",
+   "axis": "x",
+   "center": 138.3,
+   "depth": 8.6,
+   "facing": 6,
+   "segments": [
+    [
+     -191.2,
+     -154.8
+    ]
+   ],
+   "count": 2,
+   "min_w": 6.0,
+   "max_w": 8.6,
+   "floor_y": 9.2
+  }
+ ],
+ "palettes": [
+  {
+   "id": "blanco_teja_gris",
+   "wall": "#f1ebdd",
+   "roof": "#4e5a66",
+   "wood": "#7c2f24",
+   "accent": "#d9b56a"
+  },
+  {
+   "id": "crema_teja_azul",
+   "wall": "#ece0c6",
+   "roof": "#49586a",
+   "wood": "#6b2b20",
+   "accent": "#c9a15a"
+  },
+  {
+   "id": "blanco_rojo",
+   "wall": "#f5efe2",
+   "roof": "#3f4a55",
+   "wood": "#a33022",
+   "accent": "#e0b665"
+  },
+  {
+   "id": "gris_calido",
+   "wall": "#d9d2c2",
+   "roof": "#515a61",
+   "wood": "#6b5240",
+   "accent": "#bfa068"
+  },
+  {
+   "id": "ocre_mercado",
+   "wall": "#ead7b4",
+   "roof": "#5a5148",
+   "wood": "#8a3b25",
+   "accent": "#e0b665"
+  },
+  {
+   "id": "azul_oficios",
+   "wall": "#e6e7e2",
+   "roof": "#465462",
+   "wood": "#5b3a2b",
+   "accent": "#c7a35c"
+  },
+  {
+   "id": "lavanda_campanas",
+   "wall": "#f0e9e6",
+   "roof": "#54566e",
+   "wood": "#7a2f35",
+   "accent": "#dcc07a"
+  },
+  {
+   "id": "jade_colina",
+   "wall": "#f3eee0",
+   "roof": "#3d5a58",
+   "wood": "#9a2f22",
+   "accent": "#d9b25c"
+  },
+  {
+   "id": "ribera_blanco",
+   "wall": "#f4f2ea",
+   "roof": "#363d45",
+   "wood": "#5d3a2c",
+   "accent": "#c9a15a"
+  },
+  {
+   "id": "muralla_piedra",
+   "wall": "#e3d9c4",
+   "roof": "#4b5560",
+   "wood": "#6a3528",
+   "accent": "#cfae66"
+  }
+ ],
+ "states": [
+  "nuevo",
+  "envejecido",
+  "restaurado",
+  "musgo",
+  "tejado_roto"
+ ],
+ "details": [
+  "farolillo",
+  "maceta",
+  "banco_piedra",
+  "tinaja",
+  "lena",
+  "ropa_tendida",
+  "rotulo",
+  "escalon_gastado",
+  "musgo",
+  "enredadera",
+  "jaula",
+  "cesta",
+  "escoba",
+  "canalon",
+  "grieta",
+  "aldaba"
+ ],
+ "types": [
+  {
+   "id": 1,
+   "name": "Casa de patio",
+   "variants": [
+    {
+     "variant": 1,
+     "name": "Patio canonico de 3 crujias, ala este y oeste, pantalla ante la puerta",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen"
+     ]
+    },
+    {
+     "variant": 2,
+     "name": "Sala sur de 5 crujias, 2 plantas, doble alero",
+     "storeys": 2,
+     "bays": 5,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen",
+      "double_eave"
+     ]
+    },
+    {
+     "variant": 3,
+     "name": "Patio estrecho de 2 crujias, un ala y patio pequeno",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "one_wing"
+     ]
+    },
+    {
+     "variant": 4,
+     "name": "Dos patios: servicio delante y jardin detras, tejado a dos aguas",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "two_patios"
+     ]
+    },
+    {
+     "variant": 5,
+     "name": "Ala en L con galeria abierta, tejado a cuatro aguas",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "l_wing",
+      "gallery"
+     ]
+    },
+    {
+     "variant": 6,
+     "name": "Envejecida: humedad, musgo, tejas rotas y muro reparado",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen",
+      "aged",
+      "moss",
+      "patches"
+     ]
+    },
+    {
+     "variant": 7,
+     "name": "Pabellon trasero de 2 plantas con balcon de celosia",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen",
+      "balcony"
+     ]
+    },
+    {
+     "variant": 8,
+     "name": "Ventana de tienda y rotulo en la calle",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen",
+      "shop",
+      "sign"
+     ]
+    },
+    {
+     "variant": 9,
+     "name": "Patio con puerta lunar y bambu",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen",
+      "moon_gate",
+      "bamboo"
+     ]
+    },
+    {
+     "variant": 10,
+     "name": "Patio con arbol, pergola de glicinas y columnas rojas",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "wings",
+      "screen",
+      "tree",
+      "pergola",
+      "red_columns"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Casa de aldea",
+   "variants": [
+    {
+     "variant": 1,
+     "name": "1 planta, 3 crujias, tejado a dos aguas, muro blanco",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": []
+    },
+    {
+     "variant": 2,
+     "name": "2 plantas con escalera exterior de piedra",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "outer_stairs"
+     ]
+    },
+    {
+     "variant": 3,
+     "name": "Tejado a cuatro aguas con entramado de madera visto",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "timber"
+     ]
+    },
+    {
+     "variant": 4,
+     "name": "Casa en L con cobertizo lateral para aperos",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "l_shape",
+      "shed"
+     ]
+    },
+    {
+     "variant": 5,
+     "name": "Tejado de cresta redondeada, muro de tierra y paja",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "cresta_redonda",
+     "traits": [
+      "earth"
+     ]
+    },
+    {
+     "variant": 6,
+     "name": "Recinto con huerto vallado y cerca baja",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "fence",
+      "garden"
+     ]
+    },
+    {
+     "variant": 7,
+     "name": "Ropa tendida, gallinero y lena junto al cobertizo",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "shed",
+      "laundry",
+      "coop",
+      "firewood"
+     ]
+    },
+    {
+     "variant": 8,
+     "name": "Envejecida con musgo, parches y tejas rotas",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "aged",
+      "moss",
+      "patches"
+     ]
+    },
+    {
+     "variant": 9,
+     "name": "Casa de orilla con porche sobre pilotes de piedra",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "porch",
+      "stilts"
+     ]
+    },
+    {
+     "variant": 10,
+     "name": "Huerto con arbol frutal y pozo",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "fence",
+      "orchard",
+      "well"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Taller con soportal",
+   "variants": [
+    {
+     "variant": 1,
+     "name": "2 plantas, soportal de 3 vanos, tejado a dos aguas",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade"
+     ]
+    },
+    {
+     "variant": 2,
+     "name": "2 plantas, galeria de 5 vanos, tejado a cuatro aguas",
+     "storeys": 2,
+     "bays": 5,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "arcade"
+     ]
+    },
+    {
+     "variant": 3,
+     "name": "3 plantas estrechas, 1 vano de soportal y balcon",
+     "storeys": 3,
+     "bays": 1,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "balcony"
+     ]
+    },
+    {
+     "variant": 4,
+     "name": "Esquina con dos frentes y soportal, toldo de lona",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "awning"
+     ]
+    },
+    {
+     "variant": 5,
+     "name": "3 plantas con balcon corrido y celosia en la esquina",
+     "storeys": 3,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "balcony",
+      "lattice_corner"
+     ]
+    },
+    {
+     "variant": 6,
+     "name": "Restaurada: soportal de madera nueva y muro viejo",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "restored"
+     ]
+    },
+    {
+     "variant": 7,
+     "name": "Patio lateral con horno o fragua",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "furnace"
+     ]
+    },
+    {
+     "variant": 8,
+     "name": "Doble alero, rotulo colgante y dos vanos de taller",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "double_eave",
+      "hanging_sign"
+     ]
+    },
+    {
+     "variant": 9,
+     "name": "Botica o banco con postigos altos, mostrador y placa",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "shutters",
+      "counter",
+      "plaque"
+     ]
+    },
+    {
+     "variant": 10,
+     "name": "Posada o taberna de 3 plantas, balcon y puerta de caballerizas",
+     "storeys": 3,
+     "bays": 3,
+     "roof": "dos_aguas",
+     "traits": [
+      "arcade",
+      "balcony",
+      "stable_door"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Pabellon",
+   "variants": [
+    {
+     "variant": 1,
+     "name": "Pabellon cuadrado de 4 columnas, tejado piramidal, base de piedra",
+     "storeys": 1,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base"
+     ]
+    },
+    {
+     "variant": 2,
+     "name": "Sala rectangular de 6 columnas, tejado a cuatro aguas",
+     "storeys": 1,
+     "bays": 6,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "base",
+      "half_walls"
+     ]
+    },
+    {
+     "variant": 3,
+     "name": "Pabellon de 2 plantas con doble alero y columnas rojas",
+     "storeys": 2,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base",
+      "double_eave",
+      "red_columns"
+     ]
+    },
+    {
+     "variant": 4,
+     "name": "Pabellon junto al agua sobre base de piedra y balcon",
+     "storeys": 1,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base",
+      "balcony",
+      "waterside"
+     ]
+    },
+    {
+     "variant": 5,
+     "name": "Pabellon mirador de colina con veranda ancha",
+     "storeys": 1,
+     "bays": 6,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "veranda"
+     ]
+    },
+    {
+     "variant": 6,
+     "name": "Pabellon de jardin con barandilla y ventana lunar",
+     "storeys": 1,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base",
+      "railing",
+      "moon_window"
+     ]
+    },
+    {
+     "variant": 7,
+     "name": "Santuario con placa y pebetero",
+     "storeys": 1,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base",
+      "shrine",
+      "censer"
+     ]
+    },
+    {
+     "variant": 8,
+     "name": "Casa de te con medias paredes y celosias",
+     "storeys": 1,
+     "bays": 6,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "base",
+      "half_walls",
+      "lattice"
+     ]
+    },
+    {
+     "variant": 9,
+     "name": "Biblioteca con salas laterales y galeria",
+     "storeys": 1,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base",
+      "side_rooms",
+      "gallery"
+     ]
+    },
+    {
+     "variant": 10,
+     "name": "Pabellon de fiestas con ristras de farolillos y escenario abierto",
+     "storeys": 1,
+     "bays": 4,
+     "roof": "piramide",
+     "traits": [
+      "base",
+      "lantern_strings",
+      "stage"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Casa de esquina",
+   "variants": [
+    {
+     "variant": 1,
+     "name": "Planta en L de 2 plantas, esquina achaflanada con puerta",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "chamfer"
+     ]
+    },
+    {
+     "variant": 2,
+     "name": "Torre esquinera de 3 plantas, tejado a cuatro aguas",
+     "storeys": 3,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "tower"
+     ]
+    },
+    {
+     "variant": 3,
+     "name": "Dos frentes de calle con rotulo y farolillos en ambos lados",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "two_signs"
+     ]
+    },
+    {
+     "variant": 4,
+     "name": "Tienda pequena con soportal que rodea la esquina",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "corner_arcade"
+     ]
+    },
+    {
+     "variant": 5,
+     "name": "Planta en cuna para esquina aguda, fachada minima",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "wedge"
+     ]
+    },
+    {
+     "variant": 6,
+     "name": "Esquina ancha con patio trasero y dos alas",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "rear_patio",
+      "two_wings"
+     ]
+    },
+    {
+     "variant": 7,
+     "name": "Esquina envejecida con balcon y ropa tendida",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "aged",
+      "balcony",
+      "laundry"
+     ]
+    },
+    {
+     "variant": 8,
+     "name": "Casa de te esquinera con doble alero y balcon",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "double_eave",
+      "balcony",
+      "tea"
+     ]
+    },
+    {
+     "variant": 9,
+     "name": "Posada esquinera con toldo y postes para caballos",
+     "storeys": 2,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "awning",
+      "hitching"
+     ]
+    },
+    {
+     "variant": 10,
+     "name": "Esquina con jardin lateral y fila de macetas",
+     "storeys": 1,
+     "bays": 3,
+     "roof": "cuatro_aguas",
+     "traits": [
+      "side_garden",
+      "flower_row"
+     ]
+    }
+   ]
+  }
+ ],
+ "rules": {
+  "anti_repetition_neighbors": 8,
+  "details_min": 8,
+  "details_max": 11,
+  "combo_fields": [
+   "type",
+   "variant",
+   "palette",
+   "roof",
+   "state"
+  ]
+ },
+ "budgets": {
+  "nodes_total": 14000,
+  "nodes_valdoria": 9000,
+  "nodes_block_visible": 1200,
+  "draw_calls_avg": 900,
+  "draw_calls_peak": 1400,
+  "draw_calls_aerial": 1800,
+  "hud_draw_calls": 80,
+  "triangles_walk": 750000,
+  "triangles_peak": 1000000,
+  "triangles_aerial": 1200000,
+  "triangles_shadow_pass": 350000,
+  "lights_real_total": 25,
+  "lights_real_valdoria": 14,
+  "lights_real_preserved": 6,
+  "lights_visible": 16,
+  "video_mb": 700,
+  "static_mb": 650,
+  "ram_mb": 2500,
+  "load_s": 5.0,
+  "city_disk_mb": 150,
+  "textures_mb": 64,
+  "meshes_mb": 80,
+  "fps_min": 60,
+  "fps_target": 75,
+  "fps_p1_low": 45,
+  "frame_p95_ms": 20,
+  "fps_uhd_low": 30
+ },
+ "transparency": [
+  "arboles",
+  "tejados",
+  "muros_altos",
+  "pisos_superiores"
+ ],
+ "surfaces": [
+  "agua_poco_profunda",
+  "madera",
+  "piedra",
+  "tierra",
+  "hierba"
+ ],
+ "preserved_spawns": [
+  {
+   "name": "Puerta Sur",
+   "x": 0,
+   "z": 22,
+   "y": 0
+  },
+  {
+   "name": "Plaza de Alba",
+   "x": 0,
+   "z": 8,
+   "y": 0
+  },
+  {
+   "name": "Fuente",
+   "x": 0,
+   "z": -4.5,
+   "y": 0
+  },
+  {
+   "name": "Terraza",
+   "x": 0,
+   "z": -15.5,
+   "y": 1.8
+  },
+  {
+   "name": "Campanario",
+   "x": 0,
+   "z": -17.5,
+   "y": 1.8
+  },
+  {
+   "name": "Tienda",
+   "x": -7.5,
+   "z": 3.2,
+   "y": 0
+  },
+  {
+   "name": "Posada",
+   "x": 7.5,
+   "z": -5,
+   "y": 0
+  },
+  {
+   "name": "Campos del Sur",
+   "x": 0,
+   "z": 30,
+   "y": 0
+  },
+  {
+   "name": "Molino",
+   "x": 9,
+   "z": 42,
+   "y": 0
+  },
+  {
+   "name": "Torre vigia",
+   "x": -14.5,
+   "z": 46.5,
+   "y": 0
+  }
+ ],
+ "launcher": {
+  "godot": "tools/Godot_v4.8-stable_win64_console.exe",
+  "command": "tools/city_gen.sh",
+  "output": "game/city/",
+  "manifest": "game/city_meta.json"
+ }
+}

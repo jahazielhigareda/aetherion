@@ -1,0 +1,115 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://city/meshes/muestras_base.res" id="1_fqyyx"]
+[ext_resource type="ArrayMesh" path="res://city/meshes/muestra_tipo_1.res" id="2_dcmtq"]
+[ext_resource type="ArrayMesh" path="res://city/meshes/muestra_tipo_2.res" id="3_dlbav"]
+[ext_resource type="ArrayMesh" path="res://city/meshes/muestra_tipo_3.res" id="4_k2grt"]
+[ext_resource type="ArrayMesh" path="res://city/meshes/muestra_tipo_4.res" id="5_l4r0m"]
+[ext_resource type="ArrayMesh" path="res://city/meshes/muestra_tipo_5.res" id="6_t4jem"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_qhbxk"]
+sky_top_color = Color(0.24705882, 0.43529412, 0.7058824, 1)
+sky_horizon_color = Color(0.6627451, 0.7647059, 0.87058824, 1)
+ground_bottom_color = Color(0.43529412, 0.45882353, 0.4862745, 1)
+ground_horizon_color = Color(0.7254902, 0.76862746, 0.8117647, 1)
+
+[sub_resource type="Sky" id="Sky_1h22e"]
+sky_material = SubResource("ProceduralSkyMaterial_qhbxk")
+
+[sub_resource type="Environment" id="Environment_p6i55"]
+background_mode = 2
+sky = SubResource("Sky_1h22e")
+ambient_light_source = 3
+ambient_light_energy = 0.55
+tonemap_mode = 2
+glow_enabled = true
+glow_intensity = 0.14
+glow_bloom = 0.02
+glow_hdr_threshold = 1.05
+fog_enabled = true
+fog_light_color = Color(0.72, 0.78, 0.84, 1)
+fog_density = 0.0009
+fog_sky_affect = 0.2
+
+[node name="MuestrasValdoriaFaseB" type="Node3D" unique_id=1562494345]
+
+[node name="Entorno" type="WorldEnvironment" parent="." unique_id=1359945493]
+environment = SubResource("Environment_p6i55")
+
+[node name="Sol" type="DirectionalLight3D" parent="." unique_id=1971696260]
+transform = Transform3D(0.8480481, 0.3545852, -0.39380676, 0, 0.7431448, 0.6691306, 0.52991927, -0.56745493, 0.63022256, 0, 0, 0)
+light_color = Color(1, 0.94509804, 0.8627451, 1)
+light_energy = 1.15
+shadow_enabled = true
+directional_shadow_max_distance = 90.0
+
+[node name="Base" type="MeshInstance3D" parent="." unique_id=488950348]
+mesh = ExtResource("1_fqyyx")
+
+[node name="CasaTipo1" type="MeshInstance3D" parent="." unique_id=1518490608]
+mesh = ExtResource("2_dcmtq")
+
+[node name="EtiquetaTipo1" type="Label3D" parent="." unique_id=1148021491]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.5, 0.45, 6)
+pixel_size = 0.012
+billboard = 1
+modulate = Color(1, 0.95686275, 0.8392157, 1)
+outline_modulate = Color(0.08, 0.07, 0.06, 0.95)
+text = "Tipo 1 · Casa de patio"
+font_size = 42
+
+[node name="CasaTipo2" type="MeshInstance3D" parent="." unique_id=611819254]
+mesh = ExtResource("3_dlbav")
+
+[node name="EtiquetaTipo2" type="Label3D" parent="." unique_id=1782563180]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 6)
+pixel_size = 0.012
+billboard = 1
+modulate = Color(1, 0.95686275, 0.8392157, 1)
+outline_modulate = Color(0.08, 0.07, 0.06, 0.95)
+text = "Tipo 2 · Casa de aldea"
+font_size = 42
+
+[node name="CasaTipo3" type="MeshInstance3D" parent="." unique_id=952435723]
+mesh = ExtResource("4_k2grt")
+
+[node name="EtiquetaTipo3" type="Label3D" parent="." unique_id=643892433]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.5, 0.45, 6)
+pixel_size = 0.012
+billboard = 1
+modulate = Color(1, 0.95686275, 0.8392157, 1)
+outline_modulate = Color(0.08, 0.07, 0.06, 0.95)
+text = "Tipo 3 · Taller con soportal"
+font_size = 42
+
+[node name="CasaTipo4" type="MeshInstance3D" parent="." unique_id=577959932]
+mesh = ExtResource("5_l4r0m")
+
+[node name="EtiquetaTipo4" type="Label3D" parent="." unique_id=1161259490]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.2, 3.8, -8.4)
+pixel_size = 0.012
+billboard = 1
+modulate = Color(1, 0.95686275, 0.8392157, 1)
+outline_modulate = Color(0.08, 0.07, 0.06, 0.95)
+text = "Tipo 4
+Pabellón"
+font_size = 42
+
+[node name="CasaTipo5" type="MeshInstance3D" parent="." unique_id=606242405]
+mesh = ExtResource("6_t4jem")
+
+[node name="EtiquetaTipo5" type="Label3D" parent="." unique_id=548463038]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.2, 3.8, -8.4)
+pixel_size = 0.012
+billboard = 1
+modulate = Color(1, 0.95686275, 0.8392157, 1)
+outline_modulate = Color(0.08, 0.07, 0.06, 0.95)
+text = "Tipo 5
+Casa de esquina"
+font_size = 42
+
+[node name="Camara" type="Camera3D" parent="." unique_id=1361073918]
+transform = Transform3D(1, 0, 0, 0, 0.9636841, 0.267045, 0, -0.267045, 0.9636841, 0, 15.5, 35)
+current = true
+fov = 44.0
+far = 400.0
